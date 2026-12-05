@@ -11,7 +11,7 @@ build has identical code; only data addresses differ (`n2_arc` −0x20,
 
 | Extension | What | Status |
 |---|---|---|
-| `.SYN` | container (`FNYS`) | **verified**, all 268 containers / 3,714 entries |
+| `.SYN` | container (`FNYS`) | **verified**, all 482 containers / 3,714 entries |
 | `!SSM` | LZSS compression of every SYN entry | **verified** |
 | `.LVL` | track geometry, road spline, object placements | **verified layout** (64 files, exact size); several fields unnamed |
 | `.TXI` | texture list of a track | **verified** |
