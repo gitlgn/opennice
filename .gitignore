@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+# never commit game data or exports
+*.syn
+*.SYN
+*.loc
+*.LOC
+*.tga
+*.TGA
+*.lvl
+*.LVL
+*.oif
+*.OIF
+*.wav
+*.avi
+/out/
+/unpacked/
+/export/
+.claude/

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>opeNice2 track viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14181f; color: #dde3ea; font: 14px system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 10px; left: 10px; background: #000a; padding: 8px 10px; border-radius: 6px; z-index: 2; }
+  #ui select, #ui button { font: inherit; }
+  #info { margin-top: 6px; font-size: 12px; opacity: .8; white-space: pre; }
+  canvas { display: block; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  <select id="track"></select>
+  <label><input type="checkbox" id="road" checked> road line</label>
+  <label><input type="checkbox" id="objs" checked> object markers</label>
+  <button id="drive">fly along road</button>
+  <div id="info">loading…</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8fb4d8);
+const fog = new THREE.Fog(0x8fb4d8, 1500, 6000);   // only while flying
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 1, 40000);
+const controls = new OrbitControls(camera, renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445533, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 0.5); scene.add(sun);
+
+let group = null, roadPts = [], driving = false, t = 0;
+const info = document.getElementById('info');
+const sel = document.getElementById('track');
+
+async function load(name) {
+  if (group) scene.remove(group);
+  group = new THREE.Group(); scene.add(group);
+  info.textContent = 'loading ' + name + '…';
+  const base = `/data/${name}/`;
+  const mtl = await new MTLLoader().setPath(base).loadAsync(`${name}.mtl`);
+  mtl.preload();
+  for (const m of Object.values(mtl.materials)) {
+    m.side = THREE.DoubleSide;
+    if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; m.map.anisotropy = 8; }
+    if (m.alphaMap) { m.alphaMap = null; m.transparent = false; m.alphaTest = 0.5; }
+  }
+  const obj = await new OBJLoader().setMaterials(mtl).setPath(base).loadAsync(`${name}.obj`);
+  group.add(obj);
+  const meta = await (await fetch(base + `${name}_road.json`)).json();
+  roadPts = meta.road.map(([x, y, z]) => new THREE.Vector3(x, y + 1, -z));
+  const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(roadPts),
+                                  new THREE.LineBasicMaterial({ color: 0xff3020, depthTest: false }));
+  line.name = 'road'; group.add(line);
+  const og = new THREE.BufferGeometry().setFromPoints(meta.objects.map(o => new THREE.Vector3(o.pos[0], o.pos[1] + 2, -o.pos[2])));
+  const pts = new THREE.Points(og, new THREE.PointsMaterial({ color: 0xffee00, size: 6, sizeAttenuation: false }));
+  pts.name = 'objs'; group.add(pts);
+  applyToggles();
+  const box = new THREE.Box3().setFromPoints(roadPts);
+  const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+  controls.target.copy(c);
+  camera.position.set(c.x, c.y + Math.max(s.x, s.z) * 0.9, c.z + Math.max(s.x, s.z) * 0.4);
+  controls.update();
+  const [nv, nf, nr, no] = meta.header;
+  info.textContent = `${name}: ${nv} vertices, ${nf} faces, ${nr} road points, ${no} objects\n` +
+                     `textures: ${meta.textures.length}, object types (OBI): ${meta.obi.length}\n` +
+                     `objects are markers only (OIF meshes not decoded yet)`;
+}
+function applyToggles() {
+  if (!group) return;
+  group.getObjectByName('road').visible = document.getElementById('road').checked;
+  group.getObjectByName('objs').visible = document.getElementById('objs').checked;
+}
+document.getElementById('road').onchange = applyToggles;
+document.getElementById('objs').onchange = applyToggles;
+document.getElementById('drive').onclick = () => { driving = !driving; controls.enabled = !driving; scene.fog = driving ? fog : null; t = 0; };
+sel.onchange = () => { location.hash = sel.value; load(sel.value); };
+
+const names = (await (await fetch('/data/')).text()).split('\n').filter(Boolean);
+for (const n of names) sel.add(new Option(n, n));
+sel.value = location.hash.slice(1) || names[0];
+load(sel.value).catch(e => info.textContent = 'error: ' + e);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (driving && roadPts.length > 2) {
+    t = (t + dt * 4) % roadPts.length;   // ~4 road points per second
+    const i = Math.floor(t), f = t - i, n = roadPts.length;
+    const p = roadPts[i].clone().lerp(roadPts[(i + 1) % n], f);
+    const q = roadPts[(i + 3) % n].clone().lerp(roadPts[(i + 4) % n], f);
+    camera.position.set(p.x, p.y + 4, p.z);
+    camera.lookAt(q.x, q.y + 3, q.z);
+  } else controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

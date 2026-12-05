@@ -1,0 +1,44 @@
+# opeNice2
+
+An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
+English title *BreakNeck*), built step by step on top of your own copy of
+the original game data.
+
+**Status: phase 0, asset understanding.** It is not a game yet. What works:
+
+* `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
+  (including the `!SSM` LZSS compression).
+* `tools/lvl.py`: parses track geometry (`.LVL`), texture lists (`.TXI`)
+  and object lists (`.OBI`).
+* `tools/track_export.py`: exports a track as a textured OBJ, a top-down PNG
+  and a road/object JSON.
+* `viewer/`: a small three.js viewer for exported tracks, with a fly-along-road
+  camera (`tools/serve.py` serves it locally).
+
+Format notes: [docs/formats.md](docs/formats.md).
+
+## No game data here
+
+This repository contains only our own code and format documentation. You need
+a legal copy of N.I.C.E. 2 (for example from GOG). Never commit extracted
+assets or decompiled code.
+
+## Quick start
+
+```
+python -m venv .venv
+.venv\Scripts\pip install numpy pillow
+.venv\Scripts\python tools\synunpack.py tree "<game folder>" <unpacked>
+.venv\Scripts\python tools\track_export.py <unpacked> Austria austria1 <export>\austria1
+.venv\Scripts\python tools\serve.py <export>
+```
+
+Then open http://127.0.0.1:5190/.
+
+## Roadmap (draft)
+
+Same approach as OpenRCT2 and re3: replace the original exe piece by piece
+through DLL hooks, comparing each part against the original, so the game
+stays playable the whole time. Arcade (`n2_arc`) comes before the simulation
+(`n2_std`). After that: own renderer, SDL3 input and force feedback, own
+audio, a fixed physics tick, and finally an exe of its own.
