@@ -155,6 +155,14 @@ which Ghidra did not split into functions):
 Typical values: terrain a = 204 (0.8), b = 0; houses and railings a = 255; windows and
 balconies a = 100; a few banners and towers use b > 0 (brighter, self-lit look).
 
+Vertex light values (/256) range from 0.148 (the floor, deepest shadow) to about 1.4;
+a quarter of all terrain vertices sit at exactly 1.0, so 1.0 most likely means fully
+lit. How the renderer turns the light into the final colour (through function pointers
+into the D3D / software rasterisers) is not traced yet. `track_export.py` writes the
+known part as OBJ vertex colours: smooth faces `a × vertex_light + b` (exact), flat
+faces `a + b` (the sun term needs run-time constants), placed objects their shadow-table
+value; the viewer can switch this "baked light" off.
+
 ### Road point (76 bytes)
 
 The road is a closed loop of points. The engine appends a copy of point 0

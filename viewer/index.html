@@ -24,6 +24,7 @@
   <select id="track"></select>
   <label><input type="checkbox" id="road" checked> road line</label>
   <label><input type="checkbox" id="objs"> object markers</label>
+  <label title="vertex light from the .LVL and the object shadow table; how the game maps it to the final colour is not confirmed"><input type="checkbox" id="light" checked> baked light</label>
   <button id="drive">fly along road</button>
   <br><select id="replay"><option value="">(no replay)</option></select>
   <button id="play">play</button>
@@ -74,6 +75,7 @@ async function load(name) {
     if (m.alphaMap) { m.alphaMap = null; m.transparent = false; m.alphaTest = 0.5; }
   }
   const obj = await new OBJLoader().setMaterials(mtl).setPath(base).loadAsync(`${name}.obj`);
+  useVertexColors(obj);
   group.add(obj);
   try {   // placed OIF objects (trees, houses, barriers …), exported separately
     const omtl = await new MTLLoader().setPath(base).loadAsync(`${name}_objects.mtl`);
@@ -84,6 +86,7 @@ async function load(name) {
       if (m.alphaMap) { m.alphaMap = null; m.transparent = false; m.alphaTest = 0.5; }
     }
     const objs = await new OBJLoader().setMaterials(omtl).setPath(base).loadAsync(`${name}_objects.obj`);
+    useVertexColors(objs);
     objs.name = 'meshes'; group.add(objs);
   } catch (e) { console.warn('no object meshes', e); }
   const meta = await (await fetch(base + `${name}_road.json`)).json();
@@ -199,7 +202,7 @@ function buildSkids(sk) {
     [0, 1, 2, 0, 2, 3].forEach((k, j) => {
       const o = b + 1 + k * 4, v = q * 6 + j;
       pos.set([sk[o], sk[o + 1] + 0.15, sk[o + 2]], v * 3);
-      col.set([0.05, 0.05, 0.05, Math.min(1, sk[o + 3]) * 0.75], v * 4);
+      col.set([0, 0, 0, Math.min(1, sk[o + 3]) * 0.6], v * 4);
     });
   }
   const g = new THREE.BufferGeometry();
@@ -269,6 +272,15 @@ document.getElementById('play').onclick = () => {
   document.getElementById('play').textContent = playing ? 'pause' : 'play';
 };
 camSel.onchange = () => { controls.enabled = !followCam(); };
+// exports carry the game's baked light as OBJ vertex colours
+const lightBox = document.getElementById('light');
+lightBox.onchange = () => { if (group) useVertexColors(group); };
+function useVertexColors(root) {
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry.attributes.color) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.vertexColors = lightBox.checked; m.needsUpdate = true; }
+  });
+}
 function applyToggles() {
   if (!group) return;
   group.getObjectByName('road').visible = document.getElementById('road').checked;

@@ -10,7 +10,7 @@ usage:
   level          e.g. austria1  (entry name without extension)
 
 Writes into outdir (keep it outside the repository, it is game data):
-  <level>.obj / <level>.mtl / tex/*.png   textured mesh (Y up, as in the game)
+  <level>.obj / <level>.mtl / tex/*.png   textured mesh (Y up, as in the game), baked light as vertex colours
   <level>_top.png                         top-down render
   <level>_road.json                       road centre line + object placements
 """
@@ -64,6 +64,22 @@ def load_level(root, track, level):
     return L, tex, obi
 
 
+def face_corner_light(L):
+    """Brightness per face corner, as far as the engine's lighting is known.
+
+    Faces with flag 0x0100 use the baked vertex light: a * light/256 + b (exact).
+    Other faces get flat sun lighting in the game, from constants that are only set at
+    run time; here they get a + b (an approximation).
+    """
+    f = L.faces
+    a = f['a'].astype(np.float32)[:, None] / 255.0
+    b = f['b'].astype(np.float32)[:, None] / 255.0
+    vl = L.verts['light'].astype(np.float32)[f['corner']['v'].astype(np.int64)] / 256.0
+    smooth = (f['flags'] & 0x0100) != 0
+    out = np.where(smooth[:, None], a * vl + b, a + b)
+    return np.clip(out, 0.0, 1.5)
+
+
 def export_obj(L, texnames, root, track, level, out):
     os.makedirs(os.path.join(out, 'tex'), exist_ok=True)
     mean_rgb = {}
@@ -84,20 +100,17 @@ def export_obj(L, texnames, root, track, level, out):
                 mean_rgb[i] = (255, 0, 255)
             m.write('\n')
 
-    v = L.verts['pos']
+    v = np.nan_to_num(L.verts['pos'])
     u, t = L.uv()
     f = L.faces
+    light = face_corner_light(L)
     with open(os.path.join(out, f'{level}.obj'), 'w') as o:
         o.write(f'# N.I.C.E. 2 track {level} (exported by opeNice2)\nmtllib {level}.mtl\n')
-        for x, y, z in np.nan_to_num(v):
-            # game is left-handed (x right, y up, z forward); mirror z for right-handed OBJ
-            o.write(f'v {x:.3f} {y:.3f} {-z:.3f}\n')
-        for i in range(len(f)):
-            for k in range(f['nverts'][i]):
-                o.write(f'vt {u[i, k]:.5f} {1 - t[i, k]:.5f}\n')
-        vt = 1
+        # one OBJ vertex per face corner, so every corner can carry its own light
+        # (written as an OBJ vertex colour, grey = brightness)
         order = np.argsort(f['tex'], kind='stable')
         cur = None
+        vi = 1
         for i in order:
             n = int(f['nverts'][i])
             ti = int(f['tex'][i])
@@ -105,8 +118,14 @@ def export_obj(L, texnames, root, track, level, out):
                 cur = ti
                 name = texnames[ti] if ti < len(texnames) else 'missing'
                 o.write(f'usemtl t{ti}_{name}\n')
-            base = vt + int(np.sum(f['nverts'][:i]))  # vt are written in face order
-            idx = [f"{int(f['corner'][i, k]['v']) + 1}/{base + k}" for k in range(n)]
+            for k in range(n):
+                x, y, z = v[int(f['corner'][i, k]['v'])]
+                c = light[i, k]
+                # game is left-handed (x right, y up, z forward); mirror z for right-handed OBJ
+                o.write(f'v {x:.3f} {y:.3f} {-z:.3f} {c:.3f} {c:.3f} {c:.3f}\n')
+                o.write(f'vt {u[i, k]:.5f} {1 - t[i, k]:.5f}\n')
+            idx = [f'{vi + k}/{vi + k}' for k in range(n)]
+            vi += n
             o.write('f ' + ' '.join(reversed(idx)) + '\n')   # z mirrored -> flip winding
     return mean_rgb
 
@@ -155,8 +174,13 @@ def export_objects(L, obi, root, track, level, out):
                 continue
             R = rec['rot'].astype(np.float64).reshape(3, 3)
             w = float(rec['scale']) * mesh.verts['pos'].astype(np.float64) @ R + rec['pos']
-            for x, y, z in w:
-                o.write(f'v {x:.3f} {y:.3f} {-z:.3f}\n')
+            # per-vertex shadow from the level's shadow table (engine: value / 256)
+            s0 = int(rec['shadow'])
+            sh = L.shadow[s0:s0 + len(w)].astype(np.float64) / 256.0
+            if len(sh) != len(w):
+                sh = np.ones(len(w))
+            for (x, y, z), c in zip(w, np.clip(sh, 0.0, 1.5)):
+                o.write(f'v {x:.3f} {y:.3f} {-z:.3f} {c:.3f} {c:.3f} {c:.3f}\n')
             u, t = mesh.uv()
             cur = None
             for pi, pl in enumerate(mesh.polys):
