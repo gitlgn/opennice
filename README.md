@@ -17,7 +17,7 @@ the original game data.
   the car paths plus the cars they use (body, wheels, paints).
 * `tools/snd.py`: parses track ambience sounds (`.SND`).
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
-  camera and replay playback with a chase camera (`tools/serve.py` serves it locally).
+  camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

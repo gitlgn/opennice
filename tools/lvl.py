@@ -19,7 +19,7 @@ VERT = np.dtype([('light', '<i2'),            # vertex light, engine divides by 
 FACE = np.dtype([('flags', '<u2'),            # see FACE_FLAGS
                  ('tex', '<u2'),              # index into the .TXI list
                  ('color', '<u2'),            # flat colour (RGB565) used when a face has no texture
-                 ('a', 'u1'), ('b', 'u1'),    # two material values, engine divides by 255
+                 ('a', 'u1'), ('b', 'u1'),    # light scale / offset, engine divides by 255
                  ('normal', '<f4', 3),
                  ('nverts', '<u2'), ('pad', '<u2'),
                  ('corner', [('v', '<u2'), ('u', '<i2'), ('t', '<i2')], 4)])         # 48 bytes
@@ -40,9 +40,9 @@ OBJ = np.dtype([('pos', '<f4', 3),
 
 FACE_FLAGS = {
     0x0001: 'editor only? (cleared by the loader)',
-    0x0010: 'drawn / textured (cleared with 0x20 when the texture index is invalid)',
-    0x0020: 'drawn / textured (cleared with 0x10 when the texture index is invalid)',
-    0x0100: 'mostly terrain (grass, rock, sand) - not confirmed in code',
+    0x0010: 'cleared with 0x20 when the texture index is invalid',
+    0x0020: 'textured (else drawn with the flat colour)',
+    0x0100: 'smooth lighting from the vertex light values (else flat sun lighting)',
     0x2000: 'colour-keyed texture (trees, fences, railings) - from the data',
 }
 

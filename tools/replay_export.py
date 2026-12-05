@@ -164,6 +164,19 @@ def export_replay(root, path, outdir):
         'rot': [np.round(rot[:, i], 4).reshape(len(rp.times), 9).ravel().tolist() for i in range(len(cars))],
         'wheel': [np.round(wheel[:, i], 3).reshape(len(rp.times), 8).ravel().tolist() for i in range(len(cars))],
     }
+    # skid marks, sorted by time: per quad [time, then 4 x (x, y, z, intensity)]
+    sk = rp.skids[np.argsort(rp.skids['time'], kind='stable')]
+    c = sk['corner'].astype(np.float64).copy()
+    c[..., 2] *= -1
+    out['skids'] = np.round(np.concatenate([sk['time'][:, None], c.reshape(len(sk), 16)], 1), 3).ravel().tolist()
+    # TV camera shots: [t0, t1, mode, p0 (3), p1 (3), rot0 (9), rot1 (9)], rows of the matrices
+    cuts = []
+    for cu in rp.cuts:
+        r = [S @ m.astype(np.float64) @ S for m in rpy._rot(cu['rot'])]
+        cuts.append([float(cu['t0']), float(cu['t1']), int(cu['mode']),
+                     *(cu['p0'] * [1, 1, -1]).tolist(), *(cu['p1'] * [1, 1, -1]).tolist(),
+                     *np.round(r[0], 4).ravel().tolist(), *np.round(r[1], 4).ravel().tolist()])
+    out['cuts'] = sorted(cuts)
     with open(os.path.join(rdir, name + '.json'), 'w') as j:
         json.dump(out, j)
     idx = sorted(fn[:-5] for fn in os.listdir(rdir) if fn.endswith('.json') and fn != 'index.json')

@@ -27,7 +27,9 @@
   <button id="drive">fly along road</button>
   <br><select id="replay"><option value="">(no replay)</option></select>
   <button id="play">play</button>
-  <label><input type="checkbox" id="follow" checked> chase cam</label>
+  <select id="cam"><option value="chase">chase cam</option><option value="tv">TV cam (replay shots)</option><option value="free">free cam</option></select>
+  <label><input type="checkbox" id="skids" checked> skid marks</label>
+  <input type="range" id="seek" min="0" max="1" step="1" value="0" style="width:180px;vertical-align:middle">
   <span id="clock"></span>
   <div id="info">loading…</div>
 </div>
@@ -145,8 +147,12 @@ function paintBody(car, paint) {
   });
   return body;
 }
+const camSel = document.getElementById('cam');
+const seek = document.getElementById('seek');
+seek.oninput = () => { if (replay) { frame = +seek.value; setFrame(frame); } };
+const followCam = () => camSel.value !== 'free';
 function stopReplay() {
-  if (replay) for (const c of replay.cars) scene.remove(c.obj);
+  if (replay) { for (const c of replay.cars) scene.remove(c.obj); if (replay.skidMesh) scene.remove(replay.skidMesh); }
   replay = null; playing = false; frame = 0;
   document.getElementById('play').textContent = 'play';
   document.getElementById('clock').textContent = '';
@@ -176,10 +182,39 @@ async function loadReplay(name) {
     scene.add(obj);
     cars.push({ obj, wheels, base: w.rest[0], driver: d });
   }
-  replay = { data, cars, n: data.times.length };
+  replay = { data, cars, n: data.times.length, ...buildSkids(data.skids || []) };
+  if (replay.skidMesh) scene.add(replay.skidMesh);
   frame = 0; setFrame(0);
+  seek.max = replay.n - 1;
   info.textContent = `replay ${name}: ${data.track}/${data.level}, ${replay.n} frames, ` +
                      data.drivers.map(d => `${d.name} (${d.car})`).join(', ');
+}
+function buildSkids(sk) {
+  // one quad per entry: time, then 4 corners (x, y, z, intensity)
+  const n = sk.length / 17;
+  if (!n) return {};
+  const pos = new Float32Array(n * 6 * 3), col = new Float32Array(n * 6 * 4), times = new Float32Array(n);
+  for (let q = 0; q < n; q++) {
+    const b = q * 17; times[q] = sk[b];
+    [0, 1, 2, 0, 2, 3].forEach((k, j) => {
+      const o = b + 1 + k * 4, v = q * 6 + j;
+      pos.set([sk[o], sk[o + 1] + 0.15, sk[o + 2]], v * 3);
+      col.set([0.05, 0.05, 0.05, Math.min(1, sk[o + 3]) * 0.75], v * 4);
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 4));
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false,
+                                          side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
+  const skidMesh = new THREE.Mesh(g, m);
+  skidMesh.frustumCulled = false;
+  return { skidMesh, skidTimes: times };
+}
+function countUntil(arr, t) {   // number of sorted entries <= t
+  let lo = 0, hi = arr.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] <= t) lo = mid + 1; else hi = mid; }
+  return lo;
 }
 const _m = new THREE.Matrix4();
 function setFrame(f) {
@@ -201,7 +236,23 @@ function setFrame(f) {
     });
   });
   document.getElementById('clock').textContent = ` ${(i / data.ticks_per_second).toFixed(1)} s (tick ${data.times[i]})`;
-  if (document.getElementById('follow').checked) {
+  const now = (data.times[i] + a) / data.ticks_per_second;   // event times are in seconds
+  if (replay.skidMesh) {
+    replay.skidMesh.visible = document.getElementById('skids').checked;
+    replay.skidMesh.geometry.setDrawRange(0, countUntil(replay.skidTimes, now) * 6);
+  }
+  const cut = camSel.value === 'tv' ? data.cuts.find(c => c[0] <= now && now <= c[1]) : null;
+  if (cut) {
+    const u = (now - cut[0]) / Math.max(1e-3, cut[1] - cut[0]);
+    const p = new THREE.Vector3(cut[3], cut[4], cut[5]).lerp(new THREE.Vector3(cut[6], cut[7], cut[8]), u);
+    const q0 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(
+      cut[9], cut[10], cut[11], 0, cut[12], cut[13], cut[14], 0, cut[15], cut[16], cut[17], 0, 0, 0, 0, 1));
+    const q1 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().set(
+      cut[18], cut[19], cut[20], 0, cut[21], cut[22], cut[23], 0, cut[24], cut[25], cut[26], 0, 0, 0, 0, 1));
+    camera.position.copy(p);
+    camera.quaternion.copy(q0.slerp(q1, u));
+    document.getElementById('clock').textContent += ` · shot ${cut[2]}`;
+  } else if (followCam()) {
     const c = cars[0].obj.matrix.elements;   // column-major
     const pos = new THREE.Vector3(c[12], c[13], c[14]);
     const fwd = new THREE.Vector3(-c[8], -c[9], -c[10]);
@@ -217,7 +268,7 @@ document.getElementById('play').onclick = () => {
   playing = !playing;
   document.getElementById('play').textContent = playing ? 'pause' : 'play';
 };
-document.getElementById('follow').onchange = () => { controls.enabled = !document.getElementById('follow').checked; };
+camSel.onchange = () => { controls.enabled = !followCam(); };
 function applyToggles() {
   if (!group) return;
   group.getObjectByName('road').visible = document.getElementById('road').checked;
@@ -245,9 +296,9 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (replay) {
-    if (playing) frame = (frame + dt * replay.data.ticks_per_second) % replay.n;
+    if (playing) { frame = (frame + dt * replay.data.ticks_per_second) % replay.n; seek.value = Math.floor(frame); }
     setFrame(frame);
-    controls.enabled = !document.getElementById('follow').checked;
+    controls.enabled = !followCam();
     if (!controls.enabled) { renderer.render(scene, camera); return; }
   }
   if (driving && roadPts.length > 2) {

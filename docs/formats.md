@@ -20,7 +20,7 @@ build has identical code; only data addresses differ (`n2_arc` −0x20,
 | `.SND` | positional ambient sounds | **verified layout** (61 files, exact size); two fields unnamed |
 | `.OIF` | 3D object mesh (IFF `FORM`, big endian) | **verified** (656 files, all indices valid); flag fields unnamed |
 | `.TGA` | textures, menus | standard Truevision TGA; pure black is the transparency colour key |
-| `.RPY` | replays / demo laps | **verified layout** (47 shipped replays, frame walk exact); car states decoded, event chunks only sized |
+| `.RPY` | replays / demo laps | **verified layout** (all 46 shipped replays, frame walk and event counts exact); car states, skid marks, clouds, sounds and camera shots decoded |
 | `.LOC` | ? (2.8 MB per original track) | **probably unused**, see below |
 | `.WAV`, `.AVI`, `.TTF` | sound, video, fonts | standard formats |
 
@@ -121,10 +121,8 @@ Unused vertex slots contain NaN (0xFFC00000) coordinates.
           global texture handle)
 +4   u16  flat colour, RGB565 (0xFFFF = white). Used instead of a texel when the
           texture index is negative (n2_arc 0x411c30, surface colour lookup)
-+6   u8   a  (engine: a/255.0). Mostly 204 on terrain, 255 on railings/houses,
-          100 on windows/balconies: a lighting factor?
-+7   u8   b  (engine: b/255.0). Almost always 0; 63/127/255 on banners, towers
-          and some asphalt: reflection/specular?
++6   u8   a  light scale  (engine: a/255.0)   see "Face lighting" below
++7   u8   b  light offset (engine: b/255.0)
 +8   f32  nx, ny, nz  (unit normal; X is negated by the mirror flag)
 +20  u16  corner count (3 or 4)
 +22  u16  0 (padding)
@@ -140,12 +138,22 @@ Flag bits (1.1 million faces across all levels):
 | Bit | Meaning |
 |---|---|
 | 0x0001 | cleared on load; set on ~28 % of faces (editor selection?) |
-| 0x0010, 0x0020 | drawable / textured; both are cleared when the texture index is invalid. 0x20 is set on almost every face |
-| 0x0100 | mostly on terrain (grass, rock, sand, road edge); meaning not confirmed in code |
+| 0x0010, 0x0020 | both cleared when the texture index is invalid; 0x0020 = textured, else the flat colour is drawn (set on almost every face) |
+| 0x0100 | smooth lighting: use the per-vertex light values instead of flat sun lighting (mostly set on terrain) |
 | 0x2000 | colour-keyed (alpha-tested) textures: trees, palms, fences, railings |
 
-The terrain draw routines (0x416a90–0x418xxx) are not separate functions in the
-Ghidra output, so `a`, `b` and bit 0x0100 are still named from the data only.
+Face lighting (from a disassembly of the terrain draw routines at 0x416a90–0x4189b0,
+which Ghidra did not split into functions):
+
+* bit 0x0100 clear: one light value for the whole face,
+  `light = a × (N·L × k + c) + b` with the face normal N, the sun direction L and two
+  global constants.
+* bit 0x0100 set: per corner, `light = a × vertex_light + b` with the vertex light
+  from the vertex record (/256).
+* bit 0x0020 set: textured with `tex`; clear: flat `color`.
+
+Typical values: terrain a = 204 (0.8), b = 0; houses and railings a = 255; windows and
+balconies a = 100; a few banners and towers use b > 0 (brighter, self-lit look).
 
 ### Road point (76 bytes)
 
@@ -318,9 +326,26 @@ the next chunk starts at `tag offset + 4 + size`. Tags are stored byte-reversed
 | `NIAM` (MAIN) | variable | frames, see below |
 | `RUPS` (SPUR) | 80 | skid marks |
 | `KLOW` (WOLK) | 40 | dust / smoke clouds |
-| `TATS` (STAT) | ? | not present in shipped replays |
-| `!DNS` (SND!) | 24 | sound events |
-| `STUC` (CUTS) | 64 | camera cuts (16 × i16 rotation /16384, floats, ints) |
+| `TATS` (STAT) | 32 | not present in shipped replays (writer 0x43b720) |
+| `!DNS` (SND!) | 24 or 12 | sound events |
+| `STUC` (CUTS) | 64 | TV camera shots |
+
+Every event starts with f32 time in **seconds** (replay tick / 15). The game also
+writes the four event streams to `Replays\spuren.rtp`, `wolken.rtp`, `fixw.rtp` and
+`sound.rtp` while recording and appends them to the replay at the end.
+
+* Skid mark (`RUPS`, writer 0x43b820): f32 time, f32[3] not decoded, then 4 corners of
+  f32 x, y, z, intensity (0..1). One quad per wheel and tick while sliding; checked:
+  the quads lie next to the car at their time (median 14 units).
+* Cloud (`KLOW`, writer 0x43b8d0): f32 time, f32 size?, f32[3] position, f32[3]
+  velocity, i16[3], u16 kind. Also next to the car at their time.
+* Sound (`!DNS`): f32 time, u16 type, u16 sound id. Type 0 (writer 0x43b610, 24
+  bytes): i16, i16, f32 x, y, z (positional). Type 1 (writer 0x43b6b0, 12 bytes):
+  i16, i16. The header count matches the number of events in every replay.
+* Camera shot (`STUC`, loader 0x43cd20): i16 mode (2, 5, 6, 7 seen), i16 flag, 4 bytes,
+  2 × i16[6] start/end orientation (two matrix columns /16384, third = cross product),
+  f32 start time, f32 end time, f32[3] start position, f32[3] end position. The camera
+  moves linearly from start to end; checked visually, the shots frame the car.
 
 NIAM frame: u32 time in ticks (15 per second), u16 size of the previous frame,
 u16 size of this frame, then one 56-byte car state per driver, then 8 bytes of
