@@ -18,8 +18,8 @@ build has identical code; only data addresses differ (`n2_arc` −0x20,
 | `.OBI` | object type list of a track | **verified** |
 | `.TXT` (track) | tank/tunnel ranges, `TXExtra.txt` surface table, `Sounds.txt` | readable text, meaning partly known |
 | `.SND` | positional ambient sounds | binary, partly understood |
-| `.OIF` | 3D object mesh (IFF `FORM`, big endian) | chunk layout seen, not decoded yet |
-| `.TGA` | textures, menus | standard Truevision TGA (Pillow reads them) |
+| `.OIF` | 3D object mesh (IFF `FORM`, big endian) | **verified** (656 files, all indices valid); flag fields unnamed |
+| `.TGA` | textures, menus | standard Truevision TGA; pure black is the transparency colour key |
 | `.RPY` | replays / demo laps | not looked at |
 | `.LOC` | ? (2.8 MB per original track) | **probably unused**, see below |
 | `.WAV`, `.AVI`, `.TTF` | sound, video, fonts | standard formats |
@@ -172,10 +172,33 @@ A list of names in 32-byte NUL-padded slots, terminated by an empty slot
 
 ## `.OIF` objects
 
-IFF-style, **big endian**: `FORM <u32 size> 3DOB`, then chunks `HEAD`
-(sizes/counts), `VRTX` (f32 xyz triples), `POLY` (polygons with
-texture coordinates). Cars have LOD folders `hidt`, `norm`, `ldt1`, `ldt2`.
-Not decoded yet.
+Object and car meshes (`tools/oif.py`). IFF-like, but mixed endianness:
+the FORM size is **little** endian, chunk sizes and all data are **big** endian.
+
+```
+'FORM' u32le (file size - 8) '3DOB'
+'HEAD' u32be 8        u16 version (always 3), u16 nVerts, u16 nPolys, u16 nTex
+'VRTX' u32be nVerts*16
+       u32 unknown, f32 x, y, z
+'POLY' u32be nPolys*96   <- size field counts 96 per polygon, but each record
+                            is 88 bytes; the next chunk starts after nPolys*88
+       +0  u8[3] flags (01 20 00 most common), +3 u8 corner count (3..12)
+       +4  u8[3] unknown,                       +7 u8 texture index
+       +8  u16[4] unknown
+       +16 corner[12]: u16 vertex index, i16 u, i16 v   (uv = value / 4096)
+'TXPG' u32be nTex*32     texture names in 32-byte slots (garbage after the NUL);
+                         absent when nTex == 0 (collision hulls, digit objects)
+```
+
+Cars have one `colli.OIF` (collision hull, no textures) and LOD folders
+`hidt` (high detail), `norm`, `ldt1`, `ldt2`. `r_<car>.OIF` holds the wheel.
+Units match the track (a 2CV is ~37 units long, so 1 unit ≈ 10 cm).
+
+Placement on a track: `world = pos + local @ R`, with R = object floats 1..9
+as a 3x3 matrix (row-vector convention). Visually verified on Austria 1.
+Placements with OBI index 0xFFFF have no mesh (meaning still open).
+The same 88-byte polygon layout is used by Mercedes-Benz Truck Racing; Krom's
+MBTR OIF→LWO converter reads it the same way (see "Related games").
 
 ## Track text files
 
@@ -226,3 +249,29 @@ from 24.04.2008). It needed N2 Tune-Up or N2 Light. Status 2026-12-05:
 * The Synetic forum thread "[NICE2] TrackEdit Tutorial" (2004) is archived and
   describes the editor workflow: a closed "hose" road built from pre-made
   segments that include their surroundings, then objects and sounds, then export.
+
+## Related Synetic games
+
+The German Wikipedia names Mercedes-Benz Truck Racing (2000), World Racing
+(2003) and World Racing 2 (2005) as built on a similar engine; the Alarm für
+Cobra 11 games continue that line. What carries over:
+
+* **MBTR** uses the same `FNYS` container and `.OIF` meshes, but a different
+  LZSS variant: classic ring-buffer LZSS (absolute 4096-byte window position,
+  distance = byte0 + high nibble of byte1, length = low nibble + 3). N.I.C.E. 2
+  uses a relative back-distance with the nibbles the other way round. Krom's
+  Multi Extractor has a separate "N.I.C.E. 2" switch for exactly this.
+* **World Racing / WR2 / Cobra 11** moved to a `SYN!v2.0` container, `.MOX`
+  meshes, `.PTX` textures (DXT or BGRA, LZSS) and `.car` setups.
+* Same modding rule in every game: delete or rename the `.SYN` and the
+  engine loads loose files from the folder instead (Synetic's own MBTR
+  texture tutorial, 2000).
+
+References (only read, no code copied):
+
+* Krom's toolkit source: https://github.com/Kromster80/wr_toolkit
+  (no licence file, so used only as a reference): MBTR OIF2LWO, MultiEx (SYN), MTKit2 (MOX)
+* Krom's site: http://krom.reveur.de/ (tools, tutorials)
+* MOX reader: https://github.com/BlackBonjour/mox-file-reader
+* Synetic MBTR modding files on the Wayback Machine (support.synetic.de/Dateien/,
+  2001): texture templates and tutorials only, no format specs and no programs.

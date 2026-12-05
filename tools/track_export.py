@@ -21,8 +21,19 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lvl  # noqa: E402
+import oif  # noqa: E402
 
 SHARED_DIR = 'Div'   # engine falls back to Div\Textures for REIFEN etc.
+
+
+def load_rgba(path):
+    """Texture as RGBA with the DirectX colour key applied: pure black = transparent."""
+    im = Image.open(path).convert('RGBA')
+    a = np.array(im)
+    key = (a[..., 0] == 0) & (a[..., 1] == 0) & (a[..., 2] == 0)
+    if key.any() and (a[..., 3] == 255).all():
+        a[key, 3] = 0
+    return Image.fromarray(a)
 
 
 def find_texture(root, track, name):
@@ -59,7 +70,7 @@ def export_obj(L, texnames, root, track, level, out):
             p = find_texture(root, track, n)
             m.write(f'newmtl t{i}_{n}\nKd 1 1 1\n')
             if p:
-                im = Image.open(p).convert('RGBA')
+                im = load_rgba(p)
                 im.save(os.path.join(out, 'tex', f'{n}.png'))
                 a = np.asarray(im, dtype=np.float32)
                 w = a[..., 3:4] / 255.0
@@ -96,6 +107,70 @@ def export_obj(L, texnames, root, track, level, out):
             idx = [f"{int(f['corner'][i, k]['v']) + 1}/{base + k}" for k in range(n)]
             o.write('f ' + ' '.join(reversed(idx)) + '\n')   # z mirrored -> flip winding
     return mean_rgb
+
+
+def find_object(root, track, name):
+    d = os.path.join(root, track, 'Objects')
+    want = name.lstrip('&').lower() + '.oif'
+    for fn in os.listdir(d) if os.path.isdir(d) else []:
+        if fn.lower() == want:
+            return os.path.join(d, fn)
+    return None
+
+
+def export_objects(L, obi, root, track, level, out):
+    """Place the OIF meshes named in the OBI list at the LVL object positions.
+
+    Placement: world = pos + local @ R, R = the 3x3 matrix in object floats 1..9
+    (row-vector convention, as Direct3D). Float 0 is not applied (radius?).
+    """
+    meshes = {}
+    for i, n in enumerate(obi):
+        p = find_object(root, track, n)
+        if p:
+            with open(p, 'rb') as fh:
+                meshes[i] = oif.parse(fh.read())
+    texs = sorted({t for m in meshes.values() for t in m.textures})
+    with open(os.path.join(out, f'{level}_objects.mtl'), 'w') as m:
+        for n in texs:
+            m.write(f'newmtl o_{n}\nKd 1 1 1\n')
+            p = find_texture(root, track, n)
+            if p:
+                im = load_rgba(p)
+                im.save(os.path.join(out, 'tex', f'{n}.png'))
+                m.write(f'map_Kd tex/{n}.png\n')
+                if (np.asarray(im)[..., 3] < 255).any():
+                    m.write(f'map_d tex/{n}.png\n')
+            m.write('\n')
+    placed = missing = 0
+    vbase = vtbase = 1
+    with open(os.path.join(out, f'{level}_objects.obj'), 'w') as o:
+        o.write(f'# N.I.C.E. 2 track objects {level} (opeNice2)\nmtllib {level}_objects.mtl\n')
+        for rec in L.objects:
+            mesh = meshes.get(int(rec['u36']))
+            if mesh is None:
+                missing += 1
+                continue
+            R = rec['f'][1:10].astype(np.float64).reshape(3, 3)
+            w = mesh.verts['pos'].astype(np.float64) @ R + rec['pos']
+            for x, y, z in w:
+                o.write(f'v {x:.3f} {y:.3f} {-z:.3f}\n')
+            u, t = mesh.uv()
+            cur = None
+            for pi, pl in enumerate(mesh.polys):
+                n = int(pl['nverts'])
+                tn = mesh.textures[pl['tex']] if mesh.textures else None
+                if tn != cur:
+                    cur = tn
+                    o.write(f'usemtl o_{tn}\n' if tn else 'usemtl none\n')
+                for k in range(n):
+                    o.write(f'vt {u[pi, k]:.5f} {1 - t[pi, k]:.5f}\n')
+                idx = [f"{vbase + int(pl['corner'][k]['v'])}/{vtbase + k}" for k in range(n)]
+                vtbase += n
+                o.write('f ' + ' '.join(reversed(idx)) + '\n')
+            vbase += len(w)
+            placed += 1
+    return placed, missing, len(meshes), len(obi)
 
 
 def render_top(L, mean_rgb, out_png, size=2048):
@@ -148,6 +223,8 @@ def main(argv):
     os.makedirs(out, exist_ok=True)
     L, texnames, obi = load_level(root, track, level)
     mean_rgb = export_obj(L, texnames, root, track, level, out)
+    placed, missing, nmesh, nobi = export_objects(L, obi, root, track, level, out)
+    print(f'objects: {placed} placed, {missing} without mesh, {nmesh}/{nobi} OBI meshes found')
     render_top(L, mean_rgb, os.path.join(out, f'{level}_top.png'), size)
     with open(os.path.join(out, f'{level}_road.json'), 'w') as j:
         json.dump({

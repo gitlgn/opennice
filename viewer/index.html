@@ -22,7 +22,7 @@
 <div id="ui">
   <select id="track"></select>
   <label><input type="checkbox" id="road" checked> road line</label>
-  <label><input type="checkbox" id="objs" checked> object markers</label>
+  <label><input type="checkbox" id="objs"> object markers</label>
   <button id="drive">fly along road</button>
   <div id="info">loading…</div>
 </div>
@@ -63,6 +63,17 @@ async function load(name) {
   }
   const obj = await new OBJLoader().setMaterials(mtl).setPath(base).loadAsync(`${name}.obj`);
   group.add(obj);
+  try {   // placed OIF objects (trees, houses, barriers …), exported separately
+    const omtl = await new MTLLoader().setPath(base).loadAsync(`${name}_objects.mtl`);
+    omtl.preload();
+    for (const m of Object.values(omtl.materials)) {
+      m.side = THREE.DoubleSide;
+      if (m.map) { m.map.colorSpace = THREE.SRGBColorSpace; m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping; }
+      if (m.alphaMap) { m.alphaMap = null; m.transparent = false; m.alphaTest = 0.5; }
+    }
+    const objs = await new OBJLoader().setMaterials(omtl).setPath(base).loadAsync(`${name}_objects.obj`);
+    objs.name = 'meshes'; group.add(objs);
+  } catch (e) { console.warn('no object meshes', e); }
   const meta = await (await fetch(base + `${name}_road.json`)).json();
   roadPts = meta.road.map(([x, y, z]) => new THREE.Vector3(x, y + 1, -z));
   const line = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(roadPts),
@@ -80,7 +91,7 @@ async function load(name) {
   const [nv, nf, nr, no] = meta.header;
   info.textContent = `${name}: ${nv} vertices, ${nf} faces, ${nr} road points, ${no} objects\n` +
                      `textures: ${meta.textures.length}, object types (OBI): ${meta.obi.length}\n` +
-                     `objects are markers only (OIF meshes not decoded yet)`;
+                     `objects: OIF meshes placed; yellow dots = all placement points`;
 }
 function applyToggles() {
   if (!group) return;

@@ -8,11 +8,12 @@ the original game data.
 
 * `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
   (including the `!SSM` LZSS compression).
+* `tools/oif.py`: parses object and car meshes (`.OIF`).
 * `tools/lvl.py`: parses track geometry (`.LVL`), texture lists (`.TXI`)
   and object lists (`.OBI`).
 * `tools/track_export.py`: exports a track as a textured OBJ, a top-down PNG
   and a road/object JSON.
-* `viewer/`: a small three.js viewer for exported tracks, with a fly-along-road
+* `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
   camera (`tools/serve.py` serves it locally).
 
 Format notes: [docs/formats.md](docs/formats.md).
