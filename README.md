@@ -13,8 +13,11 @@ the original game data.
   and object lists (`.OBI`).
 * `tools/track_export.py`: exports a track as a textured OBJ, a top-down PNG
   and a road/object JSON.
+* `tools/rpy.py` and `tools/replay_export.py`: parse replays (`.rpy`) and export
+  the car paths plus the cars they use (body, wheels, paints).
+* `tools/snd.py`: parses track ambience sounds (`.SND`).
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
-  camera (`tools/serve.py` serves it locally).
+  camera and replay playback with a chase camera (`tools/serve.py` serves it locally).
 
 Format notes: [docs/formats.md](docs/formats.md).
 
@@ -31,6 +34,7 @@ python -m venv .venv
 .venv\Scripts\pip install numpy pillow
 .venv\Scripts\python tools\synunpack.py tree "<game folder>" <unpacked>
 .venv\Scripts\python tools\track_export.py <unpacked> Austria austria1 <export>\austria1
+.venv\Scripts\python tools\replay_export.py <unpacked> <export> <unpacked>\FahrKauf\CarRepla\mark5.rpy
 .venv\Scripts\python tools\serve.py <export>
 ```
 

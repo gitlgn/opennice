@@ -17,10 +17,10 @@ build has identical code; only data addresses differ (`n2_arc` −0x20,
 | `.TXI` | texture list of a track | **verified** |
 | `.OBI` | object type list of a track | **verified** |
 | `.TXT` (track) | tank/tunnel ranges, `TXExtra.txt` surface table, `Sounds.txt` | readable text, meaning partly known |
-| `.SND` | positional ambient sounds | binary, partly understood |
+| `.SND` | positional ambient sounds | **verified layout** (61 files, exact size); two fields unnamed |
 | `.OIF` | 3D object mesh (IFF `FORM`, big endian) | **verified** (656 files, all indices valid); flag fields unnamed |
 | `.TGA` | textures, menus | standard Truevision TGA; pure black is the transparency colour key |
-| `.RPY` | replays / demo laps | not looked at |
+| `.RPY` | replays / demo laps | **verified layout** (47 shipped replays, frame walk exact); car states decoded, event chunks only sized |
 | `.LOC` | ? (2.8 MB per original track) | **probably unused**, see below |
 | `.WAV`, `.AVI`, `.TTF` | sound, video, fonts | standard formats |
 
@@ -207,14 +207,111 @@ MBTR OIF→LWO converter reads it the same way (see "Related games").
 * `TXExtra.txt`: surface physics per texture name, e.g.
   `asphalt,80,0,0.4` or `gras,0,3,2.0,0.15,0.7,0.3`.
 * `Sounds.txt`: ambient sound list (`file.wav,flags…,volume,range`).
-* `<level>.SND`: u16 count + 16-byte header?, then records with a
-  position (3×f32) and the sound index. To be confirmed.
+* `<level>.SND`: see below.
 
 ## Car data
 
-`Autos\<car>\<car>.txt` is plain text with `#` sections (`#REIF` tyres,
-`#TEXT` texture list, `#NMKU` torque curve?, `#GETR` gearbox, `#GRIP`,
-`#LITS` lights, `#BREM` brakes, `#SOUN`, `#VCAM` camera, …).
+`Autos\<car>\<car>.txt` is plain text: a `!CODE,DISPLAY NAME` line, then
+`#` sections with one comma-separated line each (some copies quote every field).
+`#REIF` tyres, `#TEXT` paint textures, `#NMKU` torque curve?, `#GETR` gearbox,
+`#GRIP`, `#LITS` lights, `#BREM` brakes, `#SOUN`, `#VCAM` camera, `#KLAS`, `#REFU`.
+
+`#REIF` (checked visually: the wheels land in the wheel arches of every tested car):
+
+| # | Meaning |
+|---|---|
+| 0 | half track width, front axle |
+| 1 | half track width, rear axle |
+| 2 | z of the front axle (car space, +z = forward) |
+| 3 | z of the rear axle |
+| 4 | wheel radius |
+| 5 | wheel mesh name (`R_<car>`, in `Objects\norm`) |
+| 6 | wheel centre height at rest (fits visually; to confirm) |
+| 7–9 | not decoded (suspension / grip?) |
+
+Meshes: `Objects\norm\<car>.OIF` (body) and `r_<car>.OIF` (one wheel, mirrored
+for the other side), plus `colli.OIF` and the detail levels `hidt`, `ldt1`, `ldt2`.
+The body uses the texture name `<car>`, which is replaced by one of the eight
+paints in `#TEXT` (`<car>1..8.TGA`); `reifen` and `chrome` come from `Div\Textures`
+(`chrome` = `chrome2.tga`). A replay names a car by code; the code `VAN` has no
+folder of its own and resolves to `Autos\mvan`, whose paints are `Van1..VAN8`.
+
+## `.SND` ambient sounds
+
+Read by the level loader next to the `.LVL`. Little endian.
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 0x00 | u16 | point sound count (engine limit 64) |
+| 0x02 | u16 | road-range sound count (engine limit 64) |
+| 0x04 | 4 bytes | unused |
+
+Point sound, 20 bytes: f32 x, y, z (track space); i16 × 0.01 (volume?);
+i16 × 0.1 (radius?); u16 (999 in all Austria 1 entries); i16 sound index =
+line in the track's `Sounds.txt`. The engine attaches each point to its
+nearest road point and plays it within an audible road range.
+
+Range sound, 8 bytes: i16 first road point, i16 last road point, i16 sound
+index (−1 = none), 2 bytes padding.
+
+## `.RPY` replays
+
+Used for race replays (`Replays\new.rpy`, `saved.rpy`), the arcade attract
+loops (`Arcade\Replays`), the car-shop demo laps (`FahrKauf\CarRepla\<car>.rpy`),
+ghosts (`Ghosts\<track>\<...>Race.rpy`) and the benchmark (`Div\Bench.rpy`).
+Little endian. Recording runs at a fixed 1/15 s step.
+
+Header:
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 0x00 | u32[6] | entry counts: frames, `RUPS`, `KLOW`, `TATS`, `!DNS`, `STUC` |
+| 0x18 | char[16] | track directory (`Austria`) |
+| 0x28 | char[16] | level (`Austria1`) |
+| 0x38 | u16[3] | not decoded |
+| 0x3E | u16 | driver count |
+| 0x40 | 24 bytes | not decoded (zero in the shipped files; the ghost loader checks 0x42) |
+| 0x58 | driver[n] | 48 bytes: char[18] name, char[14] car code, u16, u16 (two small numbers 0..8; the first looks like the paint index − 1), u32, u32, 4 bytes |
+
+Then chunks: char[4] tag, u32 size. **The size includes its own 4 bytes**, so
+the next chunk starts at `tag offset + 4 + size`. Tags are stored byte-reversed
+(they are written as little-endian u32 constants):
+
+| Tag | Entry size | Meaning |
+|---|---|---|
+| `NIAM` (MAIN) | variable | frames, see below |
+| `RUPS` (SPUR) | 80 | skid marks |
+| `KLOW` (WOLK) | 40 | dust / smoke clouds |
+| `TATS` (STAT) | ? | not present in shipped replays |
+| `!DNS` (SND!) | 24 | sound events |
+| `STUC` (CUTS) | 64 | camera cuts (16 × i16 rotation /16384, floats, ints) |
+
+NIAM frame: u32 time in ticks (15 per second), u16 size of the previous frame,
+u16 size of this frame, then one 56-byte car state per driver, then 8 bytes of
+event counts and the event records (sizes not all decoded; walk with the frame
+size). Frame times are increasing but not contiguous: shipped replays are cut
+together from clips, so playback must not interpolate across a jump.
+
+Car state (56 bytes):
+
+| Offset | Type | Meaning |
+|---|---|---|
+| 0 | i16[6] | orientation matrix columns 0 and 1, / 16384; column 2 = column 0 × column 1 and is the forward axis |
+| 12 | i16 | / 1024 |
+| 14 | i16 | integer (drops while idling on the grid: engine speed?) |
+| 16 | i16 | / 1024 |
+| 18 | i16 | / 32 |
+| 20 | i16 | / 16384 (0.5 at rest: steering?) |
+| 22 | i16 | / 16384 |
+| 24 | i16 | integer (0 → 15 during a lap) |
+| 26 | u16 | |
+| 28 | (i16, i16)[4] | per wheel: spin angle / 1024 (0..2π), second value / 1024 (suspension travel?) |
+| 44 | f32[3] | position in track space (same space as the `.LVL`) |
+
+Checked: the Samurai RT demo lap (`mark5.rpy`) stays within the road of
+Austria 1 and its column 2 points along the direction of travel (mean dot
+product 0.81). Units look like decimetres: car bodies are ~44 units long, and
+typical speeds are ~420 units/s.
 
 ## `.LOC` — probably unused
 

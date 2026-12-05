@@ -25,6 +25,10 @@
   <label><input type="checkbox" id="road" checked> road line</label>
   <label><input type="checkbox" id="objs"> object markers</label>
   <button id="drive">fly along road</button>
+  <br><select id="replay"><option value="">(no replay)</option></select>
+  <button id="play">play</button>
+  <label><input type="checkbox" id="follow" checked> chase cam</label>
+  <span id="clock"></span>
   <div id="info">loading…</div>
 </div>
 <script type="module">
@@ -47,10 +51,15 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x445533, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(1, 2, 0.5); scene.add(sun);
 
 let group = null, roadPts = [], driving = false, t = 0;
+let replay = null, playing = false, frame = 0, trackName = '';
+const carCache = {};
+const rsel = document.getElementById('replay');
 const info = document.getElementById('info');
 const sel = document.getElementById('track');
 
 async function load(name) {
+  stopReplay();
+  trackName = name;
   if (group) scene.remove(group);
   group = new THREE.Group(); scene.add(group);
   info.textContent = 'loading ' + name + '…';
@@ -93,7 +102,122 @@ async function load(name) {
   info.textContent = `${name}: ${nv} vertices, ${nf} faces, ${nr} road points, ${no} objects\n` +
                      `textures: ${meta.textures.length}, object types (OBI): ${meta.obi.length}\n` +
                      `objects: OIF meshes placed; yellow dots = all placement points`;
+  rsel.length = 1;
+  try {
+    for (const r of await (await fetch(base + 'replays/index.json')).json()) rsel.add(new Option(r, r));
+  } catch (e) { /* no replays exported for this track */ }
 }
+
+// ---- replays -------------------------------------------------------------
+function fixMaterials(mtl) {
+  mtl.preload();
+  for (const m of Object.values(mtl.materials)) {
+    m.side = THREE.DoubleSide;
+    if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+    if (m.alphaMap) { m.alphaMap = null; }
+    if (m.map) { m.transparent = false; m.alphaTest = 0.5; }
+  }
+}
+async function loadCar(code) {
+  if (carCache[code]) return carCache[code];
+  const base = `/data/cars/${code}/`;
+  const meta = await (await fetch(base + 'car.json')).json();
+  const mtl = await new MTLLoader().setPath(base).loadAsync('car.mtl');
+  fixMaterials(mtl);
+  const body = await new OBJLoader().setMaterials(mtl).setPath(base).loadAsync('body.obj');
+  const wheel = await new OBJLoader().setMaterials(mtl).setPath(base).loadAsync('wheel.obj');
+  return carCache[code] = { meta, body, wheel, base };
+}
+function paintBody(car, paint) {
+  const body = car.body.clone(true);
+  const name = car.meta.paints[(paint - 1) % car.meta.paints.length];
+  if (!name) return body;
+  const tex = new THREE.TextureLoader().load(car.base + `tex/${name}.png`);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  body.traverse(o => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const out = mats.map(m => {
+      if (m.name !== 'c_' + car.meta.paint_texture) return m;
+      const c = m.clone(); c.map = tex; return c;
+    });
+    o.material = Array.isArray(o.material) ? out : out[0];
+  });
+  return body;
+}
+function stopReplay() {
+  if (replay) for (const c of replay.cars) scene.remove(c.obj);
+  replay = null; playing = false; frame = 0;
+  document.getElementById('play').textContent = 'play';
+  document.getElementById('clock').textContent = '';
+  controls.enabled = !driving;
+}
+async function loadReplay(name) {
+  stopReplay();
+  if (!name) return;
+  const data = await (await fetch(`/data/${trackName}/replays/${name}.json`)).json();
+  const cars = [];
+  for (let i = 0; i < data.drivers.length; i++) {
+    const d = data.drivers[i];
+    const car = await loadCar(d.car);
+    const obj = new THREE.Group();
+    obj.matrixAutoUpdate = false;
+    obj.add(paintBody(car, d.paint));
+    const w = car.meta.wheels, wheels = [];
+    // wheel order in the replay is not decoded yet; assume FL, FR, RL, RR
+    for (const [x, z] of [[-w.track_front, w.z_front], [w.track_front, w.z_front],
+                          [-w.track_rear, w.z_rear], [w.track_rear, w.z_rear]]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, w.rest[0], -z);
+      const m = car.wheel.clone(true);
+      if (x < 0) m.scale.x = -1;
+      pivot.add(m); obj.add(pivot); wheels.push(pivot);
+    }
+    scene.add(obj);
+    cars.push({ obj, wheels, base: w.rest[0], driver: d });
+  }
+  replay = { data, cars, n: data.times.length };
+  frame = 0; setFrame(0);
+  info.textContent = `replay ${name}: ${data.track}/${data.level}, ${replay.n} frames, ` +
+                     data.drivers.map(d => `${d.name} (${d.car})`).join(', ');
+}
+const _m = new THREE.Matrix4();
+function setFrame(f) {
+  const { data, cars, n } = replay;
+  const i = Math.min(Math.floor(f), n - 1), j = Math.min(i + 1, n - 1);
+  // interpolate only inside a continuous clip (the replays are cut together from segments)
+  const a = (data.times[j] - data.times[i] === 1) ? f - i : 0;
+  cars.forEach((c, k) => {
+    const P = data.pos[k], R = data.rot[k], W = data.wheel[k];
+    const lerp = (arr, n3, o) => arr[i * n3 + o] * (1 - a) + arr[j * n3 + o] * a;
+    _m.set(R[i*9], R[i*9+1], R[i*9+2], lerp(P, 3, 0),
+           R[i*9+3], R[i*9+4], R[i*9+5], lerp(P, 3, 1),
+           R[i*9+6], R[i*9+7], R[i*9+8], lerp(P, 3, 2),
+           0, 0, 0, 1);
+    c.obj.matrix.copy(_m); c.obj.matrixWorldNeedsUpdate = true;
+    c.wheels.forEach((wh, q) => {
+      wh.rotation.x = W[i * 8 + q * 2];
+      wh.position.y = c.base + W[i * 8 + q * 2 + 1];
+    });
+  });
+  document.getElementById('clock').textContent = ` ${(i / data.ticks_per_second).toFixed(1)} s (tick ${data.times[i]})`;
+  if (document.getElementById('follow').checked) {
+    const c = cars[0].obj.matrix.elements;   // column-major
+    const pos = new THREE.Vector3(c[12], c[13], c[14]);
+    const fwd = new THREE.Vector3(-c[8], -c[9], -c[10]);
+    const up = new THREE.Vector3(c[4], c[5], c[6]);
+    camera.position.copy(pos).addScaledVector(fwd, -70).addScaledVector(up, 25);
+    camera.lookAt(pos.clone().addScaledVector(up, 8));
+    controls.target.copy(pos);
+  }
+}
+rsel.onchange = () => loadReplay(rsel.value).catch(e => info.textContent = 'error: ' + e);
+document.getElementById('play').onclick = () => {
+  if (!replay) return;
+  playing = !playing;
+  document.getElementById('play').textContent = playing ? 'pause' : 'play';
+};
+document.getElementById('follow').onchange = () => { controls.enabled = !document.getElementById('follow').checked; };
 function applyToggles() {
   if (!group) return;
   group.getObjectByName('road').visible = document.getElementById('road').checked;
@@ -102,9 +226,13 @@ function applyToggles() {
 document.getElementById('road').onchange = applyToggles;
 document.getElementById('objs').onchange = applyToggles;
 document.getElementById('drive').onclick = () => { driving = !driving; controls.enabled = !driving; scene.fog = driving ? fog : null; t = 0; };
-sel.onchange = () => { location.hash = sel.value; load(sel.value); };
+sel.onchange = () => { location.hash = sel.value; };
+addEventListener('hashchange', () => {
+  const n = location.hash.slice(1);
+  if (n && n !== trackName) { sel.value = n; load(n).catch(e => info.textContent = 'error: ' + e); }
+});
 
-const names = (await (await fetch('/data/')).text()).split('\n').filter(Boolean);
+const names = (await (await fetch('/data/')).text()).split('\n').filter(n => n && n !== 'cars');
 for (const n of names) sel.add(new Option(n, n));
 sel.value = location.hash.slice(1) || names[0];
 load(sel.value).catch(e => info.textContent = 'error: ' + e);
@@ -116,6 +244,12 @@ addEventListener('resize', () => {
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
+  if (replay) {
+    if (playing) frame = (frame + dt * replay.data.ticks_per_second) % replay.n;
+    setFrame(frame);
+    controls.enabled = !document.getElementById('follow').checked;
+    if (!controls.enabled) { renderer.render(scene, camera); return; }
+  }
   if (driving && roadPts.length > 2) {
     t = (t + dt * 4) % roadPts.length;   // ~4 road points per second
     const i = Math.floor(t), f = t - i, n = roadPts.length;
