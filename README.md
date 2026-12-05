@@ -43,3 +43,9 @@ through DLL hooks, comparing each part against the original, so the game
 stays playable the whole time. Arcade (`n2_arc`) comes before the simulation
 (`n2_std`). After that: own renderer, SDL3 input and force feedback, own
 audio, a fixed physics tick, and finally an exe of its own.
+
+## License
+
+opeNice2 is free software under the GNU General Public License v3.0 or later
+(see [LICENSE](LICENSE)). This covers the code and documentation in this
+repository only; N.I.C.E. 2 and its data remain the property of their owners.

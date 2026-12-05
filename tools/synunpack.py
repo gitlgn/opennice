@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
 """Unpack Synetic .SYN containers.
 
 usage:

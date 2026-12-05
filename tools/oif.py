@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
 """Parser for N.I.C.E. 2 object meshes (.OIF).
 
 IFF-like; the FORM size is little endian, chunk sizes are big endian, data big endian:

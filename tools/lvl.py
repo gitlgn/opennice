@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
 """Parser for N.I.C.E. 2 track geometry (.LVL inside <Track>.SYN).
 
 All little endian. See docs/formats.md for the field list.

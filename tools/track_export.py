@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
 """Export a N.I.C.E. 2 track from the unpacked game data.
 
 usage:
