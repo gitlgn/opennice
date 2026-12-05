@@ -157,11 +157,18 @@ balconies a = 100; a few banners and towers use b > 0 (brighter, self-lit look).
 
 Vertex light values (/256) range from 0.148 (the floor, deepest shadow) to about 1.4;
 a quarter of all terrain vertices sit at exactly 1.0, so 1.0 most likely means fully
-lit. How the renderer turns the light into the final colour (through function pointers
-into the D3D / software rasterisers) is not traced yet. `track_export.py` writes the
-known part as OBJ vertex colours: smooth faces `a × vertex_light + b` (exact), flat
-faces `a + b` (the sun term needs run-time constants), placed objects their shadow-table
-value; the viewer can switch this "baked light" off.
+lit. The draw routines put each clipped polygon into a queue (300-byte entries, at
+most 4000 per frame; the light is float 7 of each 36-byte screen vertex). The queue
+flush for Direct3D (0x409860) turns the light into a byte with `ftol(light × 255.5)`
+and saturates it at 255, so **1.0 is full colour and brighter values are clipped**.
+The vertex colour is then (alpha = L, R × L, G × L, B × L) from the polygon colour:
+the face's RGB565 colour for flat faces, white (0xFFFF) for textured faces, so a
+texture is simply darkened by the light. With fog on, the light is first multiplied
+by 1 − clamp((distance − 15) × 0.00025, 0, 1), a linear fade from 15 to 4015 units.
+`track_export.py` writes the light as OBJ vertex colours, clipped to 0..1: smooth
+faces `a × vertex_light + b` (exact), flat faces `a + b` (the sun term needs run-time
+constants), placed objects their shadow-table value; the viewer can switch this
+"baked light" off.
 
 ### Road point (76 bytes)
 
@@ -303,21 +310,25 @@ works on. That step runs the drivetrain in 10 sub-steps per frame.
 | `#GRIP` 0 | grip | lateral part of the tyre friction ellipse: force limit = load × (grip × cos² + `#BREM` 0 × sin²). Its square root is the AI's corner-speed factor. ×0.7 in one game mode. |
 | `#GRIP` 1 | slip | tyre slip term (divided by a tuning table) |
 | `#GRIP` 2 | traction | longitudinal drive force limit; above it the wheels spin (flag 0x400) |
-| `#GRIP` 3 | ? | copied to the car state, not seen in the physics step |
+| `#GRIP` 3 | ? | copied to the car state (×tyre tuning), never read again in n2_arc |
 | `#GRIP` 4 | drag | velocity damping: v −= drag × v × dt (more with two flags, probably damage or spoilers) |
 | `#GRIP` 5 | mass | kg-like (Kart 210, F1 595, truck 8450); drive force is divided by it |
 | `#BREM` 0 | brake grip | longitudinal part of the friction ellipse (see `#GRIP` 0) |
 | `#BREM` 1 | brake | brake strength, times the brake pedal |
 | `#REIF` 4 | wheel radius | also the rpm conversion above |
-| `#LITS` | 6 floats read | lights; files with 8 values have the last 2 ignored |
-| `#SOUN` | 1 float | engine sound (2000–4400) |
-| `#VCAM` | 6 floats | camera positions |
-| `#KLAS` | int | car class |
+| `#LITS` 0–2 | x, y, z | tail lights: red (0xF800) glow at (±x, y + wheel radius, z), drawn within 1200 units (0x4122a0) |
+| `#LITS` 3–5 | x, y, z | headlights: white glare at (±x, y + wheel radius, z), only if x ≠ 0, within 2400 units, fading when the car faces away (0x412610). Files with 8 values: the last 2 are ignored |
+| `#SOUN` | 1 float | engine sound value (2000–4400), copied to the car state, not traced further |
+| `#VCAM` | 6 floats | camera offsets in car space, scaled with the car: 0–1 chase camera (distance, height), 2–3 camera view 0 (height, forward), 4–5 camera view 2 (height, forward). The camera code (0x41e710) can move them with the mouse and writes them back into the car record (a tuning aid) |
+| `#KLAS` | int | car class; races pick their car list by class (0x406030). Class 9 (the Samurai/Blizzard family) resets some championship state when chosen (0x401500) |
 | `#REFU` | 3 percentages (defaults 100, 10, 10) | 2nd: torque scale in normal play; 1st: torque scale and 3rd: grip scale when engine option 0x80000 is set |
 
 Derived at race start: torque = `#NMKU` × `#REFU` % × tuning factor; the limiter
 uses 1.5 × peak torque and an rpm response rate of 2 × 20160 / (peak + 50).
-Gear ratios are divided by (gearing setting × 0.125 + 1). Tuning factors come from
+Gear ratios are divided by (gearing setting × 0.125 + 1).
+Top speed at the rev limit: max rpm × 2π/60 × wheel radius / top-gear ratio
+(`Car.top_speed`); the fastest frames of the shipped replays reach 0.9–1.1× of it for
+cars that hit the limiter, slower cars stay below (drag-limited). Tuning factors come from
 a small table in the exe (1.0, 1.08, 1.12, 1.16, ...).
 
 ## `.SND` ambient sounds

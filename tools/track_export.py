@@ -77,7 +77,7 @@ def face_corner_light(L):
     vl = L.verts['light'].astype(np.float32)[f['corner']['v'].astype(np.int64)] / 256.0
     smooth = (f['flags'] & 0x0100) != 0
     out = np.where(smooth[:, None], a * vl + b, a + b)
-    return np.clip(out, 0.0, 1.5)
+    return np.clip(out, 0.0, 1.0)   # the D3D path saturates at 1.0 (0x409860)
 
 
 def export_obj(L, texnames, root, track, level, out):
@@ -179,7 +179,7 @@ def export_objects(L, obi, root, track, level, out):
             sh = L.shadow[s0:s0 + len(w)].astype(np.float64) / 256.0
             if len(sh) != len(w):
                 sh = np.ones(len(w))
-            for (x, y, z), c in zip(w, np.clip(sh, 0.0, 1.5)):
+            for (x, y, z), c in zip(w, np.clip(sh, 0.0, 1.0)):
                 o.write(f'v {x:.3f} {y:.3f} {-z:.3f} {c:.3f} {c:.3f} {c:.3f}\n')
             u, t = mesh.uv()
             cur = None

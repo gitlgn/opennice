@@ -13,6 +13,7 @@ See docs/formats.md, section "Car data".
 
 usage: car.py <Autos folder>   prints a table of all cars
 """
+import math
 import os
 import sys
 from dataclasses import dataclass, field
@@ -78,6 +79,16 @@ class Car:
     def peak_torque(self):
         return max(self.torque)
 
+    @property
+    def top_speed(self):
+        """Speed at max rpm in the top gear, in world units per second.
+
+        Wheel surface speed = rpm * 2*pi/60 * radius / ratio. Fast cars in the
+        shipped replays reach 0.9..1.1 times this; slow ones stay below (drag).
+        """
+        top = [r for r in self.ratios if r > 0]
+        return self.max_rpm * 2 * math.pi / 60 * self.wheel_radius / top[-1] if top else 0.0
+
 
 def parse(path):
     s = read_sections(path)
@@ -122,7 +133,7 @@ def main(argv):
     if len(argv) != 1:
         print(__doc__)
         return 2
-    print(f'{"dir":7} {"name":22} {"kg":>6} {"Nm":>5} {"rpm":>6} g  {"grip":>4} {"tract":>7} {"drag":>6} {"brake":>5} kl')
+    print(f'{"dir":7} {"name":22} {"kg":>6} {"Nm":>5} {"rpm":>6} g  {"grip":>4} {"tract":>7} {"drag":>6} {"brake":>5} kl {"vtop":>5}')
     bad = 0
     for d, p in find_car_files(argv[0]):
         try:
@@ -132,7 +143,7 @@ def main(argv):
             bad += 1
             continue
         print(f'{d:7} {c.name[:22]:22} {c.mass:6.0f} {c.peak_torque:5.0f} {c.max_rpm:6.0f} {c.gears}  '
-              f'{c.grip:4.0f} {c.traction:7.0f} {c.drag:6.4f} {c.brake:5.0f} {c.klass:2}'
+              f'{c.grip:4.0f} {c.traction:7.0f} {c.drag:6.4f} {c.brake:5.0f} {c.klass:2} {c.top_speed:5.0f}'
               + (f'  extra {sorted(c.extra)}' if c.extra else ''))
     return 1 if bad else 0
 
