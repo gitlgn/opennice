@@ -265,7 +265,7 @@ MBTR OIF→LWO converter reads it the same way (see "Related games").
 
 `Autos\<car>\<car>.txt` is plain text: a `!CODE,DISPLAY NAME` line, then
 `#` sections with one comma-separated line each (some copies quote every field).
-`#REIF` tyres, `#TEXT` paint textures, `#NMKU` torque curve?, `#GETR` gearbox,
+`#REIF` tyres, `#TEXT` paint textures, `#NMKU` torque curve, `#GETR` gearbox,
 `#GRIP`, `#LITS` lights, `#BREM` brakes, `#SOUN`, `#VCAM` camera, `#KLAS`, `#REFU`.
 
 `#REIF` (checked visually: the wheels land in the wheel arches of every tested car):
@@ -287,6 +287,38 @@ The body uses the texture name `<car>`, which is replaced by one of the eight
 paints in `#TEXT` (`<car>1..8.TGA`); `reifen` and `chrome` come from `Div\Textures`
 (`chrome` = `chrome2.tga`). A replay names a car by code; the code `VAN` has no
 folder of its own and resolves to `Autos\mvan`, whose paints are `Van1..VAN8`.
+
+### Car physics values
+
+Parser: `tools/car.py` (all 47 shipped cars parse). The loader (n2_arc 0x42dd70)
+copies the sections into a 512-byte record per car; the race setup
+(0x424c50, 0x4253c0) scales them by the player's tuning choices and writes
+them into the 0x778-byte runtime car state that the physics step (0x431a80)
+works on. That step runs the drivetrain in 10 sub-steps per frame.
+
+| Section | Values | Use in the engine |
+|---|---|---|
+| `#NMKU` | up to 16 floats | torque curve in 1000 rpm steps (index 0 = 0 rpm); looked up with linear interpolation, index capped at 14. Missing entries are 0. |
+| `#GETR` | max rpm, gear count (≤ 6), then gear count + 2 ratios: reverse, neutral (0), gear 1.. | rpm = wheel spin / (wheel radius × 0.1) × 60 × ratio. Above max rpm a limiter term applies. Idle rpm is 700. |
+| `#GRIP` 0 | grip | lateral part of the tyre friction ellipse: force limit = load × (grip × cos² + `#BREM` 0 × sin²). Its square root is the AI's corner-speed factor. ×0.7 in one game mode. |
+| `#GRIP` 1 | slip | tyre slip term (divided by a tuning table) |
+| `#GRIP` 2 | traction | longitudinal drive force limit; above it the wheels spin (flag 0x400) |
+| `#GRIP` 3 | ? | copied to the car state, not seen in the physics step |
+| `#GRIP` 4 | drag | velocity damping: v −= drag × v × dt (more with two flags, probably damage or spoilers) |
+| `#GRIP` 5 | mass | kg-like (Kart 210, F1 595, truck 8450); drive force is divided by it |
+| `#BREM` 0 | brake grip | longitudinal part of the friction ellipse (see `#GRIP` 0) |
+| `#BREM` 1 | brake | brake strength, times the brake pedal |
+| `#REIF` 4 | wheel radius | also the rpm conversion above |
+| `#LITS` | 6 floats read | lights; files with 8 values have the last 2 ignored |
+| `#SOUN` | 1 float | engine sound (2000–4400) |
+| `#VCAM` | 6 floats | camera positions |
+| `#KLAS` | int | car class |
+| `#REFU` | 3 percentages (defaults 100, 10, 10) | 2nd: torque scale in normal play; 1st: torque scale and 3rd: grip scale when engine option 0x80000 is set |
+
+Derived at race start: torque = `#NMKU` × `#REFU` % × tuning factor; the limiter
+uses 1.5 × peak torque and an rpm response rate of 2 × 20160 / (peak + 50).
+Gear ratios are divided by (gearing setting × 0.125 + 1). Tuning factors come from
+a small table in the exe (1.0, 1.08, 1.12, 1.16, ...).
 
 ## `.SND` ambient sounds
 

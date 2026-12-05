@@ -16,6 +16,7 @@ the original game data.
 * `tools/rpy.py` and `tools/replay_export.py`: parse replays (`.rpy`) and export
   the car paths plus the cars they use (body, wheels, paints).
 * `tools/snd.py`: parses track ambience sounds (`.SND`).
+* `tools/car.py`: parses the car physics files (`Autos\<car>\<car>.txt`).
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 

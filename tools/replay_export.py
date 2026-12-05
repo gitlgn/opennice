@@ -22,6 +22,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oif  # noqa: E402
+from car import read_sections as read_car_txt  # noqa: E402
 import rpy  # noqa: E402
 from ssm import maybe_unpack  # noqa: E402
 from track_export import load_rgba  # noqa: E402
@@ -37,24 +38,6 @@ def _ci(path, name):
         if fn.lower() == name.lower():
             return os.path.join(path, fn)
     return None
-
-
-def read_car_txt(path):
-    """Sections '#NAME' followed by one comma-separated line (some files quote every field)."""
-    out, key = {}, None
-    with open(path, encoding='latin-1') as f:
-        for line in f:
-            line = line.strip().replace('"', '')
-            if not line:
-                continue
-            if line.startswith('!'):
-                out['!'] = line[1:].split(',')
-            elif line.startswith('#'):
-                key = line[1:].upper()
-            elif key:
-                out[key] = line.split(',')
-                key = None
-    return out
 
 
 def _write_obj(path, mesh, matprefix, mtl):
