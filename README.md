@@ -4,7 +4,7 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: phase 0, asset understanding.** It is not a game yet. What works:
+**Status: phase 0 (asset understanding) done, phase 1 (hook DLL) started.** It is not a game yet. What works:
 
 * `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
   (including the `!SSM` LZSS compression).
@@ -19,6 +19,9 @@ the original game data.
 * `tools/car.py`: parses the car physics files (`Autos\<car>\<car>.txt`).
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
+
+* `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
+  autopilot race and log every physics step ([docs/hook.md](docs/hook.md)).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

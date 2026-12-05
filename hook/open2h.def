@@ -1,0 +1,3 @@
+LIBRARY OPEN2H
+EXPORTS
+    DirectInputCreateA=_open2h_DirectInputCreateA@16

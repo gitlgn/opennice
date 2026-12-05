@@ -1,0 +1,12 @@
+; open2h.ini - put next to n2_arc.exe
+[test]
+; 1 = skip the menu, run one autopilot race (the engine's record-lap mode), log physics
+Enable=1
+Track=Austria
+Level=austria1
+Car=MARK5
+; log every Nth physics step of car 0 (1 = all)
+LogEvery=1
+; percent values the menu normally sets (0 without it)
+PercentA=100
+GripPercent=100
