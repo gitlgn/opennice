@@ -13,7 +13,7 @@ build has identical code; only data addresses differ (`n2_arc` −0x20,
 |---|---|---|
 | `.SYN` | container (`FNYS`) | **verified**, all 482 containers / 3,714 entries |
 | `!SSM` | LZSS compression of every SYN entry | **verified** |
-| `.LVL` | track geometry, road spline, object placements | **verified layout** (64 files, exact size); several fields unnamed |
+| `.LVL` | track geometry, road spline, object placements | **verified layout** (61 files, exact size); most fields named from code |
 | `.TXI` | texture list of a track | **verified** |
 | `.OBI` | object type list of a track | **verified** |
 | `.TXT` (track) | tank/tunnel ranges, `TXExtra.txt` surface table, `Sounds.txt` | readable text, meaning partly known |
@@ -119,18 +119,33 @@ Unused vertex slots contain NaN (0xFFC00000) coordinates.
           again if `tex` is out of range. Seen: 0x0020, 0x0100, 0x2000 combinations
 +2   u16  texture index into the .TXI list (the engine replaces it with the
           global texture handle)
-+4   u16  unknown (0..~70, 0xFFFF often), copied unchanged
-+6   u8   a  (engine: a/255.0)
-+7   u8   b  (engine: b/255.0)
++4   u16  flat colour, RGB565 (0xFFFF = white). Used instead of a texel when the
+          texture index is negative (n2_arc 0x411c30, surface colour lookup)
++6   u8   a  (engine: a/255.0). Mostly 204 on terrain, 255 on railings/houses,
+          100 on windows/balconies: a lighting factor?
++7   u8   b  (engine: b/255.0). Almost always 0; 63/127/255 on banners, towers
+          and some asphalt: reflection/specular?
 +8   f32  nx, ny, nz  (unit normal; X is negated by the mirror flag)
 +20  u16  corner count (3 or 4)
-+22  u16  0
++22  u16  0 (padding)
 +24  corner[4], 6 bytes each:
           u16 vertex index, i16 u, i16 v
           texture coordinate = (s + 8) / 4096.0
 ```
 
 With the mirror flag set, the engine stores corners in reverse order.
+
+Flag bits (1.1 million faces across all levels):
+
+| Bit | Meaning |
+|---|---|
+| 0x0001 | cleared on load; set on ~28 % of faces (editor selection?) |
+| 0x0010, 0x0020 | drawable / textured; both are cleared when the texture index is invalid. 0x20 is set on almost every face |
+| 0x0100 | mostly on terrain (grass, rock, sand, road edge); meaning not confirmed in code |
+| 0x2000 | colour-keyed (alpha-tested) textures: trees, palms, fences, railings |
+
+The terrain draw routines (0x416a90–0x418xxx) are not separate functions in the
+Ghidra output, so `a`, `b` and bit 0x0100 are still named from the data only.
 
 ### Road point (76 bytes)
 
@@ -139,24 +154,39 @@ after the last point.
 
 ```
 +0   f32 x, y, z     centre-line position
-+12  f32 f3          (engine slot 13; negated when mirrored ≠ reversed)
-+16  f32 f4          distance along the track (0, 32, 64, … for evenly spaced points)
-+20  f32 mat[9]      orientation basis (engine calls FUN_0042eb80 on it: normalisation?)
-+56  u16 s38[5]      unknown
-+66  i16 s42         engine: float; 0 is replaced by 1000.0
-+68  u16 s44         unknown
-+70  u16 s46         unknown (not copied)
-+72  f32 f48         unknown (not copied)
++12  f32 line        racing line: lateral offset along mat row 0 (the loader sums the
+                     length of pos + line * row0 as the racing-line length; negated when
+                     mirrored ≠ reversed)
++16  f32 dist        distance from the start line; equals the summed point spacing exactly
++20  f32 mat[9]      local frame (the loader orthonormalises it, FUN_0042eb80)
++56  u16 vis[5]      draw ranges used by FUN_0040e540: first vertex, last vertex,
+                     first face, last face, first object. The mesh is stored sorted
+                     along the road; the engine draws vertices/faces/objects between the
+                     ranges of the road point behind and the one ahead of the camera
++66  i16 speed_max   speed cap (0 → 1000 = none). The driving aid in 0x41e710 takes the
+                     minimum over the next 32 road points
++68  i16 curve       signed curve hint (−7..7, sign flips in mirror mode); drives a brake
+                     calculation in 0x41e710 (curve arrows? `Div\Textures\pfeile.tga`)
++70  u16 pad         always 0, not read
++72  f32 pad         always 0, not read
 ```
 
 ### Object placement (56 bytes)
 
 ```
 +0   f32 x, y, z
-+12  f32 f[10]       scale? + 3x3 rotation (values like 0.9998 / ±0.02 / 0.857 / 0.514)
-+52  u16 shadow      offset into the shadow array (steps of 4)
-+54  u16 type        index into the .OBI list (0xFFFF = none)
++12  f32 scale       uniform scale; the draw routine (FUN_004189b0) multiplies every
+                     mesh vertex and the bounding radius by it. Spectators ≈ 0.15,
+                     trees ≈ 0.3–0.5
++16  f32 rot[9]      3x3 rotation
++52  u16 shadow      offset into the shadow table: running sum of the vertex counts of
+                     the placed meshes (verified on all 31 forward levels: the last
+                     offset + vertex count = nShadow; reversed levels store the same
+                     values in reverse order). One shadow value per mesh vertex
++54  u16 obi         index into the .OBI list (0xFFFF = none)
 ```
+
+The loader swaps the two u16 fields in memory (runtime +0x34 = OBI index).
 
 ## `.TXI` / `.OBI`
 
@@ -179,13 +209,19 @@ the FORM size is **little** endian, chunk sizes and all data are **big** endian.
 'FORM' u32le (file size - 8) '3DOB'
 'HEAD' u32be 8        u16 version (always 3), u16 nVerts, u16 nPolys, u16 nTex
 'VRTX' u32be nVerts*16
-       u32 unknown, f32 x, y, z
+       u32 (the engine keeps only the upper 16 bits: vertex light?), f32 x, y, z
 'POLY' u32be nPolys*96   <- size field counts 96 per polygon, but each record
                             is 88 bytes; the next chunk starts after nPolys*88
-       +0  u8[3] flags (01 20 00 most common), +3 u8 corner count (3..12)
-       +4  u8[3] unknown,                       +7 u8 texture index
-       +8  u16[4] unknown
-       +16 corner[12]: u16 vertex index, i16 u, i16 v   (uv = value / 4096)
+       +0  u16 flags (0x0120 most common); loader 0x42cfe0 clears 0x0201,
+           turns 0x0100 into 0x0080 for some objects, and 0x0800 forces a = 1.0,
+           b = 0 when an engine option is on (chrome / environment map?)
+       +2  u16 corner count (3..12; capped at 10, quads split into triangles)
+       +4  u16 flat colour (RGB565), as in .LVL faces
+       +6  u16 texture index into TXPG
+       +8  i16 a, +10 i16 b   material values / 255, same slots as in .LVL faces
+                              (objects: a mostly 0, b mostly 255)
+       +12 4 bytes unused
+       +16 corner[12]: u16 vertex index, i16 u, i16 v   (uv = (value + 8) / 4096)
 'TXPG' u32be nTex*32     texture names in 32-byte slots (garbage after the NUL);
                          absent when nTex == 0 (collision hulls, digit objects)
 ```
@@ -194,8 +230,8 @@ Cars have one `colli.OIF` (collision hull, no textures) and LOD folders
 `hidt` (high detail), `norm`, `ldt1`, `ldt2`. `r_<car>.OIF` holds the wheel.
 Units match the track (a 2CV is ~37 units long, so 1 unit ≈ 10 cm).
 
-Placement on a track: `world = pos + local @ R`, with R = object floats 1..9
-as a 3x3 matrix (row-vector convention). Visually verified on Austria 1.
+Placement on a track: `world = pos + scale * local @ R` (row-vector convention).
+Visually verified on Austria 1 (with the scale, spectators are person-sized).
 Placements with OBI index 0xFFFF have no mesh (meaning still open).
 The same 88-byte polygon layout is used by Mercedes-Benz Truck Racing; Krom's
 MBTR OIF→LWO converter reads it the same way (see "Related games").

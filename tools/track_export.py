@@ -123,8 +123,8 @@ def find_object(root, track, name):
 def export_objects(L, obi, root, track, level, out):
     """Place the OIF meshes named in the OBI list at the LVL object positions.
 
-    Placement: world = pos + local @ R, R = the 3x3 matrix in object floats 1..9
-    (row-vector convention, as Direct3D). Float 0 is not applied (radius?).
+    Placement: world = pos + scale * local @ R (row-vector convention, as Direct3D);
+    the engine multiplies every mesh vertex by the scale before rotating.
     """
     meshes = {}
     for i, n in enumerate(obi):
@@ -149,12 +149,12 @@ def export_objects(L, obi, root, track, level, out):
     with open(os.path.join(out, f'{level}_objects.obj'), 'w') as o:
         o.write(f'# N.I.C.E. 2 track objects {level} (opeNice2)\nmtllib {level}_objects.mtl\n')
         for rec in L.objects:
-            mesh = meshes.get(int(rec['u36']))
+            mesh = meshes.get(int(rec['obi']))
             if mesh is None:
                 missing += 1
                 continue
-            R = rec['f'][1:10].astype(np.float64).reshape(3, 3)
-            w = mesh.verts['pos'].astype(np.float64) @ R + rec['pos']
+            R = rec['rot'].astype(np.float64).reshape(3, 3)
+            w = float(rec['scale']) * mesh.verts['pos'].astype(np.float64) @ R + rec['pos']
             for x, y, z in w:
                 o.write(f'v {x:.3f} {y:.3f} {-z:.3f}\n')
             u, t = mesh.uv()
@@ -231,7 +231,7 @@ def main(argv):
     with open(os.path.join(out, f'{level}_road.json'), 'w') as j:
         json.dump({
             'road': L.road['pos'].tolist(),
-            'objects': [{'pos': o['pos'].tolist(), 'obi': int(o['u36'])} for o in L.objects],
+            'objects': [{'pos': o['pos'].tolist(), 'obi': int(o['obi'])} for o in L.objects],
             'obi': obi, 'textures': texnames, 'header': list(L.header),
         }, j)
     print(f'{level}: {len(L.verts)} verts, {len(L.faces)} faces, {len(L.road)} road points, '

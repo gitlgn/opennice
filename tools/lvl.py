@@ -10,18 +10,41 @@ from dataclasses import dataclass, field
 import numpy as np
 
 
-VERT = np.dtype([('light', '<i2'), ('pad', '<u2'), ('pos', '<f4', 3)])            # 16 bytes
-# corners are interleaved (vertex index, u, v) x 4
-FACE = np.dtype([('flags', '<u2'), ('tex', '<u2'), ('unk4', '<u2'),
-                 ('a', 'u1'), ('b', 'u1'),
+# Field meanings come from the level loader (n2_arc 0x42ec60) and the code that uses
+# the loaded data; see docs/formats.md. Names ending in a question mark in the docs
+# are hypotheses.
+VERT = np.dtype([('light', '<i2'),            # vertex light, engine divides by 256
+                 ('pad', '<u2'), ('pos', '<f4', 3)])                                  # 16 bytes
+# corners are interleaved (vertex index, u, v) x 4; triangles use the first 3
+FACE = np.dtype([('flags', '<u2'),            # see FACE_FLAGS
+                 ('tex', '<u2'),              # index into the .TXI list
+                 ('color', '<u2'),            # flat colour (RGB565) used when a face has no texture
+                 ('a', 'u1'), ('b', 'u1'),    # two material values, engine divides by 255
                  ('normal', '<f4', 3),
-                 ('nverts', '<u2'), ('unk22', '<u2'),
+                 ('nverts', '<u2'), ('pad', '<u2'),
                  ('corner', [('v', '<u2'), ('u', '<i2'), ('t', '<i2')], 4)])         # 48 bytes
-ROAD = np.dtype([('pos', '<f4', 3), ('f3', '<f4'), ('f4', '<f4'),
-                 ('mat', '<f4', 9),
-                 ('s38', '<u2', 5), ('s42', '<i2'), ('s44', '<u2'), ('s46', '<u2'),
-                 ('f48', '<f4')])                                                    # 76 bytes
-OBJ = np.dtype([('pos', '<f4', 3), ('f', '<f4', 10), ('kind', '<u2'), ('u36', '<u2')])  # 56 bytes
+ROAD = np.dtype([('pos', '<f4', 3),           # centre line point
+                 ('line', '<f4'),             # racing line: lateral offset along mat row 0
+                 ('dist', '<f4'),             # distance from the start line along the road
+                 ('mat', '<f4', 9),           # local frame (orthonormalised by the loader)
+                 ('vis', '<u2', 5),           # draw ranges: first vertex, last vertex,
+                                              # first face, last face, first object
+                 ('speed_max', '<i2'),        # speed cap for the driving aid / AI; 0 = none
+                 ('curve', '<i2'),            # signed curve hint (sign flips in mirror mode)
+                 ('pad', '<u2'), ('pad2', '<f4')])                                   # 76 bytes
+OBJ = np.dtype([('pos', '<f4', 3),
+                ('scale', '<f4'),             # uniform scale applied to the mesh vertices
+                ('rot', '<f4', 9),            # 3x3 rotation, world = pos + scale * local @ rot
+                ('shadow', '<u2'),            # first entry of this object in the shadow table
+                ('obi', '<u2')])              # index into the .OBI list, 0xFFFF = no mesh  # 56 bytes
+
+FACE_FLAGS = {
+    0x0001: 'editor only? (cleared by the loader)',
+    0x0010: 'drawn / textured (cleared with 0x20 when the texture index is invalid)',
+    0x0020: 'drawn / textured (cleared with 0x10 when the texture index is invalid)',
+    0x0100: 'mostly terrain (grass, rock, sand) - not confirmed in code',
+    0x2000: 'colour-keyed texture (trees, fences, railings) - from the data',
+}
 
 assert VERT.itemsize == 16 and FACE.itemsize == 48 and ROAD.itemsize == 76 and OBJ.itemsize == 56
 

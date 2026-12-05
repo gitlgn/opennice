@@ -5,17 +5,21 @@
 IFF-like; the FORM size is little endian, chunk sizes are big endian, data big endian:
   'FORM' u32le (file size - 8)  '3DOB'
   'HEAD' u32be 8      : u16 version (3), u16 nVerts, u16 nPolys, u16 nTex
-  'VRTX' u32be n*16   : u32 unknown, f32be x, y, z
+  'VRTX' u32be n*16   : u32 (the engine keeps the upper 16 bits: vertex light?), f32be x, y, z
   'POLY' u32be n*96   : the size field says 96 per polygon, but each record is
                         88 bytes and the next chunk follows after n*88 bytes
   'TXPG' u32be n*32   : texture names, 32-byte NUL-padded slots (absent if nTex == 0;
                         bytes after the first NUL are leftover garbage)
 
-Polygon record (88 bytes):
-  +0  u8[3] unknown flags, +3 u8 corner count (3..12, usually 3/4)
-  +4  u8[3] unknown,       +7 u8 texture index into TXPG
-  +8  u16be[4] unknown
-  +16 corner[12]: u16be vertex index, i16be u, i16be v; uv = value / 4096
+Polygon record (88 bytes), field meanings from the loader (n2_arc 0x42cfe0):
+  +0  u16be flags (0x0201 cleared on load; 0x0100 and 0x0800 change shading, see docs)
+  +2  u16be corner count (3..12, usually 3/4; quads are split by the engine)
+  +4  u16be flat colour (RGB565, same meaning as in .LVL faces)
+  +6  u16be texture index into TXPG
+  +8  i16be a, +10 i16be b: material values, engine divides by 255 (as in .LVL faces)
+  +12 4 bytes unused
+  +16 corner[12]: u16be vertex index, i16be u, i16be v; uv = (value + 8) / 4096 in the
+      engine (the +8 half-texel offset is left out here)
 
 Layout confirmed on all 656 OIF files of the game and cross-checked with
 Krom's MBTR OIF->LWO converter (github.com/Kromster80/wr_toolkit).
@@ -26,10 +30,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-VRTX = np.dtype([('unk', '>u4'), ('pos', '>f4', 3)])
-POLY = np.dtype([('flags', 'u1', 3), ('nverts', 'u1'),
-                 ('unk4', 'u1', 3), ('tex', 'u1'),
-                 ('unk8', '>u2', 4),
+VRTX = np.dtype([('light', '>u2'), ('unk', '>u2'), ('pos', '>f4', 3)])
+POLY = np.dtype([('flags', '>u2'), ('nverts', '>u2'),
+                 ('color', '>u2'), ('tex', '>u2'),
+                 ('a', '>i2'), ('b', '>i2'), ('pad', '>u2', 2),
                  ('corner', [('v', '>u2'), ('u', '>i2'), ('t', '>i2')], 12)])
 assert VRTX.itemsize == 16 and POLY.itemsize == 88
 
