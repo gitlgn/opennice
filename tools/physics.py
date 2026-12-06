@@ -53,6 +53,7 @@ def step_begin(s, dt):
     last two live on the engine's stack.
     """
     u = s.view('<u4')
+    dt = float(f32(dt))         # double arithmetic (an np.float32 would compute in float32)
     s[ROT_PREV:ROT_PREV + 9] = s[ROT:ROT + 9]
     s[POS_PREV:POS_PREV + 3] = s[POS:POS + 3]
     s[0x90] = s[0x8e]
@@ -315,6 +316,7 @@ def substep(s, dt, acc, env):
     y = f(y - z)
     if p > 0.0:
         y = f(y - float(s[0x97]) * p)
+    env.y_last = y                      # [esp+0x64], read by section C
 
     # torque through the clutch: what would sync engine and wheels this
     # sub-step, limited by the clutch capacity 0x97 * clutch (x3 when braking)
@@ -450,6 +452,27 @@ class StepCtx:
         self.l6c = l6c          # stack temp [esp+0x6c] left by the sub-steps (read if no wheel touches)
         self.k0 = k0            # stack temp [esp+0x84] left by the sub-steps (grip k; read if no wheel touched before)
         self.lc4 = lc4          # [esp+0xc4] at section C entry
+
+
+K0_LOOP_COUNTER = struct.unpack('<f', struct.pack('<i', 10))[0]   # [esp+0x84] = sub-step counter (10)
+
+
+def step(s, dt, env):
+    """The whole physics step 0x431a80 for one car: section A, 10 drivetrain
+    sub-steps, section C. s is modified in place; returns section C's context."""
+    u = s.view('<u4')
+    dt = f32(dt)
+    flags0 = int(u[FLAGS])
+    pos0 = (float(s[POS]), float(s[POS + 1]), float(s[POS + 2]))
+    vel0 = (float(s[VEL]), float(s[VEL + 1]), float(s[VEL + 2]))
+    dts, _pts, corners = step_begin(s, dt)
+    corners = [tuple(float(v) for v in cn) for cn in corners]   # np.float32 would compute in float32
+    acc = 0.0
+    env.y_last = 0.0
+    for _ in range(10):
+        acc = substep(s, dts, acc, env)
+    ctx = StepCtx(float(dt), env.y_last, acc, flags0, pos0, vel0, corners, 0.0, 0.0, K0_LOOP_COUNTER)
+    return step_end(s, ctx, env)
 
 
 def step_end(s, ctx, env):
@@ -1392,8 +1415,17 @@ def _skids(s, c, env):
             s[k + 8:k + 0xc] = s[k + 0xc:k + 0x10]
 
 
+def _i32(v):
+    v &= 0xffffffff
+    return v - (1 << 32) if v & 0x80000000 else v
+
+
 def _ftol(x):
-    return int(x)                                   # MSVC _ftol: truncate toward zero
+    """0x45c030 MSVC _ftol: fistp qword with truncation, eax = low dword (NaN / overflow -> 0)."""
+    if x != x or not -9.2233720368547758e18 <= x < 9.2233720368547758e18:
+        return 0
+    v = int(x) & 0xffffffff
+    return v - (1 << 32) if v & 0x80000000 else v
 
 
 def tex_color(env, poly, u, v, tri):
@@ -1779,8 +1811,8 @@ def road_lane(env, x, y, z, idx):
     d = [f((lb * sb[k] + m.f32(b + 4 * k)) - qa[k]) for k in range(3)]
     t = f((((z - qa[2]) * d[2] + (x - qa[0]) * d[0]) + (y - qa[1]) * d[1])
           / ((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]))
-    v = int((1.0 - t) * la + t * lb)           # _ftol: truncate
-    v = v + 30 if v > 0 else v - 30
+    v = _ftol((1.0 - t) * la + t * lb)
+    v = _i32(v + 30 if v > 0 else v - 30)
     q = abs(v) // 60 * (1 if v >= 0 else -1)
     return min(max(q, -2), 2) + 2
 

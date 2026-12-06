@@ -220,7 +220,47 @@ flag 0x8000/0x10000, ×(1+3(s[0x149]−0.5)) above 0.5), the 6 contact points an
 7. Tail: odometers (double), stuck timer s[0xaf] (> 2 s: back onto the
    stored road point, 0x425a80), speed s[0x8e], acceleration, force feedback.
 
+## Standalone
+
+`tools/world.py` fills a memory image (exe sections + own heap) the way the
+loaders do, from the game files only:
+
+* level loader 0x42ec60: vertices, faces, road points (+ closing copy, lap length
+  0x4af530), placed objects;
+* 0x430cc0: road point and lane of every vertex (0x4169d0, 0x4165e0), then per road
+  point and lane (0..4) the list of faces in the point's draw range whose vertices
+  span that point and lane (faces textured `CAUSTIC` are left out);
+* surface table 0x4d4050 from `TXExtra.txt` (0x430071, the engine's own float parser
+  0x42ea30);
+* 8-bit textures and RGB555 palettes for the texel lookup 0x411c30 (`REIFEN` from `Div`);
+* OIF meshes 0x42cfe0: radius, max x, quads split by the planarity test 0x42cce0,
+  polygons over 4 corners fanned into quads/triangles, `TXPG` names to texture handles,
+  normals 0x42da80.
+
+Compared with the snapshots of the recording run: every byte the step reads is equal,
+except pointers and unused padding (the road point's +0x44 curve radius and +0x66 are
+not built; the step does not read them).
+
+`tools/sim.py` adds the race set-up globals (gravity and roll factor, options, player,
+driver records, random seed; `Setup`) and runs `physics.step` per frame:
+
+```
+.venv\Scripts\python tools\sim.py check n2_arc.exe <game dir> <run dir>
+.venv\Scripts\python tools\sim.py run n2_arc.exe <game dir> <run dir> out.csv --steps 600 --dt 0.0333 [--hold]
+```
+
+`check` starts from the car record of the first recorded step, feeds in the fields the
+race logic and the driver AI write between two steps (`sim.INPUTS`, from the
+recording) and compares every step's result: 1500/1500 steps bit-identical in a
+chained run (each step starts from the simulator's own previous result), about 3 ms
+per step. The set-up values and the start record still come from the recording;
+`n2_arc.exe` is only read for its static data sections. `run` writes a trajectory
+(CSV) with fixed frame times, the AI inputs replayed or held.
+
 ## Next
 
-Move the verified step into a standalone simulation (fixed tick, own
-renderer) and into the DLL to replace the original step in a live race.
+* Car set-up and start grid (0x42dd70 car file loader, race start), so a race starts
+  without a recorded start record.
+* The race logic and driver AI between steps (road progress, lap times, steering and
+  throttle targets: the `INPUTS` fields), then several cars.
+* Replace the original step in a live race through the DLL.

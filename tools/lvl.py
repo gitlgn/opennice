@@ -26,7 +26,7 @@ FACE = np.dtype([('flags', '<u2'),            # see FACE_FLAGS
 ROAD = np.dtype([('pos', '<f4', 3),           # centre line point
                  ('line', '<f4'),             # racing line: lateral offset along mat row 0
                  ('dist', '<f4'),             # distance from the start line along the road
-                 ('mat', '<f4', 9),           # local frame (orthonormalised by the loader)
+                 ('mat', '<f4', 9),           # local frame (rebuilt by the loader only in mirror mode)
                  ('vis', '<u2', 5),           # draw ranges: first vertex, last vertex,
                                               # first face, last face, first object
                  ('speed_max', '<i2'),        # speed cap for the driving aid / AI; 0 = none

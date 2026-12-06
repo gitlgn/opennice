@@ -181,7 +181,7 @@ after the last point.
                      length of pos + line * row0 as the racing-line length; negated when
                      mirrored ≠ reversed)
 +16  f32 dist        distance from the start line; equals the summed point spacing exactly
-+20  f32 mat[9]      local frame (the loader orthonormalises it, FUN_0042eb80)
++20  f32 mat[9]      local frame (copied as is; FUN_0042eb80 only rebuilds it in mirror mode)
 +56  u16 vis[5]      draw ranges used by FUN_0040e540: first vertex, last vertex,
                      first face, last face, first object. The mesh is stored sorted
                      along the road; the engine draws vertices/faces/objects between the
@@ -193,6 +193,23 @@ after the last point.
 +70  u16 pad         always 0, not read
 +72  f32 pad         always 0, not read
 ```
+
+In memory (104 bytes per point, loader 0x42f2ec and 0x430cc0):
+
+```
++0x00 f32 x, y, z         +0x0c f32 mat[9]      +0x30 f32 dist    +0x34 f32 line
++0x38 u16 vis[5]          +0x44 f32 curve radius (0x430f50, -1 = straight)
++0x48 f32 speed_max (0 -> 1000)                 +0x4c i16 curve
++0x50 u32 lane list[5]: pointer to u16 count, u16 face indices (0x430cc0)
++0x64 u16 road shadow     +0x66 u16 0 at load
+```
+
+0x430cc0 first stores for every vertex its road point (0x4169d0, walking from the
+previous vertex's point) and lane 0..4 (0x4165e0) in the vertex record (+0x10, +0x12;
+vertex in memory: x, y, z, light/256, u16 point, u16 lane). The list of road point i
+and lane l holds the faces of the point's draw range (vis[2]..vis[3]) whose vertices
+span lane l and point i (point numbers below n/4 count as +n near the end of the loop);
+faces textured `CAUSTIC` are left out. The car's terrain ray only tests these lists.
 
 ### Object placement (56 bytes)
 
@@ -210,6 +227,18 @@ after the last point.
 ```
 
 The loader swaps the two u16 fields in memory (runtime +0x34 = OBI index).
+
+## `TXExtra.txt` (surface properties)
+
+In the track SYN. Read by 0x430071 into the table at 0x4d4050 (24 bytes per texture
+handle, 64 handles). Lines end with CR (an LF after it is skipped, `"` is dropped, empty
+and `;` lines are skipped, a last line without CR is ignored). Each line is
+`name,v0,v1,v2,v3,v4,v5`; the name is matched like a texture (last 8 characters, upper
+case) against the loaded texture list, missing values keep the defaults
+`0, 6, 2.2, 0, 1, 0`. Numbers use the engine's own parser 0x42ea30 (digits and one
+dot, f32 steps). The physics step reads v0 and v2 (0x437581) and v3..v5 as bump,
+grip addend and 0x6d addend (`physics.G_SURF` = 0x4d405c); with 0x485724 set every
+entry gets v0 = 0, v1 = 12, v2 = 0.
 
 ## `.TXI` / `.OBI`
 

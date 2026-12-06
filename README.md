@@ -28,6 +28,11 @@ the original game data.
   Bit-identical to the original on recorded races and on fuzzed inputs, checked
   against the original code run in an emulator (`tools/x86emu.py`,
   `tools/physics_check.py`, `tools/step_check.py`).
+* `tools/world.py` + `tools/sim.py`: the physics step standalone, without the game
+  or the emulator. `world.py` builds the engine memory the step reads from the game
+  files (track tables, per-lane face lists, surface table, textures, object and car
+  meshes), `sim.py` runs it frame by frame. A recorded 1500-step race replays
+  bit-identically from its start state ([docs/hook.md](docs/hook.md#standalone)).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

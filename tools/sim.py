@@ -1,0 +1,227 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
+"""Standalone car physics: physics.step on engine memory built from the game files.
+
+No game, no emulator, no memory snapshot: world.py builds the track tables, this module
+adds the race set-up globals the step reads and runs the step frame by frame.
+
+What still comes from outside:
+  * the car's start record (0x778 bytes; car set-up and start grid are not ported yet),
+  * the fields the game's race logic and driver AI write between two steps (INPUTS),
+  * the frame times.
+
+`check` takes all three from a recorded race (open2h probe file) and compares every
+step's result with the original engine, bit for bit:
+
+    sim.py check <n2_arc.exe> <game dir> <run dir> [--from N] [--steps N]
+"""
+import argparse
+import os
+import sys
+import time
+
+import numpy as np
+
+import physics as ph
+import probe as P
+import world
+
+# car record fields (f32 index) written between two steps by the race logic / AI
+# (found by diffing step N's result with step N+1's start over a recorded race)
+INPUTS = [0x4, 0x8, 0xa, 0xc, 0x5d, 0x8a, 0x8b, 0xff, 0x100, 0x105, 0x106, 0x107, 0x108,
+          0x109, 0x10b, 0x10f, 0x110, 0x126, 0x127, 0x12a, 0x12b, 0x12c, 0x1cd, 0x1ce]
+
+SEED = 0x46e384
+G_PLAYER, G_SCALE, G_GRAV, G_ROLL = 0x4ab8c0, 0x4c5afc, 0x4ab8a8, 0x4ab848
+G_OPTIONS, G_PARTICLES, G_NO_BUMPS, G_OBJ_VBUF = 0x4d3e3c, 0x4e2cf8, 0x485724, 0x485710
+
+
+class Setup:
+    """Race set-up globals the step reads. Defaults: the engine's record-lap mode
+    (0x4234e2 sets gravity 1.8 and roll 1.0; otherwise they are the config values at
+    0x4d3e58 / 0x4d3e5a times 0.01)."""
+
+    def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, no_bumps=0,
+                 drivers=None, seed=0):
+        self.options, self.particles, self.player = options, particles, player
+        self.gravity, self.roll, self.no_bumps, self.seed = gravity, roll, no_bumps, seed
+        self.drivers = drivers or {}        # car -> 372-byte driver record
+
+    @classmethod
+    def from_memory(cls, m, ncars):
+        """Values of a recorded race (ph.Mem over a snapshot)."""
+        return cls(options=m.u32(G_OPTIONS), particles=m.u32(G_PARTICLES), player=m.i32(G_PLAYER),
+                   gravity=m.f32(G_GRAV), roll=m.f32(G_ROLL), no_bumps=m.u32(G_NO_BUMPS),
+                   drivers={c: bytes(m.read(0x4c5b88 + ph.DRIVER * c, ph.DRIVER)) for c in range(ncars)},
+                   seed=m.u32(SEED))
+
+
+class Race:
+    def __init__(self, exe, root, track, level, cars, setup):
+        """cars: list of (car name, start record bytes)."""
+        self.w, self.level = world.build_track(exe, root, track, level)
+        w, m = self.w, self.w.m
+        m.put_u32(G_SCALE, 0x40c90fdb)                    # f32 2 pi, set by 0x42dda5
+        m.put_f32(G_GRAV, setup.gravity)
+        m.put_f32(G_ROLL, setup.roll)
+        m.put_u32(G_PLAYER, setup.player & 0xffffffff)
+        m.put_u32(G_OPTIONS, setup.options)
+        m.put_u32(G_PARTICLES, setup.particles)
+        m.put_u32(G_NO_BUMPS, setup.no_bumps)
+        m.put_u32(SEED, setup.seed)
+        m.put_u32(G_OBJ_VBUF, w.alloc(0x46500))           # loader 0x42ed92
+        m.put_u32(ph.CAR_COUNT, len(cars))
+        for c, rec in setup.drivers.items():
+            w.mem.write(0x4c5b88 + ph.DRIVER * c, rec)
+        root_cars = os.path.join(root, 'Autos')
+        for c, (name, rec) in enumerate(cars):
+            s = np.frombuffer(rec, '<f4')
+            typ = int(s.view('<i2')[0x32])                # body mesh type of this car
+            body = _car_body_syn(root_cars, name)
+            world.load_object_types(w, body, ['r_' + name], first=typ)
+            w.mem.write(ph.CARS + ph.CAR_SIZE * c, rec)
+        self.setup = setup
+
+    def env(self, car):
+        m = self.w.m
+        return ph.Env(scale=m.f32(G_SCALE), options=m.u32(G_OPTIONS), player=m.i32(G_PLAYER),
+                      drv_auto=m.i16(0x4c5b88 + ph.DRIVER * car), drv_double=m.i16(0x4c5c1a + ph.DRIVER * car),
+                      g485724=m.u32(G_NO_BUMPS), seed=m.u32(SEED), mem=m)
+
+    def step(self, car, dt, inputs=None):
+        """One physics step of car; inputs: {field index: raw u32} written first."""
+        m = self.w.m
+        base = ph.CARS + ph.CAR_SIZE * car
+        s = np.frombuffer(bytes(self.w.mem.read(base, ph.CAR_SIZE)), '<f4').copy()
+        if inputs:
+            u = s.view('<u4')
+            for k, v in inputs.items():
+                u[k] = v
+        m.put_f32(ph.G_DT, float(np.float32(dt)))         # the frame time
+        env = self.env(car)
+        ph.step(s, dt, env)
+        m.put_u32(SEED, env.seed)
+        self.w.mem.write(base, s.tobytes())
+        return s
+
+
+def _car_body_syn(root_cars, name):
+    import synlib
+    for d in os.listdir(root_cars):
+        if d.lower() == name.lower():
+            for sub in ('Objects', 'objects'):
+                p = os.path.join(root_cars, d, sub, 'hidt', 'hidt.SYN')
+                if os.path.exists(p):
+                    return synlib.SynFile(p)
+    raise FileNotFoundError(f'no body mesh for car {name}')
+
+
+def check(exe, root, run_dir, start=None, steps=None, track='Austria', level='austria1', car_name='MARK5'):
+    """Replay a recorded race standalone and compare every step with the recording."""
+    import physics_check as C
+    import step_check as S
+    recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
+    groups = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
+    for r in recs:
+        if int(r['probe']) == P.AFTER and int(r['step']) in groups:
+            groups[int(r['step'])]['after'] = r
+    keys = sorted(k for k in groups if 'after' in groups[k])
+    start = keys[0] if start is None else start
+    keys = [k for k in keys if k >= start][:steps]
+    snap = S.Run(exe, run_dir)                       # only for the set-up values below
+    sm = ph.Mem(snap.cow())
+    first = groups[keys[0]]['entry']
+    car = int(first['car'])
+    setup = Setup.from_memory(sm, sm.i32(ph.CAR_COUNT))
+    race = Race(exe, root, track, level, [(car_name, first['state'].tobytes())], setup)
+    ok, t0, prev = 0, time.time(), None
+    for k in keys:
+        g = groups[k]
+        if prev is not None and k != prev + 1:
+            print(f'gap before step {k}: restarting from its recorded start')
+            race.w.mem.write(ph.CARS + ph.CAR_SIZE * car, g['entry']['state'].tobytes())
+        ent = P.state_f32(g['entry']).view('<u4')
+        s = race.step(car, g['dt'], {i: int(ent[i]) for i in INPUTS})
+        ref = P.state_f32(g['after'])
+        d = np.where(s.view('<u4') != ref.view('<u4'))[0]
+        if len(d):
+            print(f'step {k}: {len(d)} fields differ, first', [hex(int(x)) for x in d[:8]])
+            for x in d[:4]:
+                print(f'   {int(x):#x}: sim {s[x]!r} engine {ref[x]!r}')
+            break
+        ok += 1
+        prev = k
+    print(f'{ok}/{len(keys)} steps identical, standalone chain, {time.time() - t0:.0f}s')
+    return ok == len(keys)
+
+
+def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austria1', car_name='MARK5'):
+    """Free run from a recorded start: the car record of the first recorded step, the race
+    set-up of the recording, then `steps` steps of dt. hold=True keeps the AI inputs at
+    their start values (steering and throttle frozen); else they are replayed from the
+    recording while it lasts. Writes step, time, position, velocity, speed as CSV."""
+    import physics_check as C
+    import step_check as S
+    recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
+    groups = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
+    keys = sorted(groups)
+    first = groups[keys[0]]['entry']
+    car = int(first['car'])
+    sm = ph.Mem(S.Run(exe, run_dir).cow())
+    race = Race(exe, root, track, level, [(car_name, first['state'].tobytes())],
+                Setup.from_memory(sm, sm.i32(ph.CAR_COUNT)))
+    ent0 = P.state_f32(first).view('<u4')
+    held = {i: int(ent0[i]) for i in INPUTS}
+    tm = 0.0
+    with open(out, 'w', newline='') as f:
+        f.write('step,t,x,y,z,vx,vy,vz,speed\n')
+        for n in range(steps):
+            k = keys[0] + n
+            if hold or k not in groups:
+                inp = held
+            else:
+                e = P.state_f32(groups[k]['entry']).view('<u4')
+                inp = {i: int(e[i]) for i in INPUTS}
+            s = race.step(car, dt, inp)
+            tm += dt
+            p, v = s[ph.POS:ph.POS + 3], s[ph.VEL:ph.VEL + 3]
+            f.write(f'{n},{tm:.4f},{p[0]:.4f},{p[1]:.4f},{p[2]:.4f},{v[0]:.4f},{v[1]:.4f},{v[2]:.4f},'
+                    f'{float(np.sqrt(np.dot(v.astype(np.float64), v.astype(np.float64)))):.4f}\n')
+            if not np.all(np.isfinite(s[ph.POS:ph.POS + 3])):
+                print(f'position not finite at step {n}')
+                break
+    print('wrote', out)
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    c = sub.add_parser('check')
+    c.add_argument('exe')
+    c.add_argument('root')
+    c.add_argument('run_dir')
+    c.add_argument('--from', dest='start', type=int)
+    c.add_argument('--steps', type=int)
+    c.add_argument('--track', default='Austria')
+    c.add_argument('--level', default='austria1')
+    c.add_argument('--car', default='MARK5')
+    r = sub.add_parser('run')
+    r.add_argument('exe')
+    r.add_argument('root')
+    r.add_argument('run_dir')
+    r.add_argument('out')
+    r.add_argument('--steps', type=int, default=600)
+    r.add_argument('--dt', type=float, default=1 / 30)
+    r.add_argument('--hold', action='store_true')
+    r.add_argument('--track', default='Austria')
+    r.add_argument('--level', default='austria1')
+    r.add_argument('--car', default='MARK5')
+    a = ap.parse_args(argv)
+    if a.cmd == 'run':
+        run(a.exe, a.root, a.run_dir, a.out, a.steps, a.dt, a.hold, a.track, a.level, a.car)
+    if a.cmd == 'check':
+        sys.exit(0 if check(a.exe, a.root, a.run_dir, a.start, a.steps, a.track, a.level, a.car) else 1)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

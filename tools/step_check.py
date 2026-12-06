@@ -93,6 +93,9 @@ class Run:
                 self.pages.setdefault(k, v)
         recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
         self.steps = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
+        for r in recs:
+            if int(r['probe']) == P.AFTER and int(r['step']) in self.steps:
+                self.steps[int(r['step'])]['after'] = r
 
     @staticmethod
     def _load_snap(path):
