@@ -78,17 +78,22 @@ static __inline void n2_copy(uint32_t dst, uint32_t src, unsigned n)
 
 #define F(x) ((double)(float)(x))   /* round to float32 (a store to a 32-bit field) */
 
-/* sin/cos: in the game the original's own CRT routines (x87, the game's FPU
- * settings), as the original step calls them; the 32-bit ucrt differs from
- * them and from the 64-bit ucrt in the last bit. The test build uses the
- * 64-bit ucrt like the Python port and x86emu. */
+/* sin/cos/fmod: in the game the original's own CRT routines (x87, the game's
+ * FPU settings), as the original step calls them; the 32-bit ucrt sin/cos
+ * differ from them and from the 64-bit ucrt in the last bit. fmod is exact
+ * either way, but the game's fmod also leaves its result in a CRT scratch
+ * double (0x53d3b0), which the shadow comparison would otherwise report.
+ * The test build uses the 64-bit ucrt like the Python port and x86emu. */
 #ifdef N2_TEST
 #define n2_sin(x) sin(x)
 #define n2_cos(x) cos(x)
+#define n2_fmod(x, y) fmod(x, y)
 #else
 typedef double (__cdecl *n2_dfn)(double);
+typedef double (__cdecl *n2_dfn2)(double, double);
 #define n2_sin(x) (((n2_dfn)0x45c6f4u)(x))
 #define n2_cos(x) (((n2_dfn)0x45c644u)(x))
+#define n2_fmod(x, y) (((n2_dfn2)0x45c3c0u)((x), (y)))
 #endif
 
 #endif

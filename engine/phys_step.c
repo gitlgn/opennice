@@ -125,7 +125,7 @@ static double torque(uint32_t car, double x)
 {
     int i = (int)x;
     double t0 = D(TORQUE + i);
-    return t0 + (D(TORQUE + i + 1) - t0) * fmod(x, 1.0);
+    return t0 + (D(TORQUE + i + 1) - t0) * n2_fmod(x, 1.0);
 }
 
 static double clamp14(double x) { return x > 14.0 ? 14.0 : x; }
@@ -425,7 +425,7 @@ static void ground(uint32_t car, n2_c *c, double dt)
     }
     surf = U(FLAGS) & 0x18000;
     if (surf) {
-        double m = F(fmod(n2_f32(0x4d4048) * 6.0, n2_f32(0x4c5afc)));
+        double m = F(n2_fmod(n2_f32(0x4d4048) * 6.0, n2_f32(0x4c5afc)));
         double w = F((n2_sin(m) + n2_cos(py + py)) * 0.01);
         if (surf == 0x8000)
             steer = F(steer - fabs(w));

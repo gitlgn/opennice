@@ -105,8 +105,8 @@ static void wheel_ground(uint32_t car, n2_c *c, int w, int side, int poly, doubl
     }
     if (bump != 0.0) {
         double sc = n2_f32(0x4c5afc), ax, az, k;
-        ax = F(fmod(out[0] * 0.5, sc));
-        az = F(fmod(out[2] * 0.4, sc));
+        ax = F(n2_fmod(out[0] * 0.5, sc));
+        az = F(n2_fmod(out[2] * 0.4, sc));
         k = F((n2_sin(ax) + n2_sin(az)) * 0.5);
         k = F(bump * k);
         k = F(bump + k);
@@ -699,7 +699,7 @@ void n2_wheel_spin(uint32_t car, n2_c *c, const n2_ctx *ctx)
             a = F(((dz * fw[2]) + (dy * fw[1])) + (dx * fw[0]));
         }
         a = F(a / D(WHEEL_RADIUS));
-        a = F(a >= 0.0 ? fmod(a, sc) : -fmod(-a, sc));
+        a = F(a >= 0.0 ? n2_fmod(a, sc) : -n2_fmod(-a, sc));
         v = F(a + D(0x64 + w));
         SET(0x64 + w, v);
         if (v < 0.0)

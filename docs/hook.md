@@ -567,7 +567,10 @@ sin/cos: the 32-bit ucrt differs from the 64-bit ucrt (which the Python port and
 x86emu use) in the last bit for about 13 % of inputs (0 differences after rounding to
 float in 3.2 million inputs, but the step adds sin values before rounding). In the
 hook build the C step therefore calls the game's own sin/cos (0x45c6f4 / 0x45c644)
-like the original (`n2_sin`/`n2_cos` in `engine/n2mem.h`).
+like the original (`n2_sin`/`n2_cos` in `engine/n2mem.h`). Also `fmod` (0x45c3c0):
+exact either way, but the game's fmod leaves its result in a CRT scratch double at
+0x53d3b0; a first shadow start (248 steps) showed that block as the only difference
+(all car states and other memory equal), so the C step now calls the game's fmod too.
 
 `[swap] Physics=1` runs `n2_physics_step` instead of 0x431a80 (call at 0x41ff9e, its
 only caller; with `[test] Enable=1` through the test hook). `Physics=2` is shadow mode:
