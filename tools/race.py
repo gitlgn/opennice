@@ -29,6 +29,7 @@ dust particles and sparks (dust_frame 0x411460, spark_frame 0x411020).
 
 Each routine works on engine memory (physics.Mem) like the original.
 """
+import decimal
 import math
 import struct
 
@@ -598,9 +599,39 @@ def _grid_place(m, a, idx):
     m.write(a, s.tobytes())
 
 
+_PI = decimal.Decimal('3.14159265358979323846264338327950288419716939937510582097494459')
+_DEC = decimal.Context(prec=90)            # exact for 64-bit mantissas and their differences
+
+
+def _atan_dec(z):
+    """atan(z) for z >= 0 to ~58 digits (halving the angle, then the series)."""
+    c, k = _DEC, 0
+    while z > decimal.Decimal('0.1'):
+        z = c.divide(z, c.add(1, c.sqrt(c.add(1, c.multiply(z, z)))))
+        k += 1
+    s, t, n, z2 = decimal.Decimal(0), z, 1, c.multiply(z, z)
+    eps = decimal.Decimal('1e-58')
+    while True:
+        term = c.divide(t, n)
+        if abs(term) < eps:
+            break
+        s = c.add(s, term) if n % 4 == 1 else c.subtract(s, term)
+        t = c.multiply(t, z2)
+        n += 2
+    return c.multiply(s, 2 ** k)
+
+
 def _acos(x):
-    """CRT acos (0x45c894) for |x| < 1: fpatan(sqrt((1 + x)(1 - x)), x)."""
-    return math.atan2(_sqrt((1.0 + x) * (1.0 - x)), x)
+    """CRT acos (0x45c894) for 0 <= x < 1: fpatan(sqrt((1 + x)(1 - x)), x). The
+    additions, product and fsqrt round to 53 bits (precision control), fpatan does
+    not: its result stays in the x87 register with a 64-bit mantissa. Returned as
+    an exact Decimal of that 64-bit value; the caller rounds its next operation."""
+    y = _sqrt((1.0 + x) * (1.0 - x))
+    X, Y = decimal.Decimal(x), decimal.Decimal(y)
+    th = _DEC.subtract(_PI / 2, _atan_dec(_DEC.divide(X, Y))) if X <= Y else _atan_dec(_DEC.divide(Y, X))
+    e = math.frexp(float(th))[1]
+    q = decimal.Decimal(2) ** (64 - e)
+    return _DEC.divide(_DEC.multiply(th, q).to_integral_value(rounding=decimal.ROUND_HALF_EVEN), q)
 
 
 def _isnz(x):
@@ -1123,7 +1154,7 @@ def _lane_and_steer(m, a, dt):
                 h = f(0.84)
             if not h >= 0.0:
                 h = 0.0
-            x = 1.570796326795 - _acos(h)
+            x = float(_DEC.subtract(decimal.Decimal(1.570796326795), _acos(h)))   # fsubr qword: 53 bits
             P(0x400, f(-x if neg else x))
             if m.i32(a + 0x3f4) > 1:
                 P(0x400, f(F(0x400) + F(0x400)))

@@ -432,6 +432,41 @@ different music pick showed:
   and stops when the order differs. Checked on run6 with a log built from the summed
   frame times (400/400 frames; a forced extra re-pick is caught).
 
+run7 (4 cars as run6, `ExitAfterStep=0`, `Clock=1`: the whole race, 21,082 physics
+steps / 351.6 s, step records for the first 9,000) showed three things:
+
+* The first frame (dt = 0) has no music poll at its start: there is no frame before it
+  to end. The poll at its end (clock read labelled step 0) comes before step 0, so its
+  draws count to the seed rewind (run7: 36 + 2 + 4 + 1, the re-pick of a 0-length
+  track). The build polled once too often; the summed-dt clock hid that.
+* Frame times come from the same clock (0x422109..0x42234d, offline): ms = the frame's
+  GetTickCount - the previous frame's (0 -> 1, at most 100), dt = ms / 1000 while dt is
+  0 (the first frame after the session start, whose music pick time is the first
+  'previous'), else dt = (dt + ms / 1000) / 2, stored f32. All 9,000 recorded dts are
+  equal. So `from-start --to-end` goes on past the step records with the frame times
+  from the clock log (`sim.frame_times`) and compares every car's position after each
+  step with the hook's physics CSV (3 decimals) until the session ends.
+* The CRT's acos (0x45c894, used for the AI's wanted steering angle +0x400) returns the
+  `fpatan` result in the x87 register: precision control (53 bits) does not apply to
+  fpatan, so the value keeps a 64-bit mantissa, and the following
+  `1.570796326795 - acos` rounds once to 53 bits. Rounding acos to a double first gave
+  one f32 bit off at step 2397 (h = 7.3e-10, where the subtraction cancels almost all
+  digits). `race._acos` now computes fpatan to 64 bits with `decimal`. The emulator
+  models x87 registers as doubles, so its fuzzing cannot see this; fsin / fcos (used in
+  `physics.rot_euler` and a few more places) behave the same way and are the first
+  suspects for any later 1-bit difference.
+
+With these, `from-start --menu --to-end` on run7: 8999/8999 steps bit-identical for
+all four cars (whole car records), then steps 8999..21081 to the end of the log with
+every car's position equal to the game's physics log, frame times from the clock log
+alone. The race's second CD track ends mid-race (re-pick at step 13308) and replays
+from the logged clock. Finish: LEMAN, MARK6, MARK5, PANTH (best laps 78.02, 78.80,
+93.02, 96.78 s).
+
+```
+.venv\Scripts\python tools\sim.py from-start n2_arc.exe <game dir> <run dir> --menu --to-end
+```
+
 `start` runs a whole race from the game files alone, every car driven by the AI
 (record-lap flag on, no human player): an options block (track, level, laps, grip,
 gravity, roll; options word 0, so no CD music, record threshold 120 s) → `race_setup` →
@@ -448,8 +483,6 @@ race to the finish has no recording to compare with.
 
 ## Next
 
-* A longer multi-car recording (whole race: pit stops, finish order) with the wall
-  clock logged per frame for the music poll.
 * Items on: the object pools after the item routine (effect objects 0x447210, track
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.

@@ -261,7 +261,8 @@ def _lcg_steps(a, b, limit=100000):
     raise ValueError('seed not reached')
 
 
-def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False):
+def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False,
+               to_end=False):
     """A recorded race from before its start, everything built from the files: car set-up
     (cars.py), the session start (race.session_start), the first frame (dt = 0, no physics
     step), then physics + race logic + AI with the recorded frame times. Each step's car
@@ -304,28 +305,35 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         # its track (end time minus that track's length), for the music poll
         m.write(R.G_CD_TOC, bytes(sm.read(R.G_CD_TOC, 20)))
         t0 = (sm.u32(R.G_MUSIC_END) - R.music_length_ms(sm, sm.i32(R.G_MUSIC_TRACK))) & 0xffffffff
+        if pick0 is not None:                      # logged: the step-0 end time may already
+            t0 = pick0                             # come from a re-pick in the first frame
         race.clock = [t0, 0.0]
         race.reads = iter(clock_log)
         a = m.u32(SEED)
         R.session_start(m, {'now': t0})
         marks.append(('session start', a, m.u32(SEED)))
         a = m.u32(SEED)
-        R.before_physics(m, 0.0, clock(race))      # frame 1: dt = 0, no physics step
-        R.after_physics(m)
+        R.before_physics(m, 0.0)                   # frame 1: dt = 0, no physics step and
+        R.after_physics(m)                         # no frame before it to end (no music poll)
         marks.append(('first frame', a, m.u32(SEED)))
+        a = m.u32(SEED)
+        R.music_poll(m, clock(race))               # frame 1's end: the poll (before step 0)
+        marks.append(('music poll', a, m.u32(SEED)))
+        race.polled = True
         race.draws = [(name, _lcg_steps(x, y)) for name, x, y in marks]
         return race, m
 
     # the wall clock: GetTickCount as the game read it in the music poll and the pick
     # (open2h_clock.bin, hook option Clock=1), taken in order; without that log the
     # time of the frames before each poll stands in (frame times are smoothed)
-    clock_log = []
+    clock_log, pick0 = [], None
     cpath = os.path.join(run_dir, 'open2h_clock.bin')
     if os.path.exists(cpath):
         cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
         clock_log = [('poll' if ra == 0x454cb8 else 'pick', int(v)) for _, ra, v in cl if ra in (0x454cb8, 0x454c32)]
         if clock_log and clock_log[0][0] == 'pick':
-            clock_log = clock_log[1:]              # the session start's pick (t0 above)
+            pick0 = clock_log[0][1]                # the session start's pick (t0 in build)
+            clock_log = clock_log[1:]
         print(f'wall clock from the recording: {len(clock_log)} music clock reads')
 
     def clock(race):
@@ -343,7 +351,10 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         return read
 
     def frame_start(race, m, dt):
-        now = clock(race)
+        # before_physics polls the music at its start (the previous frame's end); the
+        # first frame's poll ran in build()
+        now = None if race.polled else clock(race)
+        race.polled = False
         race.clock[1] += float(np.float32(dt))
         R.before_physics(m, float(np.float32(dt)), now)
 
@@ -393,7 +404,72 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         R.after_physics(m)
         ok += 1
     print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
-    return ok == len(keys)
+    if not to_end or bad or ok < len(keys) or steps:
+        return ok == len(keys)
+    return ok == len(keys) and _to_end(race, m, run_dir, pick0, keys[-1] + 1, ncars, frame_start)
+
+
+def frame_times(run_dir, pick0):
+    """Every frame's dt from the clock log, as the race loop computes it (0x422109..
+    0x42234d, offline): ms = GetTickCount - the previous frame's (0 -> 1, at most 100);
+    dt = ms / 1000 while dt is 0 (the first frame after the session start, whose
+    pick time is the first 'previous'), else dt = (dt + ms / 1000) / 2, stored f32.
+    Element k is the dt of physics step k."""
+    cl = np.fromfile(os.path.join(run_dir, 'open2h_clock.bin'), '<u4').reshape(-1, 3)
+    T = [int(v) for _, ra, v in cl if ra == 0x42210b]
+    out, dt, last = [], np.float32(0.0), pick0
+    for t in T:
+        ms = (t - last) & 0xffffffff
+        last = t
+        ms = 1 if ms == 0 else min(ms, 100)
+        if dt == 0.0:
+            dt = np.float32(float(np.float32(ms)) / 1000.0)
+        else:
+            dt = np.float32((float(dt) - float(np.float32(ms)) / -1000.0) * 0.5)
+        out.append(dt)
+    return out
+
+
+def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start):
+    """Past the per-step records: frame times from the clock log (frame_times), each
+    car's position after its step compared with the hook's physics CSV (3 decimals),
+    until the race loop's session-end word is set or the log ends."""
+    import csv
+    dts = frame_times(run_dir, pick0)
+    pos = [[] for _ in range(ncars)]
+    with open(os.path.join(run_dir, 'open2h_physics.csv'), newline='') as fo:
+        for row in csv.DictReader(fo):
+            pos[int(row['car'])].append((row['x'], row['y'], row['z']))
+    t0, k, bad = time.time(), k0, None
+    while k < len(dts) and all(k < len(p) for p in pos):
+        if m.i16(R.G_SESSION_END + 2 * m.i16(0x4d3e40)) != 0:
+            break
+        frame_start(race, m, dts[k])
+        if m.f32(R.G_DT) > 0.0:
+            for c in range(ncars):
+                race.step(c, dts[k])
+                a = ph.CARS + ph.CAR_SIZE * c
+                got = tuple(f'{m.f32(a + o):.3f}' for o in (0xac, 0xb0, 0xb4))
+                if got != pos[c][k]:
+                    bad = (k, c, got, pos[c][k])
+                    break
+        if bad:
+            break
+        R.after_physics(m)
+        k += 1
+    end = m.i16(R.G_SESSION_END + 2 * m.i16(0x4d3e40)) != 0
+    if bad:
+        print(f'step {bad[0]} car {bad[1]}: position {bad[2]}, recorded {bad[3]}')
+    print(f'to the end: steps {k0}..{k - 1} with frame times from the clock log, positions equal to the '
+          f'physics log{"" if not bad else " up to the first difference"}; session ended: {end}; '
+          f'log has {len(dts)} frames, {min(len(p) for p in pos)} steps per car, {time.time() - t0:.0f}s')
+    import cars as CR
+    for c in range(ncars):
+        a, D = ph.CARS + ph.CAR_SIZE * c, CR.DRIVERS + CR.DRIVER_SIZE * c
+        fin = m.i16(a + 0x50) if m.u32(a + R.FL) & 0x1000 else None
+        print(f'  car {c}: lap {m.i32(a + 8)}, position {m.i32(a + 0x14)}, best lap {m.f32(D + 0x158):.2f} s, '
+              f'finished {"#%d" % (fin + 1) if fin is not None else "no"}')
+    return bad is None
 
 
 def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austria1', car_name='MARK5'):
@@ -556,6 +632,7 @@ def main(argv):
         fs.add_argument(x)
     fs.add_argument('--steps', type=int)
     fs.add_argument('--menu', action='store_true', help='race globals from the options block (race.race_setup)')
+    fs.add_argument('--to-end', action='store_true', help='then on to the finish: frame times from the clock log, positions vs the physics CSV')
     dr = sub.add_parser('drive')
     dr.add_argument('exe')
     dr.add_argument('root')
@@ -566,7 +643,7 @@ def main(argv):
     dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
     if a.cmd == 'from-start':
-        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu) else 1
+        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':
         sys.exit(0 if drive(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, a.car) else 1)
     if a.cmd == 'start':
