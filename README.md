@@ -31,8 +31,10 @@ the original game data.
 * `tools/world.py` + `tools/sim.py`: the physics step standalone, without the game
   or the emulator. `world.py` builds the engine memory the step reads from the game
   files (track tables, per-lane face lists, surface table, textures, object and car
-  meshes), `sim.py` runs it frame by frame. A recorded 1500-step race replays
-  bit-identically from its start state ([docs/hook.md](docs/hook.md#standalone)).
+  meshes, car types), `cars.py` builds a car's start record (car set-up and start
+  grid, byte-equal to the original routine run in the emulator), `sim.py` runs it
+  frame by frame. A recorded 1500-step race replays bit-identically from its start
+  state ([docs/hook.md](docs/hook.md#standalone)).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

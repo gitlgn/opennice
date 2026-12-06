@@ -389,6 +389,15 @@ class CPU:
                 r['edi'] = (r['edi'] + n) & 0xFFFFFFFF
             if m.startswith('rep'):
                 r['ecx'] = 0
+        elif m == 'repne scasb':                    # strlen idiom (direction flag clear)
+            al = r['eax'] & 0xff
+            while r['ecx']:
+                b = self.mem.read(r['edi'], 1)[0]
+                r['edi'] = (r['edi'] + 1) & 0xFFFFFFFF
+                r['ecx'] = (r['ecx'] - 1) & 0xFFFFFFFF
+                self.set_sub(al, b, 1)
+                if b == al:
+                    break
         elif m == 'xchg':
             a, b = self.get(ops[0]), self.get(ops[1])
             self.put(ops[0], b)

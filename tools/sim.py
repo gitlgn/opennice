@@ -5,15 +5,20 @@
 No game, no emulator, no memory snapshot: world.py builds the track tables, this module
 adds the race set-up globals the step reads and runs the step frame by frame.
 
-What still comes from outside:
-  * the car's start record (0x778 bytes; car set-up and start grid are not ported yet),
+The car's start record is built by cars.py (car set-up and start grid, 0x424c50) or
+taken from a recording. What still comes from outside:
   * the fields the game's race logic and driver AI write between two steps (INPUTS),
   * the frame times.
 
-`check` takes all three from a recorded race (open2h probe file) and compares every
-step's result with the original engine, bit for bit:
+`check` takes the start record, the inputs and the frame times from a recorded race
+(open2h probe file) and compares every step's result with the original engine, bit
+for bit:
 
     sim.py check <n2_arc.exe> <game dir> <run dir> [--from N] [--steps N]
+
+`start` builds the race from the game files alone and runs it with fixed inputs:
+
+    sim.py start <n2_arc.exe> <game dir> <out.csv> [--car MARK5] [--throttle 0.0]
 """
 import argparse
 import os
@@ -22,6 +27,7 @@ import time
 
 import numpy as np
 
+import cars as CR
 import physics as ph
 import probe as P
 import world
@@ -42,23 +48,27 @@ class Setup:
     0x4d3e58 / 0x4d3e5a times 0.01)."""
 
     def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, no_bumps=0,
-                 drivers=None, seed=0):
+                 drivers=None, seed=0, cam_mode=0, game_mode=0):
         self.options, self.particles, self.player = options, particles, player
         self.gravity, self.roll, self.no_bumps, self.seed = gravity, roll, no_bumps, seed
-        self.drivers = drivers or {}        # car -> 372-byte driver record
+        self.cam_mode, self.game_mode = cam_mode, game_mode
+        self.drivers = drivers or {}        # driver -> 372-byte record (at cars.DRIVERS)
 
     @classmethod
     def from_memory(cls, m, ncars):
         """Values of a recorded race (ph.Mem over a snapshot)."""
         return cls(options=m.u32(G_OPTIONS), particles=m.u32(G_PARTICLES), player=m.i32(G_PLAYER),
                    gravity=m.f32(G_GRAV), roll=m.f32(G_ROLL), no_bumps=m.u32(G_NO_BUMPS),
-                   drivers={c: bytes(m.read(0x4c5b88 + ph.DRIVER * c, ph.DRIVER)) for c in range(ncars)},
-                   seed=m.u32(SEED))
+                   drivers={c: bytes(m.read(CR.DRIVERS + CR.DRIVER_SIZE * c, CR.DRIVER_SIZE))
+                            for c in range(ncars)},
+                   seed=m.u32(SEED), cam_mode=m.i32(CR.G_CAM_MODE), game_mode=m.i32(CR.G_GAME_MODE))
 
 
 class Race:
     def __init__(self, exe, root, track, level, cars, setup):
-        """cars: list of (car name, start record bytes)."""
+        """cars: list of (car name, start record bytes or None). None builds the record
+        from the files (cars.add_car, driver c of the set-up; the name, if given,
+        replaces the driver's car)."""
         self.w, self.level = world.build_track(exe, root, track, level)
         w, m = self.w, self.w.m
         m.put_u32(G_SCALE, 0x40c90fdb)                    # f32 2 pi, set by 0x42dda5
@@ -69,12 +79,22 @@ class Race:
         m.put_u32(G_PARTICLES, setup.particles)
         m.put_u32(G_NO_BUMPS, setup.no_bumps)
         m.put_u32(SEED, setup.seed)
+        m.put_u32(CR.G_CAM_MODE, setup.cam_mode & 0xffffffff)
+        m.put_u32(CR.G_GAME_MODE, setup.game_mode & 0xffffffff)
         m.put_u32(G_OBJ_VBUF, w.alloc(0x46500))           # loader 0x42ed92
-        m.put_u32(ph.CAR_COUNT, len(cars))
         for c, rec in setup.drivers.items():
-            w.mem.write(0x4c5b88 + ph.DRIVER * c, rec)
+            w.mem.write(CR.DRIVERS + CR.DRIVER_SIZE * c, rec)
         root_cars = os.path.join(root, 'Autos')
+        if any(rec is None for _, rec in cars):
+            world.load_car_types(w, root)
+        m.put_u32(ph.CAR_COUNT, 0)
         for c, (name, rec) in enumerate(cars):
+            if rec is None:
+                if name:
+                    w.mem.write(CR.DRIVERS + CR.DRIVER_SIZE * c, name.encode('latin1')[:11].ljust(12, bytes(1)))
+                CR.add_car(w, root, c)
+                continue
+            m.put_u32(ph.CAR_COUNT, c + 1)
             s = np.frombuffer(rec, '<f4')
             typ = int(s.view('<i2')[0x32])                # body mesh type of this car
             body = _car_body_syn(root_cars, name)
@@ -193,6 +213,29 @@ def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austri
     print('wrote', out)
 
 
+def start(exe, root, out, steps, dt, car_name='MARK5', throttle=None, track='Austria', level='austria1'):
+    """Race built from the game files alone (default set-up, one driver with car_name),
+    then `steps` steps of dt; throttle (0..1), if given, is written to the car's
+    throttle request (field 0x8a) before every step. Writes the same CSV as `run`."""
+    drv = car_name.encode('latin1')[:11].ljust(CR.DRIVER_SIZE, bytes(1))
+    race = Race(exe, root, track, level, [(car_name, None)], Setup(drivers={0: drv}))
+    inp = {0x8a: int(np.float32(throttle).view('<u4'))} if throttle is not None else None
+    tm = 0.0
+    with open(out, 'w', newline='') as f:
+        f.write('step,t,x,y,z,vx,vy,vz,speed\n')
+        for n in range(steps):
+            s = race.step(0, dt, inp)
+            tm += dt
+            p, v = s[ph.POS:ph.POS + 3], s[ph.VEL:ph.VEL + 3]
+            f.write(f'{n},{tm:.4f},{p[0]:.4f},{p[1]:.4f},{p[2]:.4f},{v[0]:.4f},{v[1]:.4f},{v[2]:.4f},'
+                    f'{float(np.sqrt(np.dot(v.astype(np.float64), v.astype(np.float64)))):.4f}\n')
+            if not np.all(np.isfinite(s[ph.POS:ph.POS + 3])):
+                print(f'position not finite at step {n}')
+                break
+    print('wrote', out)
+    return race
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -216,7 +259,19 @@ def main(argv):
     r.add_argument('--track', default='Austria')
     r.add_argument('--level', default='austria1')
     r.add_argument('--car', default='MARK5')
+    st = sub.add_parser('start')
+    st.add_argument('exe')
+    st.add_argument('root')
+    st.add_argument('out')
+    st.add_argument('--steps', type=int, default=300)
+    st.add_argument('--dt', type=float, default=1 / 30)
+    st.add_argument('--throttle', type=float)
+    st.add_argument('--track', default='Austria')
+    st.add_argument('--level', default='austria1')
+    st.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
+    if a.cmd == 'start':
+        start(a.exe, a.root, a.out, a.steps, a.dt, a.car, a.throttle, a.track, a.level)
     if a.cmd == 'run':
         run(a.exe, a.root, a.run_dir, a.out, a.steps, a.dt, a.hold, a.track, a.level, a.car)
     if a.cmd == 'check':

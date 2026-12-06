@@ -237,6 +237,13 @@ loaders do, from the game files only:
   polygons over 4 corners fanned into quads/triangles, `TXPG` names to texture handles,
   normals 0x42da80.
 
+* after the track's objects (0x42fa70..0x42ffc9): the sky ball from the track and the
+  effect / item meshes from `Div` (car shadow, oil and nail patches, shot, rocket, mine,
+  grenade, `Brutz`, flame, digits 1-8, `bcoll`), each type index kept in a global; the
+  cars' meshes follow (type 39 on Austria 1);
+* car types 0x42dd70 from `Autos\<car>\<car>.txt` (folders in `Autos\*.*` order);
+  all 47 type records byte-equal to the game's.
+
 Compared with the snapshots of the recording run: every byte the step reads is equal,
 except pointers and unused padding (the road point's +0x44 curve radius and +0x66 are
 not built; the step does not read them).
@@ -249,18 +256,40 @@ driver records, random seed; `Setup`) and runs `physics.step` per frame:
 .venv\Scripts\python tools\sim.py run n2_arc.exe <game dir> <run dir> out.csv --steps 600 --dt 0.0333 [--hold]
 ```
 
+`tools/cars.py` builds a car's start record like the race start (0x424c50): car type
+from the driver's car name, 9 random values, the meshes (body `%<car>` hidt or norm by
+option bit 0x20 with the paint texture `TEXT[driver +0xc]` in place of the texture named
+like the car, body ldt1/ldt2, `colli`, the tyre mesh in hidt/norm/ldt1), the tuning
+fields (driver +0x4a..+0x5c and +0x62.. through the factor table 0x46d8d0), the
+constants of 0x4253c0 (body box from the mesh, wheel, camera, gearbox, engine curve,
+grip) and the grid place 0x425a80 on road point count − 4. Checked against the original:
+`0x424c50` run in the emulator on the same memory gives the same 0x778 bytes, seed,
+mesh types and driver record for every tried variant (options hidt/norm and REFU bit,
+camera and game modes, bump option, other car, unknown car name, driver tunings). The
+meshes match the game's except the vertex light (set at render time), texture handles
+(the game has registered more textures by then), padding and unused corner slots.
+Not yet compared with a real race start: the recordings start at step 300.
+
 `check` starts from the car record of the first recorded step, feeds in the fields the
 race logic and the driver AI write between two steps (`sim.INPUTS`, from the
 recording) and compares every step's result: 1500/1500 steps bit-identical in a
 chained run (each step starts from the simulator's own previous result), about 3 ms
 per step. The set-up values and the start record still come from the recording;
 `n2_arc.exe` is only read for its static data sections. `run` writes a trajectory
-(CSV) with fixed frame times, the AI inputs replayed or held.
+(CSV) with fixed frame times, the AI inputs replayed or held. `start` needs no
+recording: it builds the race from the files (default set-up, one driver) and runs it;
+the car falls from its grid place onto the road and comes to rest. It does not drive
+yet: gear, clutch and throttle come from the race logic.
+
+```
+.venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5 --steps 300
+```
 
 ## Next
 
-* Car set-up and start grid (0x42dd70 car file loader, race start), so a race starts
-  without a recorded start record.
+* A recording from step 0 (`FromStep=0`, `Snapshot=0`) to compare the built start
+  record with a real race start (other start routines may touch the record before the
+  first step).
 * The race logic and driver AI between steps (road progress, lap times, steering and
   throttle targets: the `INPUTS` fields), then several cars.
 * Replace the original step in a live race through the DLL.

@@ -741,8 +741,10 @@ def _div(a, b):
     try:
         return a / b
     except ZeroDivisionError:
-        if a != a or a == 0.0:
-            return math.nan
+        if a != a:
+            return a
+        if a == 0.0:
+            return -math.nan                # x87 'real indefinite' (sign bit set)
         return math.copysign(math.inf, a) * math.copysign(1.0, b)
 
 
@@ -849,7 +851,7 @@ def mesh_normals(env, verts, nverts, polys, npolys):
             continue
         n = [m.f32(v + 0x10 + 4 * j) for j in range(3)]
         ln = f(math.sqrt(((n[0] * n[0]) + (n[1] * n[1])) + (n[2] * n[2])))
-        if ln == 0.0:
+        if ln == 0.0 or ln != ln:          # fcomp sets C3 for equal and for unordered (NaN)
             n = [0.0, -1.0, 0.0]
         else:
             n = [f(x / ln) for x in n]
@@ -1646,15 +1648,19 @@ def _step_tail(s, c, env, ctx):
 
 
 def _stuck_reset(s, c, env):
-    """0x425a80: put a stuck car back on its stored road point (int at +0x43c),
-    9 units above the road, sideways by the lane value minus id/4, and clear
-    the motion, timers and wheel state."""
+    """0x425a80 for a stuck car: back on its stored road point (int at +0x43c)."""
+    grid_place(s, int(s.view('<i4')[0x10f]), env)
+
+
+def grid_place(s, idx, env):
+    """0x425a80: put the car on road point idx (clamped), 9 units above the road,
+    sideways by the lane value minus id/4, and clear the motion, timers and wheel
+    state. Also the start grid (0x424c50 places every car on road point count - 4)."""
     m = env.mem
     base = m.u32(ROAD_BASE)
     if base == 0:
         return
     i4, u, i2, b8 = s.view('<i4'), s.view('<u4'), s.view('<i2'), s.view(np.uint8)
-    idx = int(i4[0x10f])
     n = m.i32(ROAD_COUNT)
     if idx >= n:
         idx = n - 1

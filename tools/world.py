@@ -9,6 +9,7 @@ the level tables. Each function names the engine routine it follows.
 
 Only mirror = 0 is implemented (the mirror flag 0x4b2d98 negates X and flips faces).
 """
+import math
 import struct
 
 import numpy as np
@@ -290,6 +291,17 @@ MESH_VERT, MESH_POLY = 36, 0x4c     # +0 light, +4 x y z, +0x10 normal, +0x20 1.
 G_CHROME_ON, G_CAR_PAINT = 0x4b2dbc, 0x499170
 
 
+def _fdiv(a, b):
+    """x87 division with masked exceptions: x / 0 = +-inf, 0 / 0 = nan."""
+    if b == 0.0:
+        if a != a:
+            return a
+        if a == 0.0:
+            return -math.nan                # x87 'real indefinite' (sign bit set)
+        return math.copysign(math.inf, a) * math.copysign(1.0, b)
+    return a / b
+
+
 def _planar_split(V, c0, c1, c2, c3):
     """0x42cce0: True when corner 2 lies off the plane of corners 0, 1, 3 by more than
     0.002 x the shorter of the edges 0-1 and 0-3 (the quad is then split in two)."""
@@ -304,7 +316,7 @@ def _planar_split(V, c0, c1, c2, c3):
     nz = f32(e3[1] * e1[0] - e3[0] * e1[1])
     ln = f32(np.sqrt((nx * nx + ny * ny) + nz * nz))
     e2 = [f32(V[c2][k] - p[k]) for k in range(3)]
-    d = f32(((nx / ln) * e2[0] + (ny / ln) * e2[1]) + (nz / ln) * e2[2])
+    d = f32((_fdiv(nx, ln) * e2[0] + _fdiv(ny, ln) * e2[1]) + _fdiv(nz, ln) * e2[2])
     return abs(d) > eps
 
 
@@ -459,4 +471,219 @@ def build_track(exe, root, track, level):
                        txi, shared)
     obi = lvl.parse_names(syn.get(level + '.OBI'))
     load_object_types(w, synlib.SynFile(os.path.join(root, track, 'Objects', 'Objects.SYN')), obi)
+    load_effect_objects(w, root, track, len(obi))
     return w, L
+
+
+G_NEXT_TYPE = 0x4b2d54          # next free mesh type
+G_SMALL_SHADOWS = 0x4e1ca8      # option: carshdw2 instead of car_shdw
+# 0x42fa70..0x42ffc9: after the track's objects the level loader adds the sky ball (from
+# the track) and the effect / item meshes from Div, each type index kept in a global
+EFFECT_OBJECTS = [(0x4b2e68, None), (0x4b2fa0, 'oelfleck'), (0x4b2dc0, 'nagfleck'), (0x4b2dc8, 'shot'),
+                  (0x4af534, 'rakete1'), (0x4af540, 'Mine1'), (0x4b2db0, 'Granate1'),
+                  (0x4b2e74, 'Brutz'), (0x4b2ddc, 'Flame')]
+G_SKYBALL, G_DIGITS, G_BCOLL = 0x4b2f98, 0x4b2fa8, 0x4b2dc4
+
+
+def mark_paint(w, t, h):
+    """0x40efd0: polygons of mesh type t with flag 0x100 that use texture h (or, h = -1,
+    have no flag 0x20) get flag 0x200 (car paint / tinted)."""
+    m = w.m
+    e = MESHES + MESH_SIZE * t
+    n, p = m.i32(e + 4), m.u32(e + 0x14)
+    for k in range(n):
+        a = p + MESH_POLY * k
+        fl = m.u16(a)
+        if fl & 0x100 and (m.i16(a + 4) == h or (not fl & 0x20 and h == -1)):
+            w.mem.write(a, struct.pack('<H', fl | 0x200))
+
+
+def load_effect_objects(w, root, track, first):
+    """Sky ball and Div effect meshes from type `first` on (types and globals as the
+    engine sets them); leaves the next free type in G_NEXT_TYPE for the cars."""
+    m = w.m
+
+    def one(g, name, *where):
+        nonlocal t
+        sub = name.lstrip('%&').split('\\')
+        buf = game_file(root, *where, 'Objects', *sub[:-1], sub[-1] + '.OIF')
+        if buf is None:
+            raise FileNotFoundError(f'{where} {name}')
+        if g:
+            m.put_u32(g, t)
+        load_mesh(w, buf, name, t)
+        t += 1
+    t = first
+    one(G_SKYBALL, 'SkyBall', track)
+    for g, name in EFFECT_OBJECTS:
+        one(g, name or ('carshdw2' if m.u32(G_SMALL_SHADOWS) else 'car_shdw'), 'Div')
+    m.put_u32(G_DIGITS, t)
+    for i in range(1, 9):
+        one(None, f'%Zahlen\\{i}', 'Div')
+        mark_paint(w, t - 1, -1)
+    one(G_BCOLL, 'bcoll', 'Div')
+    m.put_u32(G_NEXT_TYPE, t)
+
+
+CAR_TYPES, CAR_TYPE_SIZE, G_NCARTYPES = 0x4cbe08, 512, 0x4d3e08
+# section -> (offset, kind) list; kind 'f' float, 's' string, 'i' ftol int, 'h' ftol i16
+_CAR_SECTIONS = {
+    'REIF': [(0x8c, 'f'), (0x90, 'f'), (0x94, 'f'), (0x98, 'f'), (0x9c, 'f'), (0xb0, 's'),
+             (0xa0, 'f'), (0xa4, 'f'), (0xa8, 'f'), (0xac, 'f')],
+    'GRIP': [(0x124, 'f'), (0x128, 'f'), (0x130, 'f'), (0x12c, 'f'), (0x134, 'f'), (0x138, 'f')],
+    'LITS': [(0x1b8 + 4 * k, 'f') for k in range(6)],
+    'BREM': [(0x1d0, 'f'), (0x1d4, 'f')],
+    'SOUN': [(0x1d8, 'f')],
+    'VCAM': [(0x1dc, 'f'), (0x1e0, 'f'), (0x1ec, 'f'), (0x1f0, 'f'), (0x1e4, 'f'), (0x1e8, 'f')],
+    'KLAS': [(0x1f4, 'i')],
+    'REFU': [(0x1fa, 'h'), (0x1f8, 'h'), (0x1fc, 'h')],
+}
+
+
+_syn_cache = {}
+
+
+def game_file(root, *parts):
+    """A game file as the engine's open (0x41e1c0) finds it: the plain file, else the
+    entry of that name in the folder's own SYN (<dir>/<dir>.SYN). Names are case-blind."""
+    import os
+    d = root
+    for p in parts[:-1]:
+        hit = [x for x in os.listdir(d) if x.lower() == p.lower()] if os.path.isdir(d) else []
+        if not hit:
+            return None
+        d = os.path.join(d, hit[0])
+    name = parts[-1].lower()
+    for x in os.listdir(d):
+        if x.lower() == name and os.path.isfile(os.path.join(d, x)):
+            with open(os.path.join(d, x), 'rb') as f:
+                return f.read()
+    syn = [x for x in os.listdir(d) if x.lower() == os.path.basename(d).lower() + '.syn']
+    if not syn:
+        return None
+    sp = os.path.join(d, syn[0])
+    if sp not in _syn_cache:
+        _syn_cache[sp] = synlib.SynFile(sp)
+    s = _syn_cache[sp]
+    for e in s.entries:
+        if e.name.lower() == name:
+            return s.get(e.name)
+    return None
+
+
+class _Tokens:
+    """0x42e9a0: comma-separated tokens of one line; False at the end."""
+
+    def __init__(self, line):
+        self.parts, self.i = line.split(','), 0
+
+    def next(self):
+        if self.i >= len(self.parts):
+            return None
+        t = self.parts[self.i]
+        self.i += 1
+        if t == '' and self.i == len(self.parts):
+            return None
+        return t
+
+
+def _car_type(w, base, text):
+    """One Autos/<car>/<car>.txt into the 512-byte car type at base (0x42e295..0x42e88f).
+    Returns False where the engine gives up loading (bad line or unknown section)."""
+    lines = text_lines(text)
+    if not lines or lines[0][0] != '!':
+        return False
+    tk = _Tokens(lines[0][1:])
+    for off in (0, 0xc):
+        t = tk.next()
+        if t is None:
+            return False
+        w.mem.write(base + off, t.encode('latin1') + b'\0')
+    w.mem.write(base + 0x1f8, struct.pack('<hhh', 100, 10, 10))
+    i = 1
+    while i < len(lines):
+        if lines[i][0] != '#':
+            return False
+        sec = lines[i][1:]
+        if sec not in _CAR_SECTIONS and sec not in ('TEXT', 'NMKU', 'GETR'):
+            return False
+        if i + 1 >= len(lines):
+            return True                      # header without value line: loop ends
+        tk = _Tokens(lines[i + 1])
+        i += 2
+        m = w.m
+        if sec == 'TEXT':                    # paint textures, up to 10, 12 bytes each
+            n = 0
+            m.put_u32(base + 0x13c, 0)
+            while True:
+                t = tk.next()
+                if t is None:
+                    break
+                w.mem.write(base + 0x140 + 12 * n, t.encode('latin1') + b'\0')
+                n += 1
+                m.put_u32(base + 0x13c, n)
+                if n >= 10:
+                    break
+            if n == 0:
+                return False
+        elif sec == 'NMKU':                  # torque curve, 16 values, zero-filled
+            w.mem.write(base + 0xbc, bytes(64))
+            for k in range(16):
+                t = tk.next()
+                if t is None:
+                    break
+                m.put_f32(base + 0xbc + 4 * k, parse_float(t))
+        elif sec == 'GETR':                  # max rpm, gears (<= 6), gears + 2 ratios
+            t = tk.next()
+            if t is None:
+                return False
+            m.put_f32(base + 0x11c, parse_float(t))
+            t = tk.next()
+            if t is None:
+                return False
+            g = ph._ftol(parse_float(t))
+            m.put_u32(base + 0x120, g & 0xffffffff)
+            if g > 6:
+                return False
+            for k in range(g + 2):
+                t = tk.next()
+                if t is None:
+                    return False
+                m.put_f32(base + 0xfc + 4 * k, parse_float(t))
+        else:
+            for off, kind in _CAR_SECTIONS[sec]:
+                t = tk.next()
+                if t is None:
+                    return False
+                if kind == 'f':
+                    m.put_f32(base + off, parse_float(t))
+                elif kind == 's':
+                    w.mem.write(base + off, t.encode('latin1') + b'\0')
+                elif kind == 'i':
+                    m.put_u32(base + off, ph._ftol(parse_float(t)) & 0xffffffff)
+                else:
+                    w.mem.write(base + off, struct.pack('<H', ph._ftol(parse_float(t)) & 0xffff))
+    return True
+
+
+def load_car_types(w, root, folders=None):
+    """0x42e1bd: every folder in Autos (FindFirstFile order: '.', '..', then by name),
+    at most 64, file Autos/<dir>/<dir>.txt. Returns the folder names by type index."""
+    import os
+    autos = os.path.join(root, 'Autos')
+    if folders is None:
+        folders = sorted((d for d in os.listdir(autos) if os.path.isdir(os.path.join(autos, d))),
+                         key=lambda s: s.upper())
+    names = []
+    for d in folders:
+        if len(names) >= 64:
+            break
+        data = game_file(root, 'Autos', d, d + '.txt')
+        if data is None:
+            continue
+        base = CAR_TYPES + CAR_TYPE_SIZE * len(names)
+        names.append(d)
+        w.m.put_u32(G_NCARTYPES, len(names))
+        if not _car_type(w, base, data.decode('latin1')):
+            break
+    return names
