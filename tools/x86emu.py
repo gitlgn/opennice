@@ -68,6 +68,10 @@ class Memory:
         self.map_fast(addr, data)
 
 
+def _parity(v):
+    return bin(v & 0xFF).count('1') % 2 == 0
+
+
 def _s32(v):
     v &= 0xFFFFFFFF
     return v - (1 << 32) if v & 0x80000000 else v
@@ -87,7 +91,7 @@ class CPU:
         self.code = code                 # (base va, bytes) of the exe's .text
         self.r = dict.fromkeys(['eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp', 'esp'], 0)
         self.eip = 0
-        self.cf = self.zf = self.sf = self.of = False
+        self.cf = self.zf = self.sf = self.of = self.pf = False
         self.st = []                     # x87 stack, st[0] = ST(0)
         self.c0 = self.c2 = self.c3 = False
         self.stubs = {}                  # address -> python function(cpu)
@@ -201,6 +205,7 @@ class CPU:
         self.zf = v == 0
         self.sf = bool(v >> (bits - 1))
         self.cf = self.of = False
+        self.pf = _parity(v)
 
     def set_sub(self, a, b, size):
         bits = 8 * size
@@ -209,6 +214,7 @@ class CPU:
         self.cf = (a & mask) < (b & mask)
         sa, sb, sr = a >> (bits - 1) & 1, b >> (bits - 1) & 1, r >> (bits - 1) & 1
         self.of = sa != sb and sr != sa
+        self.pf = _parity(r)
         self.zf = r == 0
         self.sf = bool(sr)
         return r
@@ -220,6 +226,7 @@ class CPU:
         self.cf = (a & mask) + (b & mask) > mask
         sa, sb, sr = a >> (bits - 1) & 1, b >> (bits - 1) & 1, r >> (bits - 1) & 1
         self.of = sa == sb and sr != sa
+        self.pf = _parity(r)
         self.zf = r == 0
         self.sf = bool(sr)
         return r
@@ -231,7 +238,7 @@ class CPU:
             'jl': self.sf != self.of, 'jge': self.sf == self.of,
             'jle': self.zf or self.sf != self.of, 'jg': not self.zf and self.sf == self.of,
             'js': self.sf, 'jns': not self.sf, 'jo': self.of, 'jno': not self.of,
-            'jp': None, 'jnp': None,
+            'jp': self.pf, 'jnp': not self.pf,
         }[m]
 
     # ---- decode / run ----
@@ -364,7 +371,41 @@ class CPU:
                 r['esi'] += 4
                 r['edi'] += 4
                 r['ecx'] -= 1
-        elif m in ('nop', 'wait'):
+        elif m in ('rep stosd', 'stosd', 'rep stosb', 'stosb'):
+            n = 4 if m.endswith('d') else 1
+            val = (r['eax'] & ((1 << (8 * n)) - 1)).to_bytes(n, 'little')
+            cnt = r['ecx'] if m.startswith('rep') else 1
+            for _ in range(cnt):
+                self.mem.write(r['edi'], val)
+                r['edi'] = (r['edi'] + n) & 0xFFFFFFFF
+            if m.startswith('rep'):
+                r['ecx'] = 0
+        elif m in ('rep movsb', 'movsb', 'movsd'):
+            n = 4 if m.endswith('d') else 1
+            cnt = r['ecx'] if m.startswith('rep') else 1
+            for _ in range(cnt):
+                self.mem.write(r['edi'], self.mem.read(r['esi'], n))
+                r['esi'] = (r['esi'] + n) & 0xFFFFFFFF
+                r['edi'] = (r['edi'] + n) & 0xFFFFFFFF
+            if m.startswith('rep'):
+                r['ecx'] = 0
+        elif m == 'xchg':
+            a, b = self.get(ops[0]), self.get(ops[1])
+            self.put(ops[0], b)
+            self.put(ops[1], a)
+        elif m == 'mul':
+            v = r['eax'] * self.get(ops[0])
+            r['eax'], r['edx'] = v & 0xFFFFFFFF, v >> 32
+            self.cf = self.of = r['edx'] != 0
+        elif m == 'div':
+            d = self.get(ops[0])
+            n = (r['edx'] << 32) | r['eax']
+            r['eax'], r['edx'] = (n // d) & 0xFFFFFFFF, n % d
+        elif m == 'sahf':
+            ah = (r['eax'] >> 8) & 0xFF
+            self.cf, self.zf, self.sf = bool(ah & 1), bool(ah & 0x40), bool(ah & 0x80)
+            self.pf = bool(ah & 4)
+        elif m in ('cld', 'nop', 'wait'):
             pass
         elif m.startswith('f'):
             self.fstep(i, m, ops)
@@ -486,7 +527,20 @@ def stub_ftol(cpu):
     _ret(cpu)
 
 
-N2_ARC_STUBS = {0x45c790: stub_fabs, 0x45c584: stub_sqrt, 0x45c3c0: stub_fmod, 0x45c030: stub_ftol}
+def stub_cos(cpu):
+    # x87 fcos returns a 64-bit-mantissa value; math.cos is the double nearest to it in
+    # all but rare cases (checked against recordings, see docs/hook.md)
+    cpu.fpush(math.cos(cpu.arg_f64(0)))
+    _ret(cpu)
+
+
+def stub_sin(cpu):
+    cpu.fpush(math.sin(cpu.arg_f64(0)))
+    _ret(cpu)
+
+
+N2_ARC_STUBS = {0x45c790: stub_fabs, 0x45c584: stub_sqrt, 0x45c3c0: stub_fmod, 0x45c030: stub_ftol,
+                0x45c644: stub_cos, 0x45c6f4: stub_sin}
 
 
 def load_exe(path):

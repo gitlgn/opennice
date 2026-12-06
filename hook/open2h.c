@@ -220,6 +220,43 @@ static void dump_globals(void)
     }
 }
 
+/* full snapshot of the readable committed memory before car 0's step `step`:
+   open2h_mem_<step>.bin = records (u32 base, u32 size, bytes) */
+static int g_snap[16], g_snap_n;
+
+static void snapshot(unsigned step)
+{
+    char path[MAX_PATH], name[40];
+    FILE *f;
+    BYTE *a = (BYTE *)0x10000;
+    MEMORY_BASIC_INFORMATION mi;
+    unsigned long total = 0, n = 0;
+    snprintf(name, sizeof name, "open2h_mem_%u.bin", step);
+    path_in_dir(path, name);
+    f = fopen(path, "wb");
+    if (!f)
+        return;
+    setvbuf(f, NULL, _IOFBF, 4 << 20);
+    while ((ULONG_PTR)a < 0x7fff0000 && VirtualQuery(a, &mi, sizeof mi)) {
+        DWORD p = mi.Protect & 0xff;
+        int ok = mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_GUARD | PAGE_NOCACHE | PAGE_WRITECOMBINE))
+            && (p == PAGE_READONLY || p == PAGE_READWRITE || p == PAGE_WRITECOPY || p == PAGE_EXECUTE_READ
+                || p == PAGE_EXECUTE_READWRITE || p == PAGE_EXECUTE_WRITECOPY);
+        if (ok) {
+            DWORD hdr[2];
+            hdr[0] = (DWORD)(ULONG_PTR)mi.BaseAddress;
+            hdr[1] = (DWORD)mi.RegionSize;
+            fwrite(hdr, 4, 2, f);
+            fwrite(mi.BaseAddress, 1, mi.RegionSize, f);
+            total += (unsigned long)mi.RegionSize;
+            n++;
+        }
+        a = (BYTE *)mi.BaseAddress + mi.RegionSize;
+    }
+    fclose(f);
+    hlog("snapshot before step %u: %lu regions, %lu MB", step, n, total >> 20);
+}
+
 static void probe_arm(int on)
 {
     ULONG_PTR a = (ULONG_PTR)on;
@@ -232,7 +269,7 @@ static void probe_arm(int on)
 
 static void probe_setup(void)
 {
-    char key[16], buf[32], path[MAX_PATH], ini[MAX_PATH];
+    char key[16], buf[128], path[MAX_PATH], ini[MAX_PATH];
     int i;
     path_in_dir(ini, "open2h.ini");
     for (i = 0; i < 4; i++) {
@@ -240,6 +277,17 @@ static void probe_setup(void)
         GetPrivateProfileStringA("probe", key, "", buf, sizeof buf, ini);
         if (buf[0])
             g_probe_addr[g_probe_n++] = strtoul(buf, NULL, 16);
+    }
+    GetPrivateProfileStringA("probe", "Snapshot", "", buf, sizeof buf, ini);
+    {
+        char *s = buf, *e;
+        while (*s && g_snap_n < 16) {
+            long v = strtol(s, &e, 10);
+            if (e == s)
+                break;
+            g_snap[g_snap_n++] = (int)v;
+            s = *e ? e + 1 : e;
+        }
     }
     g_probe_from = GetPrivateProfileIntA("probe", "FromStep", 300, ini);
     g_probe_to = g_probe_from + GetPrivateProfileIntA("probe", "Steps", 0, ini);
@@ -263,6 +311,12 @@ static void __cdecl physics_hook(float *car, float dt)
         probe_arm(1);
     if (g_prb && g_probe_armed && !rec)
         probe_arm(0);
+    if (idx == 0) {
+        int i;
+        for (i = 0; i < g_snap_n; i++)
+            if (g_snap[i] == (int)g_steps)
+                snapshot(g_steps);
+    }
     g_cur_car = car;
     if (rec) {
         probe_write(PROBE_BEFORE, NULL, car);
