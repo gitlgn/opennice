@@ -86,6 +86,13 @@ are armed, the DLL also writes `open2h_globals.bin`, the memory 0x46b000–0x53f
 (the exe's data section with all engine globals). `ExitAfterStep` ends the
 game after that many car-0 steps, so a recording run needs no interaction.
 
+`[probe] Snapshot = 300,301,700,1100,1500` (up to 16 step numbers) also saves
+all readable committed memory of the process before car 0's step N to
+`open2h_mem_<N>.bin` (records: u32 base, u32 size, bytes; about 100 MB each).
+The globals dump alone misses heap data such as the road and object tables,
+the car meshes and the textures; with the snapshots the emulator can run a
+whole physics step.
+
 `tools/probe.py` reads the records. The vectored handler also logs access
 violations with the game-code return addresses found on the stack, which is
 how the crash above was traced.
@@ -120,6 +127,35 @@ Run of 2026-12-06 (Austria 1, Samurai RT, car-0 steps 300–1799):
   perturbed recorded states run through both the emulator and `physics.substep`,
   6400 cases bit-identical; every loop instruction was executed except a second
   `clutch target > 1` clamp that no path can reach.
+
+The rest of the step after the sub-steps (section C, 0x432e88–0x43851f:
+ground and grip, contacts with road, objects and other cars, suspension,
+body attitude from the wheels, skid marks, dust, wheel spin, odometers,
+stuck reset, track items) is `physics.step_end`. `tools/step_check.py` runs it
+against the original on the merged snapshots of a recording run
+(snapshots + probes at 0x431a80, 0x431e07, 0x432e88):
+
+```
+.venv\Scripts\python tools\step_check.py n2_arc.exe <run dir> check
+.venv\Scripts\python tools\step_check.py n2_arc.exe <run dir> fuzz --cases 400
+```
+
+`check` compares every recorded step at 10 checkpoints (car state, stack
+temporaries, random seed, contact list, particles) and at the end. `fuzz`
+changes the recorded input (car lowered into the ground, tilted, spinning,
+fast, crashing down, a second car close by, an object, track items, the
+stuck timer, track-section flags, visual damage on/off, force feedback, ...)
+and compares the end state of all cars, the random seed, the odometer, the
+contact list, particles, sparks, skid marks, items, hit globals and the car
+meshes (dents).
+
+Run of 2026-12-06 (same race, snapshots at steps 300/301/700/1100/1500):
+`check` 1500/1500 steps bit-identical at every checkpoint. `fuzz`: every
+case bit-identical except those where the original itself reads memory that
+is not in the snapshots (skid-mark colour from a texture that was never
+loaded, 0x411d83). Sounds, force-feedback effects and the camera shake
+(0x452580.., 0x44bf30, 0x43b610) are not modelled; `Env.fx` is the hook for
+them.
 
 ## Physics step 0x431a80, what is known
 
@@ -158,8 +194,33 @@ flag 0x8000/0x10000, ×(1+3(s[0x149]−0.5)) above 0.5), the 6 contact points an
    speed. Otherwise the whole force / mass (s[0x5c]) accelerates the car along
    its forward axis and the wheel speed follows the car.
 
+**Section C** (0x432e88–0x43851f), in order:
+
+1. Ground and grip (at least one wheel down): the velocity change the tyres
+   can deliver this step, limited by grip (#GRIP values, slip s[0x6a], tyre
+   wear s[0x146]), split into a part kept and a sliding part; roll from the
+   side force.
+2. Contacts: nearest road point, road segment and lane, and the list of
+   objects and cars within reach (0x4a3a88, 56 bytes each; another car is
+   predicted one frame ahead with this car's own matrix and spin).
+3. Body points: the 6 contact points against road, objects and cars (ray
+   0x414c80). Push-out along the summed correction (the engine only looks at
+   the first 5 points for its length), friction impulses per point (wheels 70 %
+   of the normal part), 12 sparks per fast sliding hit, impulses through
+   0x439a30 (damage share on hard hits, linear and angular part, force
+   feedback peaks) and visual damage 0x427b80 (option 0x800000: dents in the
+   two car meshes, recomputed normals 0x42da80, wheel camber knocks).
+   Car-car hits (0x4391c0) exchange momentum along the relative velocity with
+   80 % restitution and throw sparks.
+4. Wheels: ray per wheel, surface type, bumps, items (pick-ups, hit counters).
+5. Suspension: spring and damper per wheel along the car's up axis, landing
+   wear s[0x14c]; body pitch and roll from the wheel forces; spring lengths.
+6. Skid marks (ring of 128), dust particles from the ground texture colour,
+   wheel spin angles.
+7. Tail: odometers (double), stuck timer s[0xaf] (> 2 s: back onto the
+   stored road point, 0x425a80), speed s[0x8e], acceleration, force feedback.
+
 ## Next
 
-Reimplement the rest of 0x431a80 after the sub-step loop (0x432e88–0x438080:
-tyre forces, suspension, collisions) the same way, then move verified pieces
-into the DLL.
+Move the verified step into a standalone simulation (fixed tick, own
+renderer) and into the DLL to replace the original step in a live race.

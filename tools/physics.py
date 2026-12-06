@@ -439,7 +439,7 @@ DRIVER = 372                    # bytes per driver record (table at 0x4c5b88)
 
 class StepCtx:
     """Values section C takes over from the start of the step and the sub-steps."""
-    def __init__(self, dt, y_last, acc, flags0, pos0, vel0, corners, l6c=0.0, lc4=0.0):
+    def __init__(self, dt, y_last, acc, flags0, pos0, vel0, corners, l6c=0.0, lc4=0.0, k0=0.0):
         self.dt = dt            # step dt
         self.y_last = y_last    # engine torque before the clutch, last sub-step
         self.acc = acc          # sub-step accumulator ([esp+0x94])
@@ -448,6 +448,7 @@ class StepCtx:
         self.vel0 = vel0        # velocity at step start (before drag)
         self.corners = corners  # 4 world body corners from step_begin
         self.l6c = l6c          # stack temp [esp+0x6c] left by the sub-steps (read if no wheel touches)
+        self.k0 = k0            # stack temp [esp+0x84] left by the sub-steps (grip k; read if no wheel touched before)
         self.lc4 = lc4          # [esp+0xc4] at section C entry
 
 
@@ -457,7 +458,7 @@ def step_end(s, ctx, env):
     g = s.view('<i2')
     dt = float(ctx.dt)
     y = float(ctx.y_last)
-    c = SimpleNamespace(acc=float(ctx.acc), inv_r=0.0, fwd=None, k=0.0, lbc=0.0, wheel_rot=None, l6c=float(ctx.l6c),
+    c = SimpleNamespace(acc=float(ctx.acc), inv_r=0.0, fwd=None, k=float(ctx.k0), lbc=0.0, wheel_rot=None, l6c=float(ctx.l6c),
                         lc4=float(ctx.lc4))
 
     def R(i):
@@ -517,7 +518,12 @@ def step_end(s, ctx, env):
     _ck(0x436da4, c=c)
     _spring_lengths(s, c)
     _skids(s, c, env)
-    _ck(0x4374a0, c=c)
+    _ck(0x4374a6, c=c)
+    _dust(s, c, env, ctx)
+    _ck(0x437a60, c=c)
+    _wheel_spin(s, c, env, ctx)
+    _ck(0x437ca3, c=c)
+    _step_tail(s, c, env, ctx)
     return c
 
 
@@ -645,7 +651,7 @@ def _points(s, c, env, ctx):
             continue
         imp = f(-vn)
         if tan > 7.0:
-            _sparks(env, tx, ty, tz, tan)
+            _sparks(env, out, tx, ty, tz, tan, (nx, ny, nz))
         rx, ry, rz = f(out[0] - float(s[POS])), f(out[1] - float(s[POS + 1])), f(out[2] - float(s[POS + 2]))
         l0 = f(((ry * R[3]) + (rz * R[6])) + (rx * R[0]))
         l1 = f(((rz * R[7]) + (rx * R[1])) + (ry * R[4]))
@@ -663,9 +669,11 @@ def _points(s, c, env, ctx):
                 fx, fy, fz = f(-(lim * dx)), f(-(lim * dy)), f(-(lim * dz))
             fx, fy, fz = f(fx - nvx * 0.7), f(fy - nvy * 0.7), f(fz - nvz * 0.7)
         else:
-            if lim > tan:
+            # body points: full stop of the sliding when the limit is well above it
+            if tan > 0.0:
                 dx, dy, dz = f(tx / tan), f(ty / tan), f(tz / tan)
-                lim = tan
+                if tan / lim < 0.8 or lim > tan:
+                    lim = tan
                 fx, fy, fz = f(-(lim * dx)), f(-(lim * dy)), f(-(lim * dz))
             fx, fy, fz = f(fx - nvx), f(fy - nvy), f(fz - nvz)
         mag = f(math.sqrt(((fx * fx) + (fy * fy)) + (fz * fz)))
@@ -679,20 +687,367 @@ def _points(s, c, env, ctx):
         u[FLAGS] = int(u[FLAGS]) & ~0x800
 
 
-def _sparks(env, tx, ty, tz, tan):
-    """0x434edb..0x43512e: 12 sparks (0x410f70). Only the random numbers matter for the physics."""
+def _sparks(env, hit, tx, ty, tz, tan, n):
+    """0x434eaf..0x43512e: 12 sparks (0x410f70) at the hit point, thrown against
+    the sliding direction and kept off the surface with normal n."""
+    bx, by, bz = -tx * 0.1, -ty * 0.1, -tz * 0.1
+    nx, ny, nz = n
     for _ in range(12):
-        for _ in range(5):
-            env.rand()
+        sx = f(bx - (f(float(env.rand() % 20 - 10)) * tan) * -0.01)
+        sy = f(by - (f(float(env.rand() % 20 - 10)) * tan) * -0.01)
+        sz = f(bz - (f(float(env.rand() % 20 - 10)) * tan) * -0.01)
+        d = f(((sx * nx) + (sy * ny)) + (sz * nz))
+        if d < 0.0:
+            sx, sy, sz = f(sx - d * nx), f(sy - d * ny), f(sz - d * nz)
+        sx = f(sx - (tan * nx) * -0.05)
+        sy = f(sy - (tan * ny) * -0.05)
+        sz = f(sz - (tan * nz) * -0.05)
+        a = f(f(f(float(env.rand() & 0x3f)) * 0.015) - -0.3)
+        b = f(f(f(float(env.rand() & 0x20)) * 0.01) - -0.2)
+        if b > 0.5:
+            b = 0.5
+        spawn_spark(env, hit[0], hit[1], hit[2], sx, sy, sz, a, b)
 
 
 def _impact_sound(env, pos, vol):
     """0x435527..0x4355ba: impact sound (0x452580..) and effect 0x43b610; no physics state."""
 
 
+def _div(a, b):
+    """x87 division: no exception on a zero divisor."""
+    try:
+        return a / b
+    except ZeroDivisionError:
+        if a != a or a == 0.0:
+            return math.nan
+        return math.copysign(math.inf, a) * math.copysign(1.0, b)
+
+
+F32_08 = f(0.8)
+F32_02 = f(0.2)
+G_FF_ON = 0x4d4ae0          # force feedback active
+G_CAR_HIT = 0x4ab884        # last car-car hit point: x at +0, z at +4, y at +0xc
+SPARKS, SPARK_SIZE, SPARK_COUNT, SPARK_MAX = 0x499310, 0x34, 0x4a3a78, 256
+G_PARTICLES_ON = 0x4e2cf8
+MESHES = 0x4af548          # object/car mesh per type, 28 bytes: +0 vertex count, +4 polygon count, +0x10 vertices, +0x14 polygons
+
+
+def car_impulse(env, s, wx, wy, wz, fx, fy, fz):
+    """0x439a30: impulse (fx, fy, fz) at world offset (wx, wy, wz) from the car centre.
+
+    Hard hits (|F| > 4) wear the car (damage fields, random share); the
+    impulse is split into a part through the centre (velocity) and a part
+    turning the car (angular velocity); the player's car feeds the force
+    feedback peaks s[0xab] / s[0xac]."""
+    m = env.mem
+    car = int(s.view('<i4')[0])
+    mag = f(math.sqrt(((fx * fx) + (fy * fy)) + (fz * fz)))
+    if mag > 4.0:
+        armour = m.i16(0x4c5b7e + car * DRIVER)
+        v = f((mag * mag) / 100.0)
+        h = f(float(armour) * 0.2)
+        dmg = f(v * 0.003)
+        h = f(h - -1.0)
+        dmg = f(dmg / h)
+        s[0x149] = f(dmg + float(s[0x149]))
+        for idx, mod in ((0x145, 30), (0x14c, 50), (0x147, 10), (0x146, 10), (0x14d, 40)):
+            r = f(float(env.rand() % mod) * 0.01)
+            s[idx] = f((dmg * r) + float(s[idx]))
+    R = [float(s[ROT + i]) for i in range(9)]
+    k = f((((wz * R[7]) + (wy * R[4])) + (wx * R[1])) * 0.8)
+    wx, wy, wz = f(wx - k * R[1]), f(wy - k * R[4]), f(wz - k * R[7])
+    n2 = f(((wx * wx) + (wy * wy)) + (wz * wz))
+    ln = f(math.sqrt(n2))
+    t = f(_div(((fy * wy) + (fx * wx)) + (fz * wz), n2))
+    px, py, pz = f(fx - t * wx), f(fy - t * wy), f(fz - t * wz)
+    wx, wy, wz = f(wx * 0.1), f(wy * 0.1), f(wz * 0.1)
+    px, py, pz = f(px * F32_02), f(py * F32_02), f(pz * F32_02)
+    fx, fy, fz = f(fx - px), f(fy - py), f(fz - pz)
+    s[VEL] = f(fx + float(s[VEL]))
+    s[VEL + 1] = f(fy + float(s[VEL + 1]))
+    s[VEL + 2] = f(fz + float(s[VEL + 2]))
+    if m.u32(G_FF_ON) and car == m.i32(0x4ab8c0):
+        a = f((((fx * R[0]) + (R[3] * fy)) + (R[6] * fz)) / -30.0)
+        b = f((((R[8] * fz) + (R[2] * fx)) + (R[5] * fy)) / 30.0)
+        for val, idx in ((a, 0xab), (b, 0xac)):
+            val = min(max(val, -1.0), 1.0)
+            old = float(s[idx])
+            if (val > 0.0 and val > old) or (not val > 0.0 and val < old):
+                s[idx] = val
+    tx = f(pz * wy - py * wz)
+    ty = f(px * wz - pz * wx)
+    tz = f(py * wx - px * wy)
+    a = f(((tx * R[1]) + (ty * R[4])) + (tz * R[7]))
+    b = f(((R[8] * tz) + (R[2] * tx)) + R[5] * ty)
+    ln = f(ln * 0.1)
+    s[0x49] = f(_div(a, ln) + float(s[0x49]))
+    s[0x4a] = f(float(s[0x4a]) - _div(b, ln))
+    s[0x48] = f(_div(((tx * R[0]) + (R[6] * tz)) + (R[3] * ty), ln) + float(s[0x48]))
+
+
+def mesh_normals(env, verts, nverts, polys, npolys):
+    """0x42da80: polygon normals from the first three vertices, then vertex
+    normals as the normalised sum over the polygons with flag 0x100."""
+    m = env.mem
+    if npolys == 0:
+        return
+    V = lambda i: verts + 36 * i
+    for p in range(npolys):
+        q = polys + 76 * p
+        a, b, c = (V(m.u16(q + 0x1c + 12 * k)) for k in range(3))
+        ax, ay, az = m.f32(a + 4), m.f32(a + 8), m.f32(a + 0xc)
+        bx, by, bz = m.f32(b + 4), m.f32(b + 8), m.f32(b + 0xc)
+        cx, cy, cz = m.f32(c + 4), m.f32(c + 8), m.f32(c + 0xc)
+        ex, ey, ez = f(cx - bx), f(cy - by), f(cz - bz)
+        dx, dy, dz = f(bx - ax), f(by - ay), f(bz - az)
+        nx = f(dy * ez - dz * ey)
+        ny = f(dz * ex - dx * ez)
+        nz = f(dx * ey - dy * ex)
+        ln = f(math.sqrt(((nx * nx) + (ny * ny)) + (nz * nz)))
+        m.put_f32(q + 0x10, f(_div(nx, ln)))
+        m.put_f32(q + 0x14, f(_div(ny, ln)))
+        m.put_f32(q + 0x18, f(_div(nz, ln)))
+    for i in range(nverts):
+        m.write(V(i), b'\0\0')
+        m.write(V(i) + 0x10, bytes(12))
+    for p in range(npolys):
+        q = polys + 76 * p
+        if not m.u16(q) & 0x100:
+            continue
+        n = (m.f32(q + 0x10), m.f32(q + 0x14), m.f32(q + 0x18))
+        for k in range(m.i16(q + 2)):
+            v = V(m.u16(q + 0x1c + 12 * k))
+            m.write(v, b'\1\0')
+            for j in range(3):
+                m.put_f32(v + 0x10 + 4 * j, f(n[j] + m.f32(v + 0x10 + 4 * j)))
+    for i in range(nverts):
+        v = V(i)
+        if m.u16(v) == 0:
+            continue
+        n = [m.f32(v + 0x10 + 4 * j) for j in range(3)]
+        ln = f(math.sqrt(((n[0] * n[0]) + (n[1] * n[1])) + (n[2] * n[2])))
+        if ln == 0.0:
+            n = [0.0, -1.0, 0.0]
+        else:
+            n = [f(x / ln) for x in n]
+        for j in range(3):
+            m.put_f32(v + 0x10 + 4 * j, n[j])
+
+
+def _dent(d, cut, fdir, behind):
+    """Dent weight of a point at offset d (distance dist) from the hit."""
+    dist, dd = d
+    a = f(1.0 - dist / cut)
+    if a < 0.0:
+        a = 0.0
+    elif dd > 0.0:
+        a = f(math.sqrt(a) * 0.3 - dd * -0.7)
+    else:
+        a = 1.0
+    if behind > 0.0:
+        a = f(a * 0.25)
+    return a
+
+
+def car_damage(env, s, wx, wy, wz, fx, fy, fz):
+    """0x427b80: visual damage (option 0x800000): dents the two car meshes
+    around the hit and knocks the wheel camber values s[0xa3..0xa6]."""
+    m = env.mem
+    if not env.options & 0x800000:
+        return
+    mag = f(math.sqrt(((fx * fx) + (fy * fy)) + (fz * fz)))
+    if mag <= 11.0:
+        return
+    fx, fy, fz = f(fx / mag), f(fy / mag), f(fz / mag)
+    k = f(math.sqrt(mag))
+    if k > 10.0:
+        k = 10.0
+    R = [float(s[ROT + i]) for i in range(9)]
+    # hit point and direction in car space
+    ly = f(((wx * R[1]) + (wy * R[4])) + (wz * R[7]))
+    lz = f(((wz * R[8]) + (wx * R[2])) + (wy * R[5]))
+    lx = f(((wz * R[6]) + (wy * R[3])) + (R[0] * wx))
+    gy = f(((fz * R[7]) + (fx * R[1])) + (fy * R[4]))
+    gz = f(((fz * R[8]) + (fx * R[2])) + (fy * R[5]))
+    gx = f(((fz * R[6]) + (fy * R[3])) + (R[0] * fx))
+    cut = 5.0 - k * -0.7
+    i2 = s.view('<i2')
+    for t in (int(i2[0x2f]), int(i2[0x30])):
+        rec = MESHES + 28 * t
+        n, verts = m.i32(rec), m.u32(rec + 0x10)
+        for i in range(n):
+            v = verts + 36 * i + 4
+            vx, vy, vz = m.f32(v), m.f32(v + 4), m.f32(v + 8)
+            dx, dy, dz = f(vx - lx), f(vy - ly), f(vz - lz)
+            dist = f(math.sqrt(((dx * dx) + (dy * dy)) + (dz * dz)))
+            dd = f(((dx * gx) + (dy * gy)) + (dz * gz))
+            a = _dent((dist, dd), cut, None, ((vy * gy) + (vx * gx)) + (vz * gz))
+            if not a > 0.0:
+                continue
+            ux = f(_div(dx, dist) + gx)
+            uy = f(_div(dy, dist) + gy)
+            uz = f(_div(dz, dist) + gz)
+            ux = f(ux - (f(float(env.rand() & 0x1f)) - 16.0) * -0.01)
+            uy = f(uy - (f(float(env.rand() & 0x1f)) - 16.0) * -0.01)
+            r = f(float(env.rand() & 0x1f))
+            d = f((k * a) * 0.03)
+            acc = f(d + m.f32(v + 0x18))
+            uz = f(uz - (r - 16.0) * -0.01)
+            if acc > 1.5:
+                acc = f(acc - 1.5)
+                d = f(d - acc)
+            acc = f(d + m.f32(v + 0x18))
+            m.put_f32(v + 0x18, acc)
+            acc = f(acc / 1.5)
+            m.put_f32(v, f(d * ux + vx))
+            m.put_f32(v + 4, f(d * uy + vy))
+            m.put_f32(v + 8, f(d * uz + vz))
+            r = f(float(env.rand() & 0x55))
+            m.put_f32(v + 0x1c, f(1.0 - f((r * acc) * 0.01)))
+        mesh_normals(env, verts, n, m.u32(rec + 0x14), m.i32(rec + 4))
+    nly = f(-ly)
+    ly2 = f(nly * nly)
+    nly = f(nly * gy)
+    for w in range(4):
+        px = float(s[HALF_TRACK])
+        pz = float(s[Z_FRONT] if w < 2 else s[Z_REAR])
+        if not w & 1:
+            px = f(-px)
+        dx, dz = f(px - lx), f(pz - lz)
+        dist = f(math.sqrt(((dx * dx) + (dz * dz)) + ly2))
+        dd = f(((dx * gx) + (dz * gz)) + nly)
+        a = _dent((dist, dd), cut, None, (px * gx) + (pz * gz))
+        if not a > 0.0:
+            continue
+        d = f((k * a) * 0.03)
+        if d > 1.0:
+            d = 1.0
+        r = f(float(env.rand() % 400 - 200))
+        d = f((r * d) * 0.001)
+        v = f(d + float(s[0xa3 + w]))
+        if v > 0.2:
+            v = F32_02
+        if v < -0.2:
+            v = -F32_02
+        s[0xa3 + w] = v
+
+
+def spawn_spark(env, x, y, z, vx, vy, vz, a, b):
+    """0x410f70: spark into the first free slot of the 256-entry spark list."""
+    m = env.mem
+    if not m.u32(G_PARTICLES_ON) or m.i32(SPARK_COUNT) == SPARK_MAX:
+        return
+    for i in range(SPARK_MAX):
+        p = SPARKS + SPARK_SIZE * i
+        if m.u16(p) == 0:
+            break
+    else:
+        return
+    m.put_u32(SPARK_COUNT, m.u32(SPARK_COUNT) + 1)
+    m.write(p, struct.pack('<H', 1))
+    m.write(p + 4, struct.pack('<6f', x, y, z, x, y, z))
+    m.write(p + 0x1c, struct.pack('<6f', vx, vy, vz, a, b, b))
+
+
+def _car_state(env, j):
+    q = CARS + CAR_SIZE * j
+    return q, np.frombuffer(bytearray(env.mem.read(q, CAR_SIZE)), '<f4').copy()
+
+
+def car_hit(env, s, q, o, H):
+    """0x4391c0: car-car collision at world point H: exchange of momentum along
+    the relative velocity, damage, 12 sparks on hard hits (sound/camera
+    effect 0x452580.. / 0x43b610 not modelled)."""
+    m = env.mem
+    d = [f(float(s[VEL + k]) - float(o[VEL + k])) for k in range(3)]
+    ln = f(math.sqrt(((d[0] * d[0]) + (d[1] * d[1])) + (d[2] * d[2])))
+    if ln == 0.0:
+        n = [float(s[ROT + 2]), float(s[ROT + 5]), float(s[ROT + 8])]
+    else:
+        n = [f(x / ln) for x in d]
+    hx, hy, hz = H
+    m.put_f32(G_CAR_HIT, hx)
+    m.put_f32(G_CAR_HIT + 4, hz)
+    m.put_f32(G_CAR_HIT + 0xc, hy)
+    rel = lambda c: (f(hx - float(c[POS])), f(hy - float(c[POS + 1])), f(hz - float(c[POS + 2])))
+    pv = point_vel(s, *rel(s))
+    v1 = f(((pv[1] * n[1]) + (pv[0] * n[0])) + (pv[2] * n[2]))
+    pv = point_vel(o, *rel(o))
+    m1, m2 = float(s[0x5c]), float(o[0x5c])
+    v2 = f(((pv[1] * n[1]) + (pv[0] * n[0])) + (pv[2] * n[2]))
+    if v1 <= v2:
+        return
+    T = f(m2 * v2)
+    D = f((v1 - v2) * F32_08)
+    MS = f(m2 + m1)
+    dv1 = f((((m1 * v1) + T) - m2 * D) / MS - v1)
+    dv2 = f((((v1 + D) * m1) + T) / MS - v2)
+    i1 = (f(dv1 * n[0]), f(dv1 * n[1]), f(dv1 * n[2]))
+    i2 = (f(dv2 * n[0]), f(dv2 * n[1]), f(dv2 * n[2]))
+    car_impulse(env, s, *rel(s), *i1)
+    car_impulse(env, o, *rel(o), *i2)
+    car_damage(env, s, *rel(s), *i1)
+    car_damage(env, o, *rel(o), *i2)
+    mag = f(abs(dv1 - dv2))
+    if mag <= 7.0:
+        return
+    S = f(((dv2 + dv1) + v2) + v1)
+    A, B, C = f((n[0] * S) * 0.5), f((n[1] * S) * 0.5), f((n[2] * S) * 0.5)
+    bx, by, bz = -A * 0.1, -B * 0.1, -C * 0.1
+    for _ in range(12):
+        sx = f(bx - (f(float(env.rand() % 20 - 10)) * mag) * -0.01)
+        sy = f(by - (f(float(env.rand() % 20 - 10)) * mag) * -0.01)
+        sz = f(bz - (f(float(env.rand() % 20 - 10)) * mag) * -0.01)
+        a = f(f(f(float(env.rand() & 0x3f)) * 0.015) - -0.3)
+        b = f(f(f(float(env.rand() & 0x20)) * 0.01) - -0.2)
+        if b > 0.5:
+            b = 0.5
+        spawn_spark(env, hx, hy, hz, sx, sy, sz, a, b)
+
+
 def _body_contact(s, c, env, ctx):
     """0x4357be..0x435b85: push-out and collision response when body points touch."""
-    raise NotImplementedError('body contact response (0x4357be) not ported yet')
+    u = s.view('<u4')
+    u[FLAGS] = int(u[FLAGS]) | 0x800
+    cs = c.corr_sum
+    ln = f(math.sqrt(((cs[0] * cs[0]) + (cs[1] * cs[1])) + (cs[2] * cs[2])))
+    if ln > 0.0:
+        n = c.corr_sum = [f(x / ln) for x in cs]          # normalised in place like the engine
+        best = 0.0
+        for i in range(5):              # the engine checks only the first 5 points
+            pc = c.pt_corr[i]
+            dpt = f(((pc[0] * n[0]) + (pc[1] * n[1])) + (pc[2] * n[2]))
+            if dpt > best:
+                best = dpt
+        for k in range(3):
+            s[POS + k] = f(n[k] * best + float(s[POS + k]))
+    k = f(1.0 / f(float(c.n_contacts)))
+    for i in range(6):
+        R = [float(s[ROT + j]) for j in range(9)]
+        px, py, pz = (float(s[POINTS - 1 + 3 * i + j]) for j in range(3))
+        py = f((py + float(s[WHEEL_RADIUS])) - -1.0)
+        wx = f(((py * R[1]) + (pz * R[2])) + (px * R[0]))
+        wy = f(((px * R[3]) + (pz * R[5])) + (py * R[4]))
+        wz = f(((px * R[6]) + (py * R[7])) + (pz * R[8]))
+        fr = c.pt_fric[i]
+        F = (f(fr[0] * k), f(k * fr[1]), f(fr[2] * k))
+        car_impulse(env, s, wx, wy, wz, *F)
+        car_damage(env, s, wx, wy, wz, *F)
+    if c.n_contacts == 1:
+        dt = float(ctx.dt)
+        for j in range(3):
+            v = float(s[0x48 + j])
+            s[0x48 + j] = f(v - (((c.n_abs[j] * v) * dt) + ((c.n_abs[j] * v) * dt)))
+    for j in range(8):
+        cnt = c.car_hits[j]
+        if cnt <= 0:
+            continue
+        cf = f(float(cnt))
+        if cf > 1.0:
+            c.car_hit_sum[j] = [f(x / cf) for x in c.car_hit_sum[j]]
+        q, o = _car_state(env, j)
+        car_hit(env, s, q, o, c.car_hit_sum[j])
+        env.mem.write(q, o.tobytes())
 
 
 def _wheels(s, c, env, ctx):
@@ -1037,6 +1392,280 @@ def _skids(s, c, env):
             s[k + 8:k + 0xc] = s[k + 0xc:k + 0x10]
 
 
+def _ftol(x):
+    return int(x)                                   # MSVC _ftol: truncate toward zero
+
+
+def tex_color(env, poly, u, v, tri):
+    """0x411c30: texel colour (RGB565) of road polygon poly at fan triangle tri, coordinates u, v."""
+    m = env.mem
+    q = m.u32(ROAD_POLYS) + POLY_SIZE * poly
+    typ = m.i16(q + 2)
+    if typ < 0:
+        return m.u16(q + 6)
+    au, av = m.f32(q + 0x20), m.f32(q + 0x24)
+    b, cc = (q + 0x2c, q + 0x38) if tri == 0 else (q + 0x38, q + 0x44)
+    bu, bv, cu, cv = m.f32(b), m.f32(b + 4), m.f32(cc), m.f32(cc + 4)
+    dv = f(cv - av)
+    du = f(cu - au)
+    tv = f(((bv - av) * u) + av)
+    tu = f(((bu - au) * u) + au)
+    tv = f(((dv * v) + tv) * 256.0)
+    tu = f(((du * v) + tu) * 256.0)
+    idx = ((_ftol(tv) & 0xff) << 8) + (_ftol(tu) & 0xff)
+    tex = 0x534330 + 52 * typ
+    fmt = m.i16(tex + 0xe)
+    if fmt == 0:
+        col = m.u16(m.u32(tex + 0x14) + 2 * idx)
+    elif fmt == 2:
+        col = m.u16(0x52bc20 + 2 * ((typ << 8) + m.read(m.u32(tex + 0x14) + idx, 1)[0]))
+    else:
+        return 0xffff
+    return ((col & 0x7fe0) << 1) | (col & 0x1f)
+
+
+def spawn_particle(env, x, y, z, vx, vy, vz, size, life, color):
+    """0x411350: particle into the first free slot of 0x49cc50 (256 x 0x30); uses 2 random numbers."""
+    m = env.mem
+    if m.u32(0x4e2cf8) == 0 or m.i32(0x4a3a7c) == 0x100:
+        return
+    for slot in range(256):
+        p = 0x49cc50 + 0x30 * slot
+        if m.u16(p) == 0:
+            break
+    else:
+        return
+    m.put_u32(0x4a3a7c, m.u32(0x4a3a7c) + 1)
+    m.put_u32(0x4ab870, m.u32(0x4ab870) + 1)
+    m.write(p, struct.pack('<HH', 1, color & 0xffff))
+    m.put_f32(p + 0x2c, f(f(float((env.rand() & 0x1f) - 0xf)) * 0.05))
+    r = env.rand() & 0x1f
+    m.write(p + 4, struct.pack('<8f', x, y, z, vx, vy, vz, size, life))
+    m.put_f32(p + 0x24, life)
+    m.put_f32(p + 0x28, f(f(float(r)) * 0.1))
+    env.fx('particle', p)                           # 0x43b8d0: replay recorder
+
+
+def _dust(s, c, env, ctx):
+    """0x4374a0..0x437a60: dust/smoke particles behind sliding wheels (s[0xb1..]: last emit point)."""
+    u = s.view('<u4')
+    i4 = s.view('<i4')
+    m = env.mem
+    dt = float(ctx.dt)
+    R = [float(s[ROT + i]) for i in range(9)]
+    g724 = m.u32(0x485724)
+    for w in range(4):
+        rise = f(f(5.0 - abs(float(s[0x8e])) * -1.2) * 0.5)
+        if g724:
+            rise = f(rise * 0.7)
+        life = f(80.0 / abs(float(s[0x8e]) - -50.0))
+        if life < 0.35:
+            life = f(0.35)
+        poly = int(i4[0xc2 + 4 * w])
+        typ = max(m.i16(m.u32(ROAD_POLYS) + POLY_SIZE * poly + 2), 0)
+        sf = 0x4d4050 + 24 * typ
+        ok = not (m.f32(sf) > s[0x6a]) and u[FLAGS] & (1 << w) and             (w >= 2 or (m.i32(0x4990c0) == 1 and not (u[FLAGS] & 0x400)))
+        if ok:
+            if not (u[FLAGS] & 0x400):
+                color = tex_color(env, poly, float(s[0xc4 + 4 * w]), float(s[0xc5 + 4 * w]),
+                                  int(i4[0xc3 + 4 * w])) if g724 == 0 else 0x8410
+                rate = f(m.f32(sf + 4) + f(math.sqrt(float(s[0x6a])) * m.f32(sf + 8)))
+            else:
+                color = 0x8410 if g724 else 0xffff
+                rate = 100.0
+            ok = rate > 1.0
+        if not ok:
+            u[FLAGS] = int(u[FLAGS]) & ~(0x40 << w)
+            continue
+        P = [float(v) for v in s[CORNER + 3 * w:CORNER + 3 * w + 3]]
+        hit = c.wheel_hit[w]
+        d = [f(hit[i] - P[i]) for i in range(3)]
+        sp = f(500.0 / rate)
+        dist = f(math.sqrt(((d[0] * d[0]) + (d[1] * d[1])) + (d[2] * d[2])))
+        if sp > dist:
+            if not (u[FLAGS] & 0x400):
+                continue
+            t = f(dt + float(s[0xbd + w]))
+            s[0xbd + w] = t
+            if t < 0.2:
+                continue
+            if dist < 1.0:
+                dist = 1.0
+            sp = dist
+        s[0xbd + w] = 0.0
+        k = f(sp / dist)
+        d = [f(v * k) for v in d]
+        run = sp
+        while True:
+            P = [f(d[i] + P[i]) for i in range(3)]
+            run = f(run + sp)
+            size = f(f(f(float(env.rand() & 0xff)) / 128.0) - 1.0)
+            size = f(size - -2.5)
+            if g724:
+                size = f(size + size)
+            lt = f(f(f(float(env.rand() & 0xf)) / 150.0) + life)
+            if not (u[FLAGS] & 0x400):
+                vz = f(float(s[VEL + 2]) * 5.0)
+                vy = f(rise - float(s[VEL + 1]) * -5.0)
+                vx = f(float(s[VEL]) * 5.0)
+            else:
+                vz = f((float(s[VEL + 2]) * 5.0) - R[8] * 10.0)
+                vy = f((rise - float(s[VEL + 1]) * -5.0) - R[5] * 10.0)
+                vx = f((float(s[VEL]) * 5.0) - R[2] * 10.0)
+            spawn_particle(env, P[0], f(P[1] - -2.0), P[2], vx, vy, vz, size, lt, color)
+            if not run < dist:
+                break
+        s[CORNER + 3 * w:CORNER + 3 * w + 3] = P
+
+
+def _wheel_spin(s, c, env, ctx):
+    """0x437a60..0x437c9d: wheel rotation angles s[0x64..0x67] from the distance each
+    wheel moved along its (steered) forward axis; driven rear wheels use s[0x69]."""
+    u = s.view('<u4')
+    R = [float(s[ROT + i]) for i in range(9)]
+    W = mat_mul(R, rot_euler(0.0, float(s[0x5f]), 0.0))      # front wheels: steered
+    sc = env.mem.f32(0x4c5afc)                                 # 2 pi
+    for w in range(4):
+        if w >= 2 and ((u[FLAGS] & 0x400) or not (u[FLAGS] & 0xc)):
+            a = float(s[WHEEL])
+        else:
+            base = HALF_TRACK if w < 2 else HALF_TRACK + 3
+            x, z = float(s[base]), float(s[base + 2])
+            if not (w & 1):
+                x = f(-x)
+            cn = ctx.corners[w]
+            dx = f((((z * R[2]) + (x * R[0])) + float(s[POS])) - cn[0])
+            dy = f((((x * R[3]) + (z * R[5])) + float(s[POS + 1])) - cn[1])
+            dz = f((((x * R[6]) + (z * R[8])) + float(s[POS + 2])) - cn[2])
+            fw = (W[2], W[5], W[8]) if w < 2 else (R[2], R[5], R[8])
+            a = f(((dz * fw[2]) + (dy * fw[1])) + (dx * fw[0]))
+        a = f(a / float(s[WHEEL_RADIUS]))
+        a = f(math.fmod(a, sc) if a >= 0.0 else -math.fmod(-a, sc))
+        v = f(a + float(s[0x64 + w]))
+        s[0x64 + w] = v
+        if v < 0.0:
+            s[0x64 + w] = f(sc + v)
+        if s[0x64 + w] >= sc:
+            s[0x64 + w] = f(float(s[0x64 + w]) - sc)
+
+
+def track_delta(env, s, x):
+    """0x424be0: x minus the car's track distance s[0xc], wrapped into half a lap."""
+    lap = env.mem.f32(0x4af530)
+    d = f(x - float(s[0xc]))
+    if d < -lap * 0.5:
+        d = f(d + lap)
+    if lap * 0.5 < d:
+        d = f(d - lap)
+    return d
+
+
+def _step_tail(s, c, env, ctx):
+    """0x437c9d..0x43851f: odometers, stuck timer, speed, acceleration, force feedback."""
+    u = s.view('<u4')
+    m = env.mem
+    dt = float(ctx.dt)
+    me = int(s.view('<i4')[0])
+    d = [f(float(s[POS + i]) - ctx.pos0[i]) for i in range(3)]
+    dist = f(math.sqrt(((d[0] * d[0]) + (d[1] * d[1])) + (d[2] * d[2])) * 0.1)
+    if me == m.i32(0x4ab8c0):
+        m.put_f64(0x4ab8a0, dist + m.f64(0x4ab8a0))             # player odometer
+    od = s.view('<f8')
+    od[0x14] = dist + float(od[0x14])                           # car odometer (double at +0xa0)
+    t = f(dt + float(s[0xaf]))
+    s[0xaf] = t
+    if t > 2.0:
+        _stuck_reset(s, c, env)
+    else:
+        ok = True
+        if not (u[FLAGS] & 0xf):
+            ry = f(m.f32(m.u32(ROAD_BASE) + ROAD_SIZE * int(s.view('<i4')[0x3b]) + 4) - 10.0)
+            if not ry <= s[POS + 1]:
+                ok = False                                      # below the road
+            if u[FLAGS] & 0x800 and s[ROT + 4] < 0.0:
+                ok = False                                      # upside down
+        if m.i32(0x4ab894) != 4 and u[FLAGS] & 0x20000 and m.f32(0x4b2d9c) < s[0x105] < m.f32(0x4b2da0):
+            # inside the section [0x4b2d50, 0x4b2d68] of the track: not stuck
+            if track_delta(env, s, m.f32(0x4b2d50)) < 0.0 and track_delta(env, s, m.f32(0x4b2d68)) > 0.0:
+                ok = False
+        if ok:
+            s[0xaf] = 0.0
+    v = [float(s[VEL + i]) for i in range(3)]
+    s[0x8e] = f(math.sqrt(((v[0] * v[0]) + (v[1] * v[1])) + (v[2] * v[2])))
+    a = [f(v[i] - ctx.vel0[i]) for i in range(3)]
+    if dt > 0.0:
+        a = [f(x / dt) for x in a]
+    s[0x4b:0x4e] = a
+    if m.u32(0x4d4ae0) != 0 and me == m.i32(0x4ab8c0):
+        for k in (0xab, 0xac):
+            if s[k] > 1.0:
+                s[k] = 1.0
+            if s[k] < -1.0:
+                s[k] = -1.0
+        g = m.f32(G_DT)
+        s[0xab] = f(float(s[0xab]) - g * float(s[0xab]))
+        x = f(c.lbc + float(s[0xab]))
+        y = f(float(s[0xac]) - g * float(s[0xac]))
+        s[0xac] = y
+        env.fx('force_feedback', x, y if m.i32(0x4d8168) == 1 else f(c.lc4 + y))
+    else:
+        s[0xab] = 0.0
+        s[0xac] = 0.0
+
+
+def _stuck_reset(s, c, env):
+    """0x425a80: put a stuck car back on its stored road point (int at +0x43c),
+    9 units above the road, sideways by the lane value minus id/4, and clear
+    the motion, timers and wheel state."""
+    m = env.mem
+    base = m.u32(ROAD_BASE)
+    if base == 0:
+        return
+    i4, u, i2, b8 = s.view('<i4'), s.view('<u4'), s.view('<i2'), s.view(np.uint8)
+    idx = int(i4[0x10f])
+    n = m.i32(ROAD_COUNT)
+    if idx >= n:
+        idx = n - 1
+    if idx < 0:
+        idx = 0
+    i4[0x4] = i4[0x3b] = i4[0x10f] = idx
+    i4[0x110] = 0
+    i4[0xfd] = -1
+    rp = base + ROAD_SIZE * idx
+    u[FLAGS] = int(u[FLAGS]) & ~0x400
+    s[0xc1] = 1.0
+    lane = m.f32(rp + 0x34)
+    cid = f(float(i4[0]))
+    off = f(lane - cid * (-0.25 if lane < 0.0 else 0.25))
+    i4[0x10c] = 0
+    s[0x10a] = s[0x10b] = off
+    M = [m.f32(rp + 0xc + 4 * k) for k in range(9)]
+    p = [f((M[3 * k] * off + m.f32(rp + 4 * k)) - M[3 * k + 1] * -9.0) for k in range(3)]
+    s[POS:POS + 3] = p
+    s[POS_PREV:POS_PREV + 3] = p
+    i4[0xc] = m.i32(rp + 0x30)
+    r = float(s[0x1e])
+    for k in range(3):
+        s[0x102 + k] = f(p[k] - M[3 * k + 2] * r)
+    s[ROT:ROT + 9] = M
+    s[ROT_PREV:ROT_PREV + 9] = M
+    for k in (0x45, 0x46, 0x47, 0xab, 0xac, 0x8e, 0x90, 0x9d, 0x48, 0x49, 0x4a, 0xb0, 0x91, 0x69, 0x68,
+              0x6a, 0xaf, 0x5d, 0x5f, 0x5e, 0x100, 0x10e, 0x1, 0x126, 0x6d, 0xae, 0xfa, 0x6f, 0x9f, 0x12a):
+        i4[k] = 0
+    i2[0x110] = 1
+    s[0x89] = 900.0
+    i4[0x111] = i4[0x112] = -1
+    i4[0x127] = i4[0xc]
+    s[0x6c] = s[0x94] = s[0x12b] = s[0x12c] = 1.0
+    s[0xb] = 2.0
+    s[0x128] = 8.0
+    i2[0x1ec] = 0
+    b8[0x284:0x289] = 0
+    for w in range(4):
+        i2[(0x57c + 0x68 * w) // 2] = 0
+        i4[0xbd + w] = i4[0x55 + w] = i4[0x64 + w] = 0
+
+
 def _wheel_ground(s, c, env, w, side, poly, out, R):
     """0x4380ec..0x43851a: wheel w touches road polygon poly at out."""
     u = s.view('<u4')
@@ -1074,9 +1703,64 @@ def _wheel_ground(s, c, env, w, side, poly, out, R):
         _items(s, c, env, w, bit, out)
 
 
+ITEMS, ITEM_SIZE, ITEM_SLOTS = 0x4c3998, 0x48, 32
+HIT_COUNTS = 0x4b4      # car byte offset: i16 per other car
+
+
+def _hit_count(env, s, car, other, add):
+    """i16 counter at car+0x4b4+2*other (s if car is this car)."""
+    me = int(s.view('<i4')[0])
+    if car == me:
+        i2 = s.view('<i2')
+        i2[(HIT_COUNTS >> 1) + other] = (int(i2[(HIT_COUNTS >> 1) + other]) + add + 0x8000) % 0x10000 - 0x8000
+    else:
+        a = CARS + CAR_SIZE * car + HIT_COUNTS + 2 * other
+        env.mem.write(a, struct.pack('<h', (env.mem.i16(a) + add + 0x8000) % 0x10000 - 0x8000))
+
+
 def _items(s, c, env, w, bit, out):
-    """0x4382c1..0x43851a: pick-ups / track items near the wheel contact."""
-    raise NotImplementedError('track items (0x4382c1) not ported yet')
+    """0x4382c1..0x43851a: track items within 16 units of wheel w's contact point.
+
+    Kind 0 is a pick-up (5 s timer s[0x6f], counted in the item or handed to
+    0x44c0b0); other kinds are hit once per wheel (flag bit). Both adjust the
+    per-car hit counters. Sounds, force feedback and the camera effect are
+    not modelled; the HUD message for the camera car is."""
+    m = env.mem
+    u = s.view('<u4')
+    me = int(s.view('<i4')[0])
+    left = m.i32(G_ITEM_COUNT)
+    for i in range(ITEM_SLOTS):
+        it = ITEMS + ITEM_SIZE * i
+        kind = m.i16(it)
+        if kind < 0:
+            continue
+        owner = m.i16(it + 4)
+        if not (owner == me and not m.f32(it + 0x20) > 1.0):
+            dx = f(m.f32(it + 0x14) - out[0])
+            dy = f(m.f32(it + 0x18) - out[1])
+            dz = f(m.f32(it + 0x1c) - out[2])
+            if ((dx * dx) + (dy * dy)) + (dz * dz) < 256.0:
+                if kind == 0:
+                    if not s[0x6f] > 0.0:
+                        s[0x6f] = 5.0
+                        if m.u32(it + 8) == 0:
+                            m.write(it + 2, struct.pack('<h', (m.i16(it + 2) + 1 + 0x8000) % 0x10000 - 0x8000))
+                        else:
+                            env.fx('item_effect', m.u32(it + 0xc))     # 0x44c0b0
+                        _hit_count(env, s, me, owner, 5)
+                        _hit_count(env, s, owner, me, -5)
+                        return
+                elif not u[FLAGS] & bit:
+                    u[FLAGS] = int(u[FLAGS]) | bit
+                    if me == m.i32(G_FX_CAR):
+                        m.put_f32(0x4ab880, 4.0)                        # 0x422f20: HUD message
+                        m.put_u32(0x4ab808, 0x46d7a0)
+                    env.fx('item_hit', kind)
+                    _hit_count(env, s, me, owner, 10)
+                    _hit_count(env, s, owner, me, -15)
+        left -= 1
+        if left == 0:
+            return
 
 
 def road_lane(env, x, y, z, idx):
@@ -1411,7 +2095,8 @@ def _contacts(s, c, env):
                 for k in range(3):
                     m.put_f32(e + 4 * k, f((up[k] * rad + m.f32(q + 4 * (POS + k)))
                                            - (m.f32(q + 4 * (VEL + k)) * gdt) * -10.0))
-                rot = rot_euler(f(gdt * m.f32(q + 4 * 0x48)), f(gdt * m.f32(q + 4 * 0x49)), f(gdt * m.f32(q + 4 * 0x4a)))
+                # the engine uses this car's own matrix and spin here, not the other car's
+                rot = rot_euler(f(gdt * float(s[0x48])), f(gdt * float(s[0x49])), f(gdt * float(s[0x4a])))
                 own = [float(s[ROT + k]) for k in range(9)]
                 for k, v in enumerate(mat_mul(own, rot)):
                     m.put_f32(e + 0x10 + 4 * k, v)
@@ -1639,7 +2324,7 @@ def _ground(s, c, env, dt, R):
         q = f(q / math.sqrt(float(s[0x61])))
         c.lbc = f(q * float(s[0x6c]) * k * k)
     side = f(R(3) * gy + R(6) * gz + R(0) * gx)
-    roll = f(side / mem.f32(0x4ab848) * -0.04)
+    roll = c.l6c = f(side / mem.f32(0x4ab848) * -0.04)
     x0 = dt * side
     s[0x49] = f(float(s[0x49]) - x0 * (-1.4 if s[0xb0] < 0.0 else 0.56))
     s[0x4a] = f(roll + float(s[0x4a]))
