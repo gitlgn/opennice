@@ -6,15 +6,20 @@ No game, no emulator, no memory snapshot: world.py builds the track tables, this
 adds the race set-up globals the step reads and runs the step frame by frame.
 
 The car's start record is built by cars.py (car set-up and start grid, 0x424c50) or
-taken from a recording. What still comes from outside:
-  * the fields the game's race logic and driver AI write between two steps (INPUTS),
-  * the frame times.
+taken from a recording. The race logic and driver AI between two steps are race.py.
+What still comes from outside: the race set-up globals (Setup, from a recording) and
+the frame times.
 
 `check` takes the start record, the inputs and the frame times from a recorded race
 (open2h probe file) and compares every step's result with the original engine, bit
 for bit:
 
     sim.py check <n2_arc.exe> <game dir> <run dir> [--from N] [--steps N]
+
+`drive` runs the same race in a closed loop: race.py computes those inputs itself, and
+every frame's whole car record is compared with the recording:
+
+    sim.py drive <n2_arc.exe> <game dir> <run dir> [--steps N]
 
 `start` builds the race from the game files alone and runs it with fixed inputs:
 
@@ -30,6 +35,7 @@ import numpy as np
 import cars as CR
 import physics as ph
 import probe as P
+import race as R
 import world
 
 # car record fields (f32 index) written between two steps by the race logic / AI
@@ -48,7 +54,8 @@ class Setup:
     0x4d3e58 / 0x4d3e5a times 0.01)."""
 
     def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, no_bumps=0,
-                 drivers=None, seed=0, cam_mode=0, game_mode=0):
+                 drivers=None, seed=0, cam_mode=0, game_mode=0, race=None):
+        self.race = race or {}              # address -> u32, race.RACE_SETUP values
         self.options, self.particles, self.player = options, particles, player
         self.gravity, self.roll, self.no_bumps, self.seed = gravity, roll, no_bumps, seed
         self.cam_mode, self.game_mode = cam_mode, game_mode
@@ -61,7 +68,8 @@ class Setup:
                    gravity=m.f32(G_GRAV), roll=m.f32(G_ROLL), no_bumps=m.u32(G_NO_BUMPS),
                    drivers={c: bytes(m.read(CR.DRIVERS + CR.DRIVER_SIZE * c, CR.DRIVER_SIZE))
                             for c in range(ncars)},
-                   seed=m.u32(SEED), cam_mode=m.i32(CR.G_CAM_MODE), game_mode=m.i32(CR.G_GAME_MODE))
+                   seed=m.u32(SEED), cam_mode=m.i32(CR.G_CAM_MODE), game_mode=m.i32(CR.G_GAME_MODE),
+                   race={g: m.u32(g) for g in R.RACE_SETUP})
 
 
 class Race:
@@ -84,6 +92,8 @@ class Race:
         m.put_u32(G_OBJ_VBUF, w.alloc(0x46500))           # loader 0x42ed92
         for c, rec in setup.drivers.items():
             w.mem.write(CR.DRIVERS + CR.DRIVER_SIZE * c, rec)
+        for g, v in setup.race.items():
+            m.put_u32(g, v)
         root_cars = os.path.join(root, 'Autos')
         if any(rec is None for _, rec in cars):
             world.load_car_types(w, root)
@@ -123,6 +133,17 @@ class Race:
         m.put_u32(SEED, env.seed)
         self.w.mem.write(base, s.tobytes())
         return s
+
+
+    def frame(self, dt):
+        """One frame of the race loop: drivers, every car's physics step, race logic."""
+        m = self.w.m
+        R.before_physics(m, float(np.float32(dt)))
+        for c in range(m.i32(ph.CAR_COUNT)):
+            if m.u32(ph.CARS + ph.CAR_SIZE * c + R.FL) & 0x80000:
+                raise NotImplementedError('physics 0x438700 (flag 0x80000) is not ported')
+            self.step(c, dt)
+        R.after_physics(m)
 
 
 def _car_body_syn(root_cars, name):
@@ -173,6 +194,47 @@ def check(exe, root, run_dir, start=None, steps=None, track='Austria', level='au
         prev = k
     print(f'{ok}/{len(keys)} steps identical, standalone chain, {time.time() - t0:.0f}s')
     return ok == len(keys)
+
+
+def drive(exe, root, run_dir, steps=None, track='Austria', level='austria1', car_name='MARK5'):
+    """Closed loop without the recording's inputs: from the first recorded step on, the
+    race logic and driver AI (race.py) compute the inputs between the physics steps.
+    Every frame the whole car record is compared with the recording (the sound channel
+    handles 0x1cd..0x1d5, which depend on the audio device, are copied forward)."""
+    import physics_check as C
+    import step_check as S
+    recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
+    groups = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
+    keys = sorted(groups)[:steps]
+    first = groups[keys[0]]['entry']
+    car = int(first['car'])
+    sm = ph.Mem(S.Run(exe, run_dir).cow())
+    race = Race(exe, root, track, level, [(car_name, first['state'].tobytes())],
+                Setup.from_memory(sm, sm.i32(ph.CAR_COUNT)))
+    m = race.w.m
+    base = ph.CARS + ph.CAR_SIZE * car
+    sound = slice(0x1cd, 0x1d6)
+    m.put_f32(R.G_DT2, float(np.float32(groups[keys[0]]['dt'])))   # frame time of the first frame
+    ok, t0 = 0, time.time()
+    for k in keys:
+        race.step(car, groups[k]['dt'])
+        R.after_physics(m)
+        if k + 1 not in groups:
+            break
+        R.before_physics(m, float(np.float32(groups[k + 1]['dt'])))
+        ref = P.state_f32(groups[k + 1]['entry']).view('<u4').copy()
+        got = np.frombuffer(bytes(race.w.mem.read(base, ph.CAR_SIZE)), '<u4').copy()
+        got[sound] = ref[sound]
+        race.w.mem.write(base, got.tobytes())
+        d = np.where(got != ref)[0]
+        if len(d):
+            print(f'frame {k + 1}: {len(d)} fields differ, first', [hex(int(x)) for x in d[:8]])
+            for x in d[:4]:
+                print(f'   {int(x):#x}: sim {got.view("<f4")[x]!r} engine {ref.view("<f4")[x]!r}')
+            break
+        ok += 1
+    print(f'{ok}/{len(keys) - 1} frames identical, physics + race logic + AI standalone, {time.time() - t0:.0f}s')
+    return ok == len(keys) - 1
 
 
 def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austria1', car_name='MARK5'):
@@ -269,7 +331,17 @@ def main(argv):
     st.add_argument('--track', default='Austria')
     st.add_argument('--level', default='austria1')
     st.add_argument('--car', default='MARK5')
+    dr = sub.add_parser('drive')
+    dr.add_argument('exe')
+    dr.add_argument('root')
+    dr.add_argument('run_dir')
+    dr.add_argument('--steps', type=int)
+    dr.add_argument('--track', default='Austria')
+    dr.add_argument('--level', default='austria1')
+    dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
+    if a.cmd == 'drive':
+        sys.exit(0 if drive(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, a.car) else 1)
     if a.cmd == 'start':
         start(a.exe, a.root, a.out, a.steps, a.dt, a.car, a.throttle, a.track, a.level)
     if a.cmd == 'run':

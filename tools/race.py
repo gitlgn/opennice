@@ -1,0 +1,1310 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
+"""Race logic and driver AI between two physics steps (race function 0x41e710).
+
+Per frame, after every car's physics step (after_physics):
+    road point 0x4169d0 -> car +0xec, offset across the road 0x4167f0 -> +0x414,
+    laps and timers 0x426ee0(car), ranking and catch-up 0x427520(), then the pit
+    stop logic 0x4290f0 per car (not in mode 4);
+then at the start of the next frame (before_physics; frame time dt in 0x4d404c and
+0x4d4650, race time 0x4d4048 += dt):
+    slipstream 0x43a060, road-relative extents 0x428ee0, the mode-4 rivalry every
+    0.5 s, then per car: clear start flag 0x40000, the driver AI 0x429570 (speed plan
+    0x42ba30, brake distance 0x429490, pit lane states 1-5, traffic, overtaking,
+    lane choice and steering, pedals) or, for the player, nothing yet (0x428340).
+
+Not ported: the session set-up and loop around it (start countdown, keys, replay,
+network, HUD), the player's controls 0x428340, the wreck path (flag 0x20000), the
+other physics step 0x438700 (flag 0x80000) and the sound / speech engine 0x442b50
+(sound_event is a hook; speech raises when the speech option 0x40 is on).
+
+Each routine works on engine memory (physics.Mem) like the original.
+"""
+import math
+
+import physics as ph
+
+f = ph.f
+CARS, CAR_SIZE, CAR_COUNT = ph.CARS, ph.CAR_SIZE, ph.CAR_COUNT
+ROAD_BASE, ROAD_COUNT, ROAD_SIZE = ph.ROAD_BASE, ph.ROAD_COUNT, ph.ROAD_SIZE
+
+
+def _car(c):
+    return CARS + CAR_SIZE * c
+
+
+def road_offset(m, x, y, z, idx):
+    """0x4167f0: signed distance across the road of point (x, y, z) on segment idx:
+    the lateral coordinates against road points idx and idx + 1, blended by where the
+    point lies between the two points' cross-road lines."""
+    n = m.i32(ROAD_COUNT)
+    j = idx + 1
+    if j >= n:
+        j -= n
+    base = m.u32(ROAD_BASE)
+    a, b = base + ROAD_SIZE * idx, base + ROAD_SIZE * j
+    P = [m.f32(a + 4 * k) for k in range(3)]
+    A = [m.f32(a + 0xc), m.f32(a + 0x18), m.f32(a + 0x24)]      # lateral axis of point idx
+    d0 = f(((x - P[0]) * A[0] + (y - P[1]) * A[1]) + (z - P[2]) * A[2])
+    Ax, Ay, Az = f(d0 * A[0] + P[0]), f(d0 * A[1] + P[1]), f(d0 * A[2] + P[2])
+    Q = [m.f32(b + 4 * k) for k in range(3)]
+    B = [m.f32(b + 0xc), m.f32(b + 0x18), m.f32(b + 0x24)]
+    d1 = f(((x - Q[0]) * B[0] + (y - Q[1]) * B[1]) + (z - Q[2]) * B[2])
+    Dx = f((d1 * B[0] + Q[0]) - Ax)
+    Dy = f((d1 * B[1] + Q[1]) - Ay)
+    Dz = f((d1 * B[2] + Q[2]) - Az)
+    t = f(ph._div(((z - Az) * Dz + (x - Ax) * Dx) + (y - Ay) * Dy, (Dx * Dx + Dy * Dy) + Dz * Dz))
+    return f((1.0 - t) * d0 + t * d1)
+
+
+def slipstream(m):
+    """0x43a060: car +0x250 = 1 minus the slipstream of the best car ahead (in front
+    within 100 units scaled by its speed / 5, and not too far to the side)."""
+    n = m.i32(CAR_COUNT)
+    for c in range(n):
+        a = _car(c)
+        px, py, pz = m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4)
+        m.put_f32(a + 0x250, 1.0)
+        R = [m.f32(a + 0xf0 + 4 * k) for k in range(9)]
+        for o in range(n):
+            if o == c:
+                continue
+            b = _car(o)
+            dy = f(m.f32(b + 0xb0) - py)
+            dz = f(m.f32(b + 0xb4) - pz)
+            dx = f(m.f32(b + 0xac) - px)
+            side = R[0] * dx
+            fwd = f((R[8] * dz + R[5] * dy) + R[2] * dx)
+            side = f((side + R[6] * dz) + R[3] * dy)
+            if fwd < 0.0:
+                continue
+            fwd = f(ph._div(fwd, m.f32(b + 0x238) / 5.0))
+            if fwd > 100.0:
+                continue
+            if side < 0.0:
+                side = f(-side)
+            side = f(ph._div(side * 20.0, fwd + 20.0))
+            if side > 2.0:
+                continue
+            side = f(2.0 - side * 0.1)
+            if side > 1.0:
+                side = 1.0
+            k = f((1.0 - fwd / 100.0) * side)
+            k = f(k + k)
+            if k > 1.0:
+                k = 1.0
+            k = f(1.0 - k)
+            if k < m.f32(a + 0x250):
+                m.put_f32(a + 0x250, k)
+
+
+def road_extents(m):
+    """0x428ee0: the car body's corners (x, z of the box at +0x378) in road axes:
+    +0x418 widest |lateral|, +0x41c / +0x420 front / rear along the road (+10 / -3),
+    +0x424 half the lateral speed."""
+    base = m.u32(ROAD_BASE)
+    for c in range(m.i32(CAR_COUNT)):
+        a = _car(c)
+        rp = base + ROAD_SIZE * m.i32(a + 0xec)
+        M0, M2, M3, M5, M6, M8 = (m.f32(rp + o) for o in (0xc, 0x14, 0x18, 0x20, 0x24, 0x2c))
+        R0, R2, R3, R5, R6, R8 = (m.f32(a + o) for o in (0xf0, 0xf8, 0xfc, 0x104, 0x108, 0x110))
+        wide = hi = lo = 0.0
+        for e in range(8):
+            cx, cz = m.f32(a + 0x378 + 12 * e), m.f32(a + 0x380 + 12 * e)
+            p = f(cx * R3 + cz * R5)
+            q = f(cz * R2 + cx * R0)
+            r = f(cx * R6 + cz * R8)
+            v = f(abs((p * M3 + r * M6) + q * M0))
+            if e == 0 or v > wide:
+                wide = v
+            v = f((r * M8 + p * M5) + q * M2)
+            if e == 0:
+                hi = lo = v
+            else:
+                if v > hi:
+                    hi = v
+                if v < lo:
+                    lo = v
+        vx, vy, vz = m.f32(a + 0x114), m.f32(a + 0x118), m.f32(a + 0x11c)
+        lat = f((vx * M0 + vy * M3) + vz * M6)
+        m.put_f32(a + 0x418, wide)
+        m.put_f32(a + 0x41c, f(hi + 10.0))
+        m.put_f32(a + 0x420, f(lo - 3.0))
+        m.put_f32(a + 0x424, f(lat * 0.5))
+
+
+def _road_param(m, x, y, z, a, b):
+    """Shared part of 0x4167f0 / 0x416420: lateral coordinates d0, d1 of the point
+    against road points a and b (addresses) and the blend t between their lines."""
+    P = [m.f32(a + 4 * k) for k in range(3)]
+    A = [m.f32(a + 0xc), m.f32(a + 0x18), m.f32(a + 0x24)]
+    d0 = f(((x - P[0]) * A[0] + (y - P[1]) * A[1]) + (z - P[2]) * A[2])
+    Ax, Ay, Az = f(d0 * A[0] + P[0]), f(d0 * A[1] + P[1]), f(d0 * A[2] + P[2])
+    Q = [m.f32(b + 4 * k) for k in range(3)]
+    B = [m.f32(b + 0xc), m.f32(b + 0x18), m.f32(b + 0x24)]
+    d1 = f(((x - Q[0]) * B[0] + (y - Q[1]) * B[1]) + (z - Q[2]) * B[2])
+    Dx = f((d1 * B[0] + Q[0]) - Ax)
+    Dy = f((d1 * B[1] + Q[1]) - Ay)
+    Dz = f((d1 * B[2] + Q[2]) - Az)
+    t = f(ph._div(((z - Az) * Dz + (x - Ax) * Dx) + (y - Ay) * Dy, (Dx * Dx + Dy * Dy) + Dz * Dz))
+    return d0, d1, t
+
+
+def road_distance(m, x, y, z, idx):
+    """0x416420: distance along the lap of point (x, y, z) on segment idx (road point
+    +0x30 interpolated; the next point is idx + 1 without wrap-around)."""
+    a = m.u32(ROAD_BASE) + ROAD_SIZE * idx
+    _, _, t = _road_param(m, x, y, z, a, a + ROAD_SIZE)
+    s0 = m.f32(a + 0x30)
+    return (m.f32(a + ROAD_SIZE + 0x30) - s0) * t + s0
+
+
+G_DT, G_DT2, G_TIME = 0x4d404c, 0x4d4650, 0x4d4048     # physics dt, frame dt, race time
+G_PLAYER, G_MODE, G_LAPS = 0x4ab8c0, 0x4ab894, 0x4ab818
+G_FINISHED, G_NFINISHED, G_END = 0x4ab86c, 0x4ab8b8, 0x4ab814
+G_LAP_LEN = 0x4af530
+DRIVERS, DRIVER_SIZE = 0x4c5b2c, 372
+FL = 0xa8                                               # car state flags (u32)
+
+
+def lap_update(m, c):
+    """0x426ee0: timers, lap time, ground-contact road point, lap counting on crossing
+    the start line (lap +0x8, best lap +0xc, finish order), distance along the lap
+    +0x30 and race distance +0x28."""
+    a = _car(c)
+    D = DRIVERS + DRIVER_SIZE * c
+    dt, dt2 = m.f32(G_DT), m.f32(G_DT2)
+    n = m.i32(CAR_COUNT)
+    if c == m.i32(G_PLAYER) and not m.u32(a + FL) & 0x41000 and m.i32(G_MODE) == 0:
+        pos = m.i32(a + 0x14)
+        if pos >= n - m.i32(G_NFINISHED):
+            gap = 0.0
+            for o in range(n):
+                if m.i32(_car(o) + 0x14) == pos - 1:
+                    gap = f(m.f32(_car(o) + 0x28) - m.f32(a + 0x28))
+            if gap > 200.0:
+                m.put_f32(a + 0x54, f(dt + m.f32(a + 0x54)))
+        if pos < 4 and m.f32(G_TIME) > 20.0:
+            k = f(float(pos - 1))
+            k = f(k / 2.0 + 1.0)
+            m.put_f32(a + 0x58, f(dt / k + m.f32(a + 0x58)))
+    if m.f32(a + 0x2c) > 0.0:
+        v = f(m.f32(a + 0x2c) - dt2)
+        m.put_f32(a + 0x2c, v)
+        if not v > 0.0:
+            m.put_u32(a + 0x2c, 0x3dcccccd if m.u32(a + FL) & 0x4000 else 0)
+    for o in (0x38, 0x40):
+        if m.f32(a + o) > 0.0:
+            v = f(m.f32(a + o) - dt)
+            m.put_f32(a + o, 0.0 if v < 0.0 else v)
+    mode = m.i32(G_MODE)
+    if mode == 4 and not m.u32(a + FL) & 0x20000:
+        m.put_u32(a + 0x4c, m.u32(G_TIME))
+    if c == m.i32(0x4ab88c):
+        if m.i32(a + 0x14) == 1:
+            m.put_u32(a + 0x48, 0)
+        elif not m.u32(a + FL) & 0x1000:
+            v = f(dt + m.f32(a + 0x48))
+            m.put_f32(a + 0x48, v)
+            if not v < 30.0:
+                m.put_f32(a + 0x48, 30.0)
+                m.put_u32(a + FL, m.u32(a + FL) | 0x1000)
+                m.put_u32(G_PLAYER, 0xffffffff)
+                if c == m.i32(0x4af498):
+                    m.put_u32(0x4990c0, 1)
+                m.put_f32(G_END, f(m.f32(G_END) + dt2))
+    if (m.u32(0x4ab868) != 0 and m.i32(a + 0xc) > 0 and not m.u32(a + FL) & 0x1000
+            and not m.f32(a + 0x3ec) > 0.0):
+        m.put_f32(a + 0x44, f(m.f32(a + 0x44) - dt2))
+    fl = m.u32(a + FL)
+    if mode == 5:
+        add = not (fl & 0x40000 and m.f32(G_END) < 0.0)
+    else:
+        add = not fl & 0x40000
+    if add:
+        m.put_f32(a + 0x20, f(dt2 + m.f32(a + 0x20)))
+    w = m.u32(a + FL) & 0xf
+    if w == 0xf:
+        if m.f32(a + 0x440) > 0.8:
+            m.put_u32(a + 0x43c, m.u32(a + 0xec))
+        else:
+            m.put_f32(a + 0x440, f(dt + m.f32(a + 0x440)))
+    elif w == 0:
+        m.put_u32(a + 0x440, 0)
+
+    # start line: road index jumped by more than half the road
+    idx = m.i32(a + 0xec)
+    delta = ph._i32(m.i32(a + 0x10) - idx)
+    m.put_u32(a + 0x10, idx & 0xffffffff)
+    half = int(m.i32(ROAD_COUNT) / 2)
+    if delta < 0:
+        if delta < -half and m.i32(a + 8) == m.i32(a + 0xc):
+            m.put_u32(a + 8, (m.i32(a + 8) - 1) & 0xffffffff)
+    elif delta > half:
+        m.put_u32(a + 0x43c, idx & 0xffffffff)
+        lap = m.i32(a + 8) + 1
+        m.put_u32(a + 8, lap & 0xffffffff)
+        if lap > m.i32(a + 0xc):
+            m.put_u32(a + 0xc, lap & 0xffffffff)
+            _new_lap(m, c, a, D, lap, n, dt2)
+    m.put_f32(a + 0x30, f(road_distance(m, m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4), idx)))
+    m.put_f32(a + 0x28, f(f(float(m.i32(a + 8))) * m.f32(G_LAP_LEN) + m.f32(a + 0x30)))
+
+
+def _new_lap(m, c, a, D, lap, n, dt2):
+    """0x427262..0x4274bc: first crossing into a new lap."""
+    tb = m.f32(0x4ab874)                    # time bonus per lap (arcade)
+    if lap <= m.i32(G_LAPS) and m.u32(0x4ab84c) == 0:
+        if lap == 1:
+            v = tb + 2.0
+        elif m.f32(a + 0x44) < 0.0:
+            v = tb + m.f32(a + 0x44)
+        elif lap == 2:
+            v = (f(tb + 2.0) - m.f32(a + 0x20)) + tb
+        else:
+            v = (tb - m.f32(a + 0x20)) + tb
+        m.put_f32(a + 0x44, f(v))
+    if lap > 1:
+        lt = m.f32(a + 0x20)
+        if m.f32(D + 0x158) == 0.0 or lt < m.f32(D + 0x158):
+            m.put_u32(D + 0x158, m.u32(a + 0x20))
+        best = m.f32(D + 0x158)
+        if m.f32(0x4d3e48) > 0.0 and best < m.f32(0x4d3e48):
+            m.put_u32(0x4d3e48, m.u32(D + 0x158))
+            m.put_u32(0x4d3e4c, m.u32(D + 0x158))
+            # network games also send the record (0x44c910); not modelled
+        pts = (m.i16(D + 0x160) + (n - m.i32(a + 0x14)) + 1) & 0xffff
+        m.write(D + 0x160, pts.to_bytes(2, 'little'))
+        m.put_u32(a + 0x24, m.u32(a + 0x20))
+        m.put_f32(a + 0x40, 5.0)
+        m.put_f32(a + 0x38, 5.0)
+        m.put_f32(a + 0x34, f(ph._div(f(m.f64(a + 0xa0) - m.f32(a + 0x3c)), lt)))
+    m.put_f32(a + 0x3c, f(m.f64(a + 0xa0)))
+    m.put_f32(D + 0x15c, f(m.f32(D + 0x15c) + m.f32(a + 0x20)))
+    m.put_u32(a + 0x20, 0)
+    # replay recording (0x4ba188 == 2) logs the lap through 0x43bf40; not modelled
+    if m.i32(a + 0xc) > m.i32(G_LAPS) or m.u32(0x4ab84c) != 0:
+        if m.u32(0x4ab89c) == 0:
+            if c == m.i32(0x4af498):
+                m.put_u32(0x4990c0, 1)
+            fl = m.u32(a + FL)
+            if not fl & 0x1000:
+                m.put_u32(a + FL, fl | 0x1000)
+                k = m.i32(G_FINISHED)
+                m.write(a + 0x50, (k & 0xffff).to_bytes(2, 'little'))
+                m.put_u32(G_FINISHED, (k + 1) & 0xffffffff)
+            if c == m.i32(G_PLAYER):
+                m.put_u32(G_PLAYER, 0xffffffff)
+                m.put_f32(G_END, f(m.f32(G_END) + dt2))
+            if m.f32(G_END) == 0.0 and m.i32(G_FINISHED) >= n:
+                m.put_f32(G_END, f(m.f32(G_END) + dt2))
+
+
+G_CATCHUP = 0x4ab878                                    # catch-up speed for the AI (m/s)
+G_OPTIONS = 0x4d3e3c
+
+
+def _sort_desc(e):
+    """0x413a70: insertion sort of [key, car] entries, largest key first (a key moves
+    in front of equal keys once it has to move at all)."""
+    for i in range(1, len(e)):
+        k = e[i]
+        if e[i - 1][0] >= k[0]:
+            continue
+        j = i
+        while j > 0 and e[j - 1][0] <= k[0]:
+            e[j] = e[j - 1]
+            j -= 1
+        e[j] = k
+
+
+def ranking(m):
+    """0x427520: race positions +0x14 by race distance +0x28 (finished cars keep theirs),
+    then the catch-up speed 0x4ab878 when the player is last and far behind."""
+    if m.u32(0x4ba188):                                 # replay: 1 or 2 cars
+        count = 1 if m.u32(0x4c01d8) else 2
+    else:
+        count = m.i32(CAR_COUNT)
+    if count == 1:
+        m.put_u32(CARS + 0x14, 1)
+        return
+    taken = [0] * 8
+    e = []
+    for c in range(count):
+        a = _car(c)
+        if m.u32(a + FL) & 0x1000:
+            p = m.i32(a + 0x14) - 1
+            if 0 <= p < 8:
+                taken[p] = 1
+        else:
+            e.append([ph._ftol(m.f32(a + 0x28) * 10.0), c])
+    if not e:
+        return
+    _sort_desc(e)
+    p = 0
+    for key, c in e:                                    # next free place after the last one given
+        while p < 8 and taken[p]:
+            p += 1
+        p += 1
+        m.put_u32(_car(c) + 0x14, p)
+    m.put_u32(G_CATCHUP, 0)
+    pl, n = m.i32(G_PLAYER), m.i32(CAR_COUNT)
+    if pl < 0 or n <= 1 or not m.u32(G_OPTIONS) & 0x2000 or m.i32(G_MODE) in (4, 5):
+        return
+    if m.i32(_car(pl) + 0x14) != n:
+        return
+    own = m.f32(_car(pl) + 0x28)
+    gap = 1e6
+    for c in range(n):
+        if c != pl:
+            d = f(m.f32(_car(c) + 0x28) - own)
+            if not d >= gap:                        # x87: NaN replaces the minimum
+                gap = d
+    if not gap > 600.0:
+        return
+    t = f(f(gap - 600.0) / 900.0)
+    if t > 1.0:
+        t = 1.0
+    m.put_f32(G_CATCHUP, f(f(200.0 - t * 160.0) / 3.6))
+
+
+G_PIT_FROM, G_PIT_TO = 0x4b2d5c, 0x4b2d60               # pit lane: distances along the lap
+G_PIT_RIGHT, G_PIT_LEFT = 0x4b2da4, 0x4b2d9c            # and its edges across the road
+G_MSG_TIME, G_MSG = 0x4ab880, 0x4ab808                  # HUD message (0x422f20)
+
+
+def _track_delta(m, a, x):
+    """0x424be0 on engine memory: x minus the car's lap distance +0x30, wrapped."""
+    lap = m.f32(G_LAP_LEN)
+    d = f(x - m.f32(a + 0x30))
+    if -lap * 0.5 > d:
+        d = f(d + lap)
+    if not lap * 0.5 >= d:
+        d = f(d - lap)
+    return d
+
+
+def pit_stop(m, c):
+    """0x4290f0: a car standing (|forward speed| < 0.3) in the pit lane counts a pit
+    stop (+0x18, +0x1c), clears the damage flags after 2 s (+0x3ec) and moves the
+    wear values +0x514.. back towards 0.3 (into +0x544..); elsewhere the pit timer resets."""
+    a = _car(c)
+    R = [m.f32(a + o) for o in (0xf8, 0x104, 0x110)]
+    V = [m.f32(a + o) for o in (0x114, 0x118, 0x11c)]
+    speed = f(abs((R[0] * V[0] + R[1] * V[1]) + R[2] * V[2]))
+    r1 = _track_delta(m, a, m.f32(G_PIT_FROM))
+    r2 = _track_delta(m, a, m.f32(G_PIT_TO))
+    side = m.f32(a + 0x414)
+    if (r1 > 0.0 or not r2 >= 0.0 or side >= m.f32(G_PIT_RIGHT) or not side > m.f32(G_PIT_LEFT)
+            or speed >= 0.3):
+        m.put_u32(a + 0x3ec, 0)
+        m.put_u32(a + 0x1c, 0)
+        return
+    if m.u32(a + 0x1c) == 0:
+        m.put_u32(a + 0x1c, 1)
+        m.put_u32(a + 0x18, (m.u32(a + 0x18) + 1) & 0xffffffff)
+    t = f(m.f32(G_DT) + m.f32(a + 0x3ec))
+    m.put_f32(a + 0x3ec, t)
+    fl = m.u32(a + FL)
+    if t > 2.0 and fl & 0x18000:
+        m.put_u32(a + FL, fl & 0xfffe7fff)
+        if m.u32(a) == m.u32(0x4af498):
+            m.put_f32(G_MSG_TIME, 4.0)
+            m.put_u32(G_MSG, 0x46d950)
+    for src, dst, k in ((0x514, 0x544, 0.1), (0x530, 0x560, 0.1), (0x51c, 0x54c, 0.1),
+                        (0x518, 0x548, 0.1), (0x534, 0x564, 0.1), (0x524, 0x554, 0.08)):
+        x = f(m.f32(a + src) - 0.3)
+        if not x > 0.0:
+            if src == 0x524:
+                return
+            continue
+        x = f((x * m.f32(G_DT)) * k)
+        m.put_f32(a + src, f(m.f32(a + src) - x))
+        m.put_f32(a + dst, f(x + m.f32(a + dst)))
+
+
+# ---------------------------------------------------------------- driver AI helpers
+G_GRIP = 0x4af528                                       # track grip factor
+SEED = 0x46e384
+
+
+def _rand(m):
+    """0x4481a0 on the seed in memory (same generator as the car set-up)."""
+    s = (m.u32(SEED) * 0xcba9) & 0xffffffff
+    m.put_u32(SEED, s)
+    return (ph._i32(s) >> 8) & 0x7fff
+
+
+def _sqrt(x):
+    """x87 fsqrt: a negative operand gives the indefinite NaN."""
+    return math.sqrt(x) if x >= 0.0 else (x if x != x else -math.nan)
+
+
+def _irem(a, b):
+    """idiv remainder (sign of the dividend)."""
+    r = abs(a) % abs(b)
+    return -r if a < 0 else r
+
+
+def brake_distance(m, a, v):
+    """0x429490: distance the car at a needs to slow from its speed +0x238 to v."""
+    k = f(m.f32(a + 0x51c) - 0.5)
+    g = f(m.f32(a + 0x264) * m.f32(a + 0x1b0))
+    if not k >= 0.0:
+        k = 0.0
+    if k > 0.5:
+        k = 0.5
+    k = f((1.0 - k * 1.95) * g)
+    dec = f(k - (m.f32(a + 0x24c) * m.f32(a + 0x238)) * -0.5)
+    t = f(ph._div(m.f32(a + 0x238) - v, dec) - -0.1)
+    return f(((v + m.f32(a + 0x238)) * t) * 0.5)
+
+
+def speed_plan(m, a):
+    """0x42ba30: target speed +0x3fc from the road ahead: each road point's speed
+    limit (+0x44 curve factor, +0x48 cap) against the braking distance to it; +0x3e8
+    clear when the car should not accelerate; +0x4a8..+0x4b0 a random driver mood
+    picked on fast straights."""
+    grip = m.f32(G_GRIP)
+    sq = f(_sqrt(m.f32(a + 0x1b0) * grip))
+    m.put_u32(a + 0x3fc, m.u32(a + 0x238))
+    n, base = m.i32(ROAD_COUNT), m.u32(ROAD_BASE)
+    i = m.i32(a + 0xec) + 1
+    if not i < n:
+        i -= n
+    p = base + ROAD_SIZE * i
+    s0 = m.f32(p + 0x30)
+    if m.u32(a + 0x430):
+        w = f(m.f32(p + 0x34) - m.f32(a + 0x414))
+        if not w >= 0.0:
+            w = f(-w)
+        k = m.f32(p + 0x44)
+        if not k >= 1.0:
+            k = 1000.0
+        k = f(ph._div(1.5, k) * w)
+        w = f(ph._div(20.0, k - -10.0))
+        if w > 1.0:
+            w = 1.0
+        if not w >= 0.5:
+            w = 0.5
+    else:
+        w = 1.0
+    cnt = ph._ftol(f(brake_distance(m, a, 0.0)) / 3.0)
+    if cnt < 16:
+        cnt = 16
+    braking = False
+    m.put_u32(a + 0x3e8, 1)
+    for it in range(cnt):
+        v = f((m.f32(p + 0x44) * sq) * m.f32(a + 0x404))
+        dist = f((m.f32(p + 0x30) - s0) * 0.1)
+        if not v >= 0.0:
+            v = 1000.0
+        if v > 1000.0:
+            v = 1000.0
+        if it == 0:
+            if v > 900.0 and m.u32(a + 0x4a8) == 0:
+                g = f(1.0 - grip)
+                if not g >= 0.0:
+                    g = 0.0
+                g = f(g * 10.0)
+                if g > 1.0:
+                    g = 1.0
+                m.put_u32(a + 0x4a8, 1)
+                for o, r, lo in ((0x4ac, 0xb4, 0.9), (0x4b0, 100, 0.3)):
+                    x = f(float(_rand(m) % r))
+                    x = f(f(f(x * 0.01) - lo) * g)
+                    m.put_f32(a + o, f(x - -1.0))
+            if not v >= 100.0:
+                m.put_u32(a + 0x4a8, 0)
+        v = f(v * m.f32(a + 0x4b0))
+        if not m.f32(p + 0x48) >= v:
+            v = m.f32(p + 0x48)
+        v = f(w * v)
+        if v - m.f32(a + 0x238) >= 0.0:
+            if v > m.f32(a + 0x3fc) and not braking:
+                m.put_f32(a + 0x3fc, v)
+        else:
+            bd = f(brake_distance(m, a, v))
+            bd = f(ph._div(bd, grip) * m.f32(a + 0x4ac))
+            if bd >= dist:
+                if not v >= m.f32(a + 0x3fc):
+                    m.put_f32(a + 0x3fc, v)
+                braking = True
+        t = m.f32(a + 0x534)
+        if t > 0.8:
+            m.put_u32(a + 0x3e8, 0)
+        elif m.u32(a + 0x444) == 0:
+            q = f(f(t + t) - -1.4)
+            if not v - q * m.f32(a + 0x238) >= 0.0:
+                m.put_u32(a + 0x3e8, 0)
+        i += 1
+        p += ROAD_SIZE
+        if not i < n:
+            i -= n
+            p -= n * ROAD_SIZE
+            s0 = f(m.f32(G_LAP_LEN) - s0)
+
+
+G_PIT_IN, G_PIT_STOP, G_PIT_OUT, G_PIT_EXIT = 0x4b2d50, 0x4b2d58, 0x4b2d64, 0x4b2d68   # pit lane marks
+G_PIT_SIDE = 0x4b2da0                                   # pit lane side (lateral target), 0 = no pit lane
+G_PIT_LAST = 0x4ab800                                   # race distance after which no car pits
+G_VIEW = 0x4af498                                       # car the camera follows
+KMH40 = 11.111111                                       # 0x4131c71c: 40 km/h in m/s
+
+
+def sound_event(m, c):
+    """0x442b50 (car sound / driver speech): outside the simulation, a hook only."""
+
+
+def speech(m, a):
+    """0x42c0f0: driver comments (option 0x40). Only the entry checks are modelled."""
+    if not m.u32(G_OPTIONS) & 0x40 or m.i32(CAR_COUNT) < 2:
+        return
+    lim = 8.0 if m.i32(G_MODE) == 4 else 15.0
+    if not m.f32(G_TIME) >= lim:
+        return
+    raise NotImplementedError('driver speech (option 0x40) is not modelled')
+
+
+def _gap(m, other, me):
+    """Race distance of car other ahead of car me, wrapped into half a lap."""
+    lap = m.f32(G_LAP_LEN)
+    d = f(math.fmod(m.f32(other + 0x28), lap) - math.fmod(m.f32(me + 0x28), lap))
+    if not lap * 0.5 >= d:
+        d = f(d - lap)
+    if -lap * 0.5 > d:
+        d = f(d + lap)
+    return d
+
+
+def _grid_place(m, a, idx):
+    """0x425a80 on the record at a."""
+    import numpy as np
+    s = np.frombuffer(bytes(m.read(a, CAR_SIZE)), '<f4').copy()
+    ph.grid_place(s, idx, ph.Env(mem=m))
+    m.write(a, s.tobytes())
+
+
+def _acos(x):
+    """CRT acos (0x45c894) for |x| < 1: fpatan(sqrt((1 + x)(1 - x)), x)."""
+    return math.atan2(_sqrt((1.0 + x) * (1.0 - x)), x)
+
+
+def _isnz(x):
+    """x87 'not equal' test (fcomp + test ah,0x40 / je): NaN compares equal."""
+    return x != 0.0 and x == x
+
+
+def driver_ai(m, c):
+    """0x429570: one frame of the computer driver of car c. Writes the INPUTS fields
+    the physics step reads: throttle +0x228, brake +0x22c, steering +0x174 (rate
+    limited towards the wanted angle +0x400), plus the target speed +0x3fc, the pit
+    stop state machine +0x3f4 and the lane choice (+0x428 wanted / +0x42c current
+    offset across the road, +0x430 lane-change state, +0x444 / +0x448 car being
+    overtaken)."""
+    a = _car(c)
+    me = m.i32(a)
+    D = DRIVERS + DRIVER_SIZE * me
+    F = lambda o: m.f32(a + o)
+    def P(o, v):
+        m.put_f32(a + o, v)
+    I = lambda o: m.i32(a + o)
+    def PI(o, v):
+        m.put_u32(a + o, v & 0xffffffff)
+    def PB(o, bits):
+        m.put_u32(a + o, bits)
+    dt, lap = m.f32(G_DT), m.f32(G_LAP_LEN)
+    n = m.i32(CAR_COUNT)
+
+    # stuck watch: little progress along the lap for 3 s -> +0x2bc
+    if F(0x4a0) > 0.0:
+        P(0x4a0, f(F(0x4a0) - dt))
+    elif _isnz(F(0x510)):
+        pass
+    elif not F(0x3fc) > 5.0:
+        PI(0x498, 0)
+    else:
+        L = f(F(0x30) - F(0x49c))
+        if L * dt > 2.8 or -lap * 0.5 > L:
+            PI(0x498, 0)
+            PB(0x49c, m.u32(a + 0x30))
+        else:
+            x = f(F(0x498) - dt * -0.5 if F(0x238) >= 2.0 else dt + F(0x498))
+            P(0x498, x)
+            if x > 3.0:
+                P(0x2bc, 2.0)
+
+    # before the start: rev the engine between random limits
+    if m.u32(a + FL) & 0x40000:
+        if _isnz(F(0x3e0)):
+            PI(0x228, 0)
+            if not F(0x224) >= F(0x3e0):
+                PI(0x3e0, 0)
+        else:
+            if not _isnz(F(0x3e4)):
+                r = _rand(m)
+                P(0x3e4, f(f(float(_irem(r, ph._ftol(F(0x23c) - F(0x224))))) + F(0x224)))
+            P(0x228, 1.0)
+            if F(0x224) > F(0x3e4):
+                r = _rand(m)
+                x = f(float(_irem(r, ph._ftol(F(0x3e4) - 1800.0))))
+                P(0x3e0, f(x - -1800.0))
+                PI(0x3e4, 0)
+        P(0x22c, 0.5)
+        return
+
+    # pit stop wanted? (damage flags 0x18000 or worn parts)
+    if not m.u32(a + FL) & 0x1000:
+        if not _isnz(F(0x4d8)) and m.i16(D + 0xde) == 0 and I(0x3f4) < 1:
+            side = m.f32(G_PIT_SIDE)
+            if not _isnz(side) or m.i32(G_MODE) == 4:
+                L = 100000.0
+            else:
+                L = _track_delta(m, a, m.f32(G_PIT_IN))
+            if F(0x28) > m.f32(G_PIT_LAST):
+                L = 100000.0
+            if m.u32(a + FL) & 0x18000 and (L > 4000.0 or not L >= 0.0):
+                if I(0x3f4) >= 0:
+                    PI(0x3f4, -1)
+                P(0x4d8, 5.0)
+        if F(0x4d8) > 0.0:
+            t = f(F(0x4d8) - dt)
+            P(0x4d8, t)
+            if not t > 0.0:
+                PI(0x4d8, 0)
+                old = m.i16(a + 0x3da)
+                keep = old if m.i16(D + 0x96 + 8 * old) == 1 else 9
+                m.write(a + 0x3da, (9).to_bytes(2, 'little'))
+                sound_event(m, me)
+                m.write(a + 0x3da, (keep & 0xffff).to_bytes(2, 'little'))
+    if I(0x3f4) == -1:
+        if (_isnz(m.f32(G_PIT_SIDE)) and not _isnz(F(0x4d8)) and m.i16(D + 0xde) != 1
+                and m.i32(G_MODE) != 4):
+            worn = m.u32(a + FL) & 0x18000 or any(F(o) > 0.6 for o in (0x514, 0x530, 0x534, 0x518, 0x51c, 0x524))
+            if worn and not F(0x28) >= m.f32(G_PIT_LAST):
+                PI(0x3f4, 0)
+    if I(0x3f4) == 0:
+        if F(0x28) > m.f32(G_PIT_LAST):
+            PI(0x3f4, -1)
+        else:
+            L = _track_delta(m, a, m.f32(G_PIT_IN))
+            bd = brake_distance(m, a, f(11.1))
+            q = f(ph._div(f(L * 0.1), f(bd - -15.0)))
+            if not q >= 1.0 and q > 0.7:
+                PI(0x3f4, 1)
+                PI(0x3f0, 0)
+
+    st = I(0x3f4)
+    if st > 0:
+        _pit_drive(m, a, st, dt)
+        _pit_follow(m, a, me, n)
+    else:
+        if m.u32(a + FL) & 0x1000:
+            PI(0x3fc, 0)
+        else:
+            speed_plan(m, a)
+            cu = m.f32(G_CATCHUP)
+            if cu > 0.0 and F(0x3fc) > cu:
+                PB(0x3fc, m.u32(G_CATCHUP))
+            if m.i32(G_MODE) == 4:
+                _hunt(m, a, me, n)
+        _traffic(m, a, me, n, D)
+    speech(m, a)
+    _lane_and_steer(m, a, dt)
+    _pedals(m, a, dt)
+
+
+def _pit_drive(m, a, st, dt):
+    """0x429ae7..0x429ee2: pit stop states 1 (towards the lane) .. 5 (back on track)."""
+    F = lambda o: m.f32(a + o)
+    def PI(o, v):
+        m.put_u32(a + o, v & 0xffffffff)
+    if st == 1:
+        PI(0x430, 1)
+        PI(0x3fc, 0x4131c71c)
+        m.put_f32(a + 0x428, 20.0 if m.f32(G_PIT_SIDE) > 0.0 else -20.0)
+        if not _track_delta(m, a, m.f32(G_PIT_IN)) > 0.0:
+            PI(0x3f4, 2)
+            PI(0x428, m.u32(G_PIT_SIDE))
+            PI(0x3fc, 0x4131c71c)
+    elif st == 2:
+        L = _track_delta(m, a, m.f32(G_PIT_TO))
+        if not L >= 0.0:
+            PI(0x3f4, 4)
+        x = f((L - F(0x41c)) * 0.1)
+        if not x > 0.0:
+            q = 1.0
+        else:
+            q = f(ph._div(f(brake_distance(m, a, 0.0) * 1.2), x))
+        if q >= 1.0:
+            PI(0x3fc, 0)
+        else:
+            L2 = _track_delta(m, a, m.f32(G_PIT_STOP))
+            PI(0x3fc, 0x42055555 if L >= 200.0 and not L2 > -100.0 else 0x4131c71c)
+        if F(0x3ec) > 15.0:
+            PI(0x3f4, 4)
+        if not _track_delta(m, a, m.f32(G_PIT_FROM)) >= 0.0 and not F(0x238) >= 1.0:
+            t = f(dt + F(0x3f0))
+            m.put_f32(a + 0x3f0, t)
+            if t > 2.0 and not _isnz(F(0x3ec)):
+                PI(0x3f4, 4)
+            if not m.u32(a + FL) & 0x18000 and not any(F(o) >= 0.4 for o in (0x514, 0x530, 0x534, 0x518, 0x51c, 0x524)):
+                PI(0x3f4, 4)
+    elif st == 3:
+        PI(0x3fc, 0)
+    elif st == 4:
+        PI(0x3fc, 0x4131c71c)
+        x = f(_track_delta(m, a, m.f32(G_PIT_OUT)) * 0.1)
+        if not x >= 0.0:
+            m.put_f32(a + 0x428, 20.0 if m.f32(G_PIT_SIDE) > 0.0 else -20.0)
+            PI(0x3f4, 5)
+        elif x > 20.0:
+            if not f(brake_distance(m, a, 0.0) * 1.2) >= x:
+                PI(0x3fc, 0x42055555)
+    elif st == 5:
+        PI(0x3fc, 0x4131c71c)
+        L = _track_delta(m, a, m.f32(G_PIT_EXIT))
+        d = f(abs(F(0x428) - F(0x414)))
+        if not L >= 0.0 and not d >= 5.0:
+            PI(0x430, 2)
+            PI(0x3f4, -1)
+
+
+def _pit_follow(m, a, me, n):
+    """0x429ee2..0x42a06c: in the pit lane, slow down behind the nearest car ahead."""
+    F = lambda o: m.f32(a + o)
+    best, bestd = -1, 0.0
+    for o in range(n):
+        if o == me:
+            continue
+        b = _car(o)
+        r = _track_delta(m, a, m.f32(b + 0x30))
+        if not r >= 0.0:
+            continue
+        if f(abs(F(0x414) - m.f32(b + 0x414))) >= f((F(0x418) + m.f32(b + 0x418)) - -5.0):
+            continue
+        if best < 0 or not r >= bestd:
+            best, bestd = o, r
+    if best < 0:
+        return
+    b = _car(best)
+    bestd = f(bestd - (F(0x41c) - m.f32(b + 0x420)))
+    if not bestd >= 0.0:
+        bestd = 0.0
+    q = f(brake_distance(m, a, m.f32(b + 0x238)) * 12.0)
+    if q >= bestd or not bestd >= 5.0:
+        if not bestd >= 5.0:
+            m.put_u32(a + 0x3fc, 0)
+        elif F(0x3fc) > m.f32(b + 0x238):
+            m.put_u32(a + 0x3fc, m.u32(b + 0x238))
+
+
+def _hunt(m, a, me, n):
+    """0x42a0c8..0x42a4e1, game mode 4: pick the rival (+0x4a4) by the mood values
+    +0x4b4, hold back when far ahead of it, and put the car back near the player
+    when the gap grows over 2000."""
+    F = lambda o: m.f32(a + o)
+    pl = m.i32(G_PLAYER)
+    found, best, bestw = 0, -1, 0
+    for o in range(n):
+        if o == me:
+            continue
+        b = _car(o)
+        if m.u32(b + FL) & 0x20000:
+            continue
+        if o == pl:
+            d = _gap(m, b, a)
+            if d > -800.0 and not d >= 800.0:
+                found = 1
+        w = m.i16(a + 0x4b4 + 2 * o)
+        if w == pl:                                     # (compares the value, as the original)
+            w += 10
+        if best < 0 or w > bestw:
+            best, bestw = o, w
+    m.put_u32(a + 0x4a4, best & 0xffffffff)
+    if best >= 0 and not found:
+        b = _car(best)
+        d = _gap(m, b, a)
+        if not d >= -300.0:
+            x = f(f(-d - 300.0) / 700.0)
+            if x > 1.0:
+                x = 1.0
+            y = f(f(1.0 - x) * F(0x3fc))
+            if not y >= 16.666666666666668:
+                m.put_u32(a + 0x3fc, 0x41855555)
+            else:
+                m.put_f32(a + 0x3fc, y)
+        if not d >= 200.0 and d > 0.0:
+            q = f(m.f32(b + 0x238) * 0.8)
+            if F(0x3fc) > q:
+                if not q >= 16.666666666666668:
+                    m.put_u32(a + 0x3fc, 0x41855555)
+                else:
+                    m.put_f32(a + 0x3fc, q)
+    if best == pl:
+        b = _car(best)
+        d = _gap(m, b, a)
+        if d > 2000.0 or not d >= -2000.0:
+            idx = ph._i32(m.i32(b + 0xec) - me - 0x18)
+            if idx < 0:
+                idx += m.i32(ROAD_COUNT)
+            m.put_u32(a + 0x43c, idx & 0xffffffff)
+            _grid_place(m, a, idx)
+
+
+def _traffic(m, a, me, n, D):
+    """0x42a4e9..0x42ae7b: free road left/right of the cars alongside (+0x428 lane
+    target), choose a car to overtake (+0x444, +0x44c) or to follow at its speed."""
+    F = lambda o: m.f32(a + o)
+    def PI(o, v):
+        m.put_u32(a + o, v & 0xffffffff)
+    pl = m.i32(G_PLAYER)
+    L24 = L14 = L18 = -1
+    L38, L34, L10, Lc = 100.0, -100.0, 65.0, -65.0
+    L40 = 0.0
+    for o in range(n):
+        if o == me:
+            continue
+        b = _car(o)
+        d = _gap(m, b, a)
+        L30 = f(F(0x41c) - m.f32(b + 0x420))
+        L48 = f(F(0x420) - m.f32(b + 0x41c))
+        L2c = f((F(0x418) + m.f32(b + 0x418)) - -5.0)
+        if o == pl:
+            L2c = f(L2c - -3.0)
+        b414, b424 = m.f32(b + 0x414), m.f32(b + 0x424)
+        if d > L48 and not d >= L30:                    # alongside
+            if not b414 >= F(0x414):
+                L44 = f(((b424 + L2c) + b414) - F(0x424))
+                if L44 > L34 or L14 < 0:
+                    L14, L34 = o, L44
+            else:
+                L44 = f(((b414 - L2c) + b424) - F(0x424))
+                if not L44 >= L38 or L18 < 0:
+                    L18, L38 = o, L44
+            continue
+        L44 = f(F(0x238) - m.f32(b + 0x238))
+        if not d > 0.0 or d >= 700.0 or not L44 > 0.0:
+            continue
+        L44 = f(((L30 - L48) + L44 * 15.0) - -20.0)
+        if m.i32(a + 0x444) == o:
+            L44 = f(L44 * 1.1)
+        if not L44 > d:
+            continue
+        hit = False
+        if not b414 >= F(0x414):
+            L44 = f(((b424 + L2c) + b414) - F(0x424))
+            if L44 > Lc:
+                Lc, hit = L44, True
+        else:
+            L44 = f(((b414 - L2c) + b424) - F(0x424))
+            if not L44 >= L10:
+                L10, hit = L44, True
+        if hit and (L24 < 0 or not d >= L40):
+            L40, L24 = d, o
+
+    if m.i32(a + 0x430) == 1:
+        PI(0x430, 2)
+    L48 = f(f(f(F(0x414) + F(0x42c)) / 2.0) + F(0x424))
+    lane = 0
+    if L14 >= 0 and L18 >= 0 and L34 > L38:
+        tgt, lane = L48, 1
+        L34 = L38 = f((L38 + L34) * 0.5)
+    else:
+        if L14 >= 0 and not L48 >= L34:
+            tgt = L48 = L34
+            if L34 > 40.0:
+                tgt = L48 = 40.0
+            lane = 1
+        else:
+            tgt = L48
+        if L18 >= 0 and L48 > L38:
+            tgt = L38 if L38 >= -40.0 else -40.0
+            lane = 1
+    w = m.i16(a + 0x4c8)
+    if m.i16(D + 0xb6) == 1 and w >= 0:
+        lane, tgt = 1, m.f32(_car(w) + 0x414)
+    if me == m.i32(G_VIEW):
+        m.put_f32(0x4ab81c, L34)
+        m.put_f32(0x4ab8ac, L38)
+    if lane:
+        m.put_f32(a + 0x428, tgt)
+        PI(0x430, 1)
+
+    if L24 < 0:
+        PI(0x444, -1)
+    else:
+        b = _car(L24)
+        o238 = m.f32(b + 0x238)
+        L2c = f((m.f32(b + 0x418) + F(0x418)) - -10.0)
+        if m.i32(a + 0x444) == L24 and ((F(0x3fc) > o238 and not ph._div(F(0x238), F(0x3fc)) >= 0.92)
+                                        or m.u32(a + FL) & 0x1000):
+            L44 = f(m.f32(b + 0x424) + m.f32(b + 0x414))
+            if F(0x44c) - m.f32(b + 0x414) >= 0.0:
+                L48 = f(L44 - L2c * -2.0)
+                if L18 >= 0 and L48 > L38:
+                    PI(0x444, -1)
+                if L48 > 33.0:
+                    PI(0x444, -1)
+            else:
+                L48 = f(L44 - (L2c + L2c))
+                if L14 >= 0 and not L48 >= L34:
+                    PI(0x444, -1)
+                if not L48 >= -33.0:
+                    PI(0x444, -1)
+            if m.i32(a + 0x444) >= 0:
+                PI(0x430, 1)
+                m.put_f32(a + 0x428, L48)
+        else:
+            PI(0x444, -1)
+        if m.i32(a + 0x444) < 0:
+            _overtake(m, a, b, L24, L2c, L14, L18, L34, L38, L10, Lc, L40, lane)
+
+    s112 = m.i32(a + 0x448)
+    if s112 >= 0 and m.i32(_car(s112) + 0x448) == me:
+        PI(0x448, -1)
+    s112 = m.i32(a + 0x448)
+    if s112 >= 0 and not ((s112 == L14 or s112 == L18) and ph._div(F(0x238), F(0x3fc)) >= 0.6):
+        PI(0x448, -1)
+
+
+def _overtake(m, a, b, L24, L2c, L14, L18, L34, L38, L10, Lc, L40, lane):
+    """0x42ab33..0x42ae0f: start overtaking car L24 (at b) on the freer side, else
+    follow it at a speed depending on the gap."""
+    F = lambda o: m.f32(a + o)
+    fl = m.u32(a + FL)
+    o238 = m.f32(b + 0x238)
+    m.put_u32(a + 0x444, 0xffffffff)
+    s112 = m.i32(a + 0x448)
+    try_pass = True
+    if (s112 >= 0 or not F(0x3fc) > o238) and not fl & 0x1000:
+        try_pass = False
+    elif not fl & 0x1000 and ph._div(F(0x238), F(0x3fc)) >= 0.7:
+        try_pass = False
+    else:
+        rp = m.u32(ROAD_BASE) + ROAD_SIZE * m.i32(a + 0xec)
+        if m.i16(rp + 0x66) != 0 and o238 + o238 >= F(0x3fc) and o238 >= 16.0:
+            try_pass = False
+        elif not ((L10 > L34 and not Lc >= L38) or L40 > 60.0):
+            try_pass = False
+    if try_pass:
+        L44 = f(m.f32(b + 0x414) + m.f32(b + 0x424))
+        L30 = f(L44 - 5.0 if F(0x414) > 0.0 else L44 - -5.0)
+        k = 2
+        while True:
+            x0 = L2c + L2c if L30 >= 0.0 else L2c * -2.0
+            L48 = f(L44 - x0)
+            L30 = f(-L30)
+            if L18 >= 0 and L48 > L38:
+                L48 = L38
+            if L14 >= 0 and not L48 >= L34:
+                L48 = L34
+            if L48 > L10:
+                L48 = L10
+            if not L48 >= Lc:
+                L48 = Lc
+            if not ((L48 > 30.0 and L30 > 0.0) or (not L48 >= -30.0 and not L30 >= 0.0)):
+                break
+            k -= 1
+            if k == 0:
+                break
+        if k > 0:
+            m.put_f32(a + 0x44c, L48)
+            m.put_u32(a + 0x444, L24 & 0xffffffff)
+            if not lane:
+                m.put_f32(a + 0x428, L48)
+                m.put_u32(a + 0x430, 1)
+    if m.i32(a + 0x444) < 0:
+        q = f((F(0x41c) - m.f32(b + 0x420)) - -30.0)
+        L30 = f(ph._div(L40, q))
+        if L30 > 1.0:
+            L30 = 1.0
+        L30 = f(f(L30 * 0.5) - -0.5)
+        v = f(o238 * L30)
+        if F(0x3fc) > v:
+            m.put_f32(a + 0x3fc, v)
+            if not v >= 10.0:
+                m.put_f32(a + 0x3fc, 10.0)
+
+
+def _lane_and_steer(m, a, dt):
+    """0x42ae86..0x42b4f4: move the lane offset +0x42c towards +0x428 (50 units/s),
+    aim at the road 6 points ahead (or along the road / the velocity) and turn the
+    steering +0x174 towards the wanted angle +0x400."""
+    F = lambda o: m.f32(a + o)
+    def P(o, v):
+        m.put_f32(a + o, v)
+    def PI(o, v):
+        m.put_u32(a + o, v & 0xffffffff)
+    if m.i32(a + 0x430) == 2:
+        PI(0x430, -1)
+        P(0x434, 1.0)
+        m.put_u32(a + 0x428, m.u32(a + 0x42c))
+    if m.i32(a + 0x430) == 1:
+        d = f(F(0x428) - F(0x42c))
+        step = f(dt * 50.0)
+        if not d >= 0.0:
+            step = f(-step)
+        if abs(step) > abs(d):
+            step = d
+        P(0x42c, f(step + F(0x42c)))
+    if m.i32(a + 0x430) == -1:
+        t = f(F(0x434) - dt)
+        P(0x434, t)
+        if not t >= 0.0:
+            PI(0x430, 0)
+
+    fl = m.u32(a + FL)
+    base = m.u32(ROAD_BASE)
+    if fl & 0x1000 and m.i32(a + 0x430) != 1:
+        rp = base + ROAD_SIZE * m.i32(a + 0xec)
+        L48, L40, L3c = (f(m.f32(rp + o) * 15.0) for o in (0x14, 0x20, 0x2c))
+    elif not fl & 0xf:                                  # airborne: along the velocity
+        vx, vy, vz = F(0x114), F(0x118), F(0x11c)
+        k = f(ph._div(_sqrt((vx * vx + vy * vy) + vz * vz), 15.0))
+        L48, L40, L3c = f(ph._div(vx, k)), f(ph._div(vy, k)), f(ph._div(vz, k))
+    elif m.i32(a + 0x3f4) >= 2 or not F(0x238) > 7.0:
+        rp = base + ROAD_SIZE * m.i32(a + 0xec)
+        k = f(F(0x140) - -30.0)
+        L48, L40 = f(m.f32(rp + 0x14) * k), f(m.f32(rp + 0x20) * k)
+        v = m.f32(rp + 0x2c) * k
+        k = f(F(0x428) - F(0x414))
+        L3c = f(v)
+        L48, L40, L3c = (f(m.f32(rp + 0xc) * k + L48), f(m.f32(rp + 0x18) * k + L40),
+                         f(m.f32(rp + 0x24) * k + L3c))
+    else:
+        j = m.i32(a + 0xec) + 6
+        if not j < m.i32(ROAD_COUNT):
+            j -= m.i32(ROAD_COUNT)
+        rp = base + ROAD_SIZE * j
+        st = m.i32(a + 0x430)
+        if st == 0:
+            k = m.f32(rp + 0x34)
+            m.put_u32(a + 0x42c, m.u32(rp + 0x34))
+        elif st == 1:
+            k = F(0x42c)
+        elif st == -1:
+            t = F(0x434)
+            k = f(m.f32(rp + 0x34) * (1.0 - t) + F(0x428) * t)
+            P(0x42c, k)
+        else:
+            raise AssertionError('lane state %d' % st)
+        L48 = f((m.f32(rp + 0xc) * k + m.f32(rp)) - F(0xac))
+        L40 = f((m.f32(rp + 0x18) * k + m.f32(rp + 4)) - F(0xb0))
+        L3c = f((m.f32(rp + 0x24) * k + m.f32(rp + 8)) - F(0xb4))
+
+    R0, R2, R3, R5, R6, R8 = (F(o) for o in (0xf0, 0xf8, 0xfc, 0x104, 0x108, 0x110))
+    fwd = f(((R2 * L48 + R8 * L3c) + R5 * L40) - F(0x14c))
+    lat = f((L48 * R0 + R6 * L3c) + R3 * L40)
+    if fwd >= 0.0 and fwd > abs(lat):
+        h = f(F(0x140) - F(0x14c))
+        if not _isnz(lat):
+            PI(0x400, 0)
+        else:
+            neg = not lat > 0.0
+            if neg:
+                lat = f(-lat)
+            r = f((ph._div(fwd * fwd, lat) + lat) * 0.5)
+            h = f(ph._div(h, r))
+            if h > 0.84:
+                h = f(0.84)
+            if not h >= 0.0:
+                h = 0.0
+            x = 1.570796326795 - _acos(h)
+            P(0x400, f(-x if neg else x))
+            if m.i32(a + 0x3f4) > 1:
+                P(0x400, f(F(0x400) + F(0x400)))
+    else:
+        k = 1.0 if lat > 0.0 else -1.0
+        if F(0x500) > 0.0:
+            k = -k
+        P(0x400, k)
+
+    d = f(F(0x400) - F(0x174))
+    k = f(0.3) if d >= 0.0 else f(-0.3)
+    k = f(k - d * -4.0)
+    k = f(k - F(0x174) * 3.0)
+    k = f(k * dt)
+    if not d >= 0.0:
+        if not k >= d:
+            k = d
+    elif k > d:
+        k = d
+    P(0x174, f(k + F(0x174)))
+
+
+def _pedals(m, a, dt):
+    """0x42b4fa..0x42ba0e: throttle +0x228 and brake +0x22c from the speed error
+    against the target speed +0x3fc; launch control +0x2b8."""
+    F = lambda o: m.f32(a + o)
+    def P(o, v):
+        m.put_f32(a + o, v)
+    def PI(o, v):
+        m.put_u32(a + o, v & 0xffffffff)
+    if m.i32(a + 0x14) < 2 and m.i32(G_MODE) != 5:
+        PI(0x3e8, 0)
+    if m.u32(a + FL) & 0x1000:
+        PI(0x3fc, 0)
+    fl = m.u32(a + FL)
+    sff = F(0x3fc)
+    if not _isnz(sff):
+        if fl & 0x1000:
+            P(0x22c, f(0.3 - f(float(m.i16(a + 0x50))) * -0.1))
+        elif F(0x238) > 0.1 or m.i32(a + 0x3f4) == 2:
+            P(0x22c, 1.0)
+        else:
+            PI(0x22c, 0x3dcccccd)
+        PI(0x228, 0)
+        PI(0x244, 0)
+        PI(0x2b8, 0)
+    else:
+        spd = F(0x238)
+        pct = f(ph._div(spd * 100.0, sff))
+        acc = f(ph._div(spd - F(0x240), dt))
+        e = ph._i32(ph._ftol(pct) - 100)
+        ok = 0
+        PI(0x22c, 0)
+        if e < -10:
+            P(0x228, 1.0)
+            if e < -30:
+                ok = m.i32(a + 0x3e8)
+        elif e > 2:
+            k = f(float(e - 2))
+            v = f(k * 0.5)
+            P(0x22c, v)
+            if v > 1.0:
+                P(0x22c, 1.0)
+            if e > 5:
+                PI(0x228, 0)
+            else:
+                v = f(F(0x228) - (k * dt) * 5.0)
+                P(0x228, v)
+                if not v >= 0.0:
+                    PI(0x228, 0)
+        else:
+            k = f(abs(f(float(e))))
+            if e < 0:
+                v = f(F(0x228) - ((k - acc) * dt) * -0.5)
+                P(0x228, v)
+                if v > 1.0:
+                    P(0x228, 1.0)
+            else:
+                v = f(F(0x228) - ((acc + k) * dt) * 0.5)
+                P(0x228, v)
+                if not v >= 0.0:
+                    PI(0x228, 0)
+        fl = m.u32(a + FL)
+        wheels = bin(fl & 0xf).count('1')
+        if wheels == 3 and ph._div(F(0x238), F(0x3fc)) > 0.7:
+            wheels = 2
+        if (not ((F(0x1b0) * F(0x184)) * m.f32(G_GRIP)) * 3.0 > F(0x1a8)
+                or fl & 0x400 or wheels < 3):
+            ok = 0
+            PI(0x228, 0)
+        if m.i32(a + 0x448) >= 0:
+            ok = 0
+            PI(0x228, 0)
+            if not F(0x22c) >= 0.4:
+                PI(0x22c, 0x3ecccccd)
+        if not F(0x2b8) >= 0.0:
+            if F(0x280) > 0.8:
+                ok = 0
+        elif F(0x280) > (0.2 if m.i32(a + 0x444) != 0 else 0.5):
+            ok = 0
+        gear = m.i16(a + 0x220)
+        if gear < 2:
+            ok = 0
+        if not ok:
+            P(0x2b8, 0.5)
+        elif F(0x2b8) >= 0.0 and m.u32(a + 0x270) != 0:
+            P(0x2b8, f(F(0x2b8) - m.f32(G_DT2)))
+        if m.i32(G_MODE) == 4 and gear > 2:
+            pl = m.i32(G_PLAYER)
+            if (pl < 0 or m.i32(_car(pl) + 0x14) > 1) and F(0x228) > 0.5:
+                P(0x228, 0.5)
+    k = F(0x268)
+    w = f(F(0x51c) - 0.5)
+    if not w >= 0.0:
+        w = 0.0
+    if w > 0.5:
+        w = 0.5
+    k = f((1.0 - w * 1.95) * k)
+    k = f(ph._div(F(0x264) * F(0x1b0), k))
+    if m.u32(a + FL) & 0x2000:
+        k = f(k * 0.4)
+    v = f(k * F(0x22c))
+    P(0x22c, v)
+    if v > 1.0:
+        P(0x22c, 1.0)
+    if F(0x228) > 1.0:
+        P(0x228, 1.0)
+
+
+# ---------------------------------------------------------------- frame order
+def after_physics(m):
+    """0x42013c..0x42019f and 0x4219d1: after every car's physics step: road point
+    +0xec, offset across the road +0x414, laps and timers, positions, pit stops."""
+    env = ph.Env(mem=m)
+    n = m.i32(CAR_COUNT)
+    for c in range(n):
+        a = _car(c)
+        x, y, z = m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4)
+        r = ph.road_segment(env, x, y, z, m.i32(a + 0xec))
+        m.put_u32(a + 0xec, r & 0xffffffff)
+        m.put_f32(a + 0x414, f(road_offset(m, x, y, z, r)))
+        lap_update(m, c)
+    ranking(m)
+    if m.i32(G_MODE) != 4:
+        for c in range(n):
+            pit_stop(m, c)
+
+
+def before_physics(m, dt):
+    """Start of a frame: frame time dt, race clock, slipstream 0x43a060, road extents
+    0x428ee0, game mode 4 rivalry (0x41fad8), the start flag 0x40000 and each
+    computer car's driver 0x429570 (0x41fbe5..0x41ff53). The player's car (0x4ab8c0)
+    keeps the inputs set from outside."""
+    m.put_f32(G_DT, dt)
+    m.put_f32(G_DT2, dt)
+    m.put_f32(G_TIME, f(m.f32(G_TIME) + dt))
+    slipstream(m)
+    road_extents(m)
+    n, pl = m.i32(CAR_COUNT), m.i32(G_PLAYER)
+    if m.i32(G_MODE) == 4 and m.u32(0x4c5b00) == 0:
+        t = f(m.f32(0x4ab8b0) + m.f32(G_DT))
+        m.put_f32(0x4ab8b0, t)
+        if t >= 0.5:
+            m.put_f32(0x4ab8b0, f(t - 0.5))
+            low, k = 0, 2.0
+            for c in range(n):
+                v = m.f32(_car(c) + 0x524)
+                if c == pl:
+                    v = v - 0.2
+                    if k > v:
+                        low, k = c, f(v)
+                elif not v >= k:
+                    low, k = c, v
+            for c in range(n):
+                if not m.u32(_car(c) + FL) & 0x20000 and c != pl:
+                    o = _car(c) + 0x4b4 + 2 * low
+                    m.write(o, ((m.i16(o) + 1) & 0xffff).to_bytes(2, 'little'))
+    for c in range(n):
+        a = _car(c)
+        fl = m.u32(a + FL)
+        if fl & 0x40000 and m.f32(G_END) >= 0.0:
+            if m.i32(G_MODE) != 5 or c == m.i32(0x4ab88c) or m.f32(G_TIME) > 15.0:
+                m.put_u32(a + FL, fl & 0xfffbffff)
+        fl = m.u32(a + FL)
+        if fl & 0x20000:
+            raise NotImplementedError('car wreck / respawn (0x41fc89) is not ported')
+        if c != pl and not fl & 0x80000:
+            driver_ai(m, c)
+
+
+# Race set-up values the routines above read that the session set-up (0x41e710,
+# not ported yet) computes from the track and the game options; `sim.py drive`
+# takes them from a recording.
+RACE_SETUP = [G_LAPS, 0x4ab88c, 0x4d3e48, 0x4d3e4c, G_LAP_LEN, G_GRIP, G_PIT_LAST, G_TIME, G_END,
+              G_PIT_IN, 0x4b2d54, G_PIT_STOP, G_PIT_FROM, G_PIT_TO, G_PIT_OUT, G_PIT_EXIT,
+              G_PIT_LEFT, G_PIT_SIDE, G_PIT_RIGHT, 0x4ab874, 0x4ab868, 0x4ab84c, 0x4ab89c,
+              G_MODE, G_VIEW, G_CATCHUP, G_FINISHED, G_NFINISHED, 0x4ab8b0]

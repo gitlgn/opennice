@@ -121,9 +121,65 @@ def load_level(w, syn, level):
     w.mem.write(oa, ob.tobytes())
     m.put_u32(G_OBJS, oa)
 
+    road_radius(w)
     _road_cells(w, vb, va, nv)
     _lane_lists(w, ra, nr, fb, vb)
     return L
+
+
+def road_radius(w):
+    """0x430f50: per road point the curve value +0x44 the driver AI's speed limit uses:
+    the racing line (+0x34 along the point's lateral axis, in x/z) through the points
+    2 back (A), here (B) and 2 ahead (C); the normals of AB and BC, each 1/10 of the
+    segment length long, set off at A and C, intersect at distances t1, t2 (in normal
+    lengths); +0x44 = sqrt(clamp((t1 + t2) / 4 - 3, 1, 60000)), -1 when the normals
+    are parallel. Points 0 and n - 1 get -1."""
+    m = w.m
+    n, base = m.i32(G_NROAD), m.u32(G_ROAD)
+    F = m.f32
+
+    def line(i):
+        r = base + ROAD_SIZE * i
+        k = F(r + 0x34)
+        return f32(F(r + 0xc) * k + F(r)), f32(F(r + 0x24) * k + F(r + 8))
+    for j in range(n):
+        a, c = j - 2, j + 2
+        if a < 0:
+            a += n
+        if c >= n:
+            c -= n
+        Ax, Az = line(a)
+        Bx, Bz = line(j)
+        Cx, Cz = line(c)
+        U, V = f32(Bz - Az), f32(-(Bx - Ax))
+        ln = f32(math.sqrt(U * U + V * V) / 10.0)
+        P, Q = f32(ph._div(U, ln)), f32(ph._div(V, ln))
+        U2, V2 = f32(Cz - Bz), f32(-(Cx - Bx))
+        ln2 = f32(math.sqrt(U2 * U2 + V2 * V2) / 10.0)
+        A1x, A1z = f32(P + Ax), f32(Q + Az)
+        C1x, C1z = f32(ph._div(U2, ln2) + Cx), f32(ph._div(V2, ln2) + Cz)
+        DAx, DAz = f32(A1x - Ax), f32(A1z - Az)
+        DCx, DCz = f32(Cx - C1x), f32(Cz - C1z)
+        den = f32(DCz * DAx - DCx * DAz)
+        if den == 0.0 or den != den:
+            r = -1.0
+        else:
+            EX, EZ = f32(Cx - Ax), f32(Cz - Az)
+            t1 = f32(ph._div(EX * DCz - EZ * DCx, den))
+            if not t1 >= 0.0:
+                t1 = f32(-t1)
+            t2 = f32(ph._div(EZ * DAx - EX * DAz, den))
+            if not t2 >= 0.0:
+                t2 = f32(-t2)
+            r = f32(f32((t2 + t1) * 0.25) - 3.0)
+            if not r >= 1.0:
+                r = 1.0
+            if r > 60000.0:
+                r = 60000.0
+            r = f32(math.sqrt(r))
+        m.put_f32(base + ROAD_SIZE * j + 0x44, r)
+    m.put_f32(base + 0x44, -1.0)
+    m.put_f32(base + ROAD_SIZE * (n - 1) + 0x44, -1.0)
 
 
 def _road_cells(w, vb, va, nv):
@@ -455,6 +511,46 @@ def load_object_types(w, syn, names, first=0, flip=False):
             load_mesh(w, syn.get(entries[key]), n, first + k, flip)
 
 
+PIT_EDGES = (0x4b2d9c, 0x4b2da0, 0x4b2da4)        # left edge, lane side (0 = none), right edge
+PIT_MARKS = (0x4b2d50, 0x4b2d58, 0x4b2d5c, 0x4b2d60, 0x4b2d64, 0x4b2d68)   # distances along the lap
+
+
+def load_pits(w, text):
+    """0x43033b: the level text's #TANK section (pit lane), mirror off. Line 1: the lane's
+    left edge, side and right edge across the road; line 2: six marks along the lap
+    (entry, stop, lane from, lane to, out, exit). 0x4b2da0 = 0 (no pit lane) otherwise."""
+    w.m.put_f32(PIT_EDGES[1], 0.0)
+    lines = text_lines(text)
+    if '#TANK' not in lines:
+        return
+    i = lines.index('#TANK') + 1
+    for addrs in (PIT_EDGES, PIT_MARKS):
+        tok = lines[i].split(',')
+        for a, t in zip(addrs, tok):
+            w.m.put_f32(a, parse_float(t))
+        i += 1
+
+
+def load_tunnels(w, text):
+    """0x4302c9: the level text's #TUNN section, one 'from,to' pair per line, marks road
+    points from..to-1 with the word +0x66 = 1 (the renderer's tunnel test, and the driver
+    AI does not overtake there). The engine stops at to < from or at the next '#' line."""
+    lines = text_lines(text)
+    try:
+        i = lines.index('#TUNN') + 1
+    except ValueError:
+        return
+    road = w.m.u32(G_ROAD)
+    while i < len(lines) and lines[i][:1] != '#':
+        tok = lines[i].split(',')
+        a, b = ph._ftol(parse_float(tok[0])), ph._ftol(parse_float(tok[1]))
+        if b < a:
+            return
+        for k in range(a, b):
+            w.mem.write(road + 104 * k + 0x66, struct.pack('<H', 1))
+        i += 1
+
+
 def build_track(exe, root, track, level):
     """Engine track memory for <root>/<track>/<track>.SYN, level e.g. 'austria1'."""
     import os
@@ -463,6 +559,11 @@ def build_track(exe, root, track, level):
     txi = lvl.parse_names(syn.get(level + '.TXI'))
     set_textures(w, txi)
     L = load_level(w, syn, level)
+    names = {e.name.upper(): e.name for e in syn.entries}
+    if (level + '.TXT').upper() in names:
+        text = syn.get(names[(level + '.TXT').upper()]).decode('latin1')
+        load_pits(w, text)
+        load_tunnels(w, text)
     load_surfaces(w, syn.get('TXExtra.txt').decode('latin1'))
     shared = {'REIFEN'}                 # loaded from Div, not from the track (see docs/formats.md)
     load_textures_8bit(w, synlib.SynFile(os.path.join(root, track, 'Textures', '256col', '256col.SYN')),

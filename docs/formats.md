@@ -290,8 +290,14 @@ MBTR OIF→LWO converter reads it the same way (see "Related games").
 
 ## Track text files
 
-* `<level>.txt`: sections `#TANK` (pit/refuel road ranges?) and `#TUNN`
-  (pairs of road-point indices that are tunnels).
+* `<level>.txt` (read by the level loader, lines as in `TXExtra.txt`, values
+  comma-separated):
+  * `#TANK`, the pit lane: line 1 = left edge, lane side, right edge across the road
+    (negated and swapped on mirrored tracks); line 2 = six distances along the lap
+    (entry, stop, lane from, lane to, out, exit). No section = no pit lane.
+  * `#TUNN`: one `from,to` pair of road-point indices per line; points from..to−1
+    are tunnels (road point word +0x66 = 1: drawn as tunnel, no overtaking by the AI).
+    Reading stops at `to < from` or at the next `#` line.
 * `TXExtra.txt`: surface physics per texture name, e.g.
   `asphalt,80,0,0.4` or `gras,0,3,2.0,0.15,0.7,0.3`.
 * `Sounds.txt`: ambient sound list (`file.wav,flags…,volume,range`).

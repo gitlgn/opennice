@@ -227,6 +227,12 @@ loaders do, from the game files only:
 
 * level loader 0x42ec60: vertices, faces, road points (+ closing copy, lap length
   0x4af530), placed objects;
+* the level text (`<level>.txt` in the track's `.SYN`, read at 0x4301f0): section
+  `#TUNN`, one `from,to` pair per line, sets the road point word +0x66 = 1 on points
+  from..to−1 (tunnels: the renderer tests it, and the driver AI does not overtake
+  there); section `#TANK` the pit lane (edges across the road, six marks along the lap;
+  all nine values equal the game's);
+* 0x430f50: per road point the curve radius +0x44 the AI's speed plan reads;
 * 0x430cc0: road point and lane of every vertex (0x4169d0, 0x4165e0), then per road
   point and lane (0..4) the list of faces in the point's draw range whose vertices
   span that point and lane (faces textured `CAUSTIC` are left out);
@@ -245,8 +251,8 @@ loaders do, from the game files only:
   all 47 type records byte-equal to the game's.
 
 Compared with the snapshots of the recording run: every byte the step reads is equal,
-except pointers and unused padding (the road point's +0x44 curve radius and +0x66 are
-not built; the step does not read them).
+except pointers and unused padding. The whole road table (1060 points) equals the
+game's, the lane-list pointers aside.
 
 `tools/sim.py` adds the race set-up globals (gravity and roll factor, options, player,
 driver records, random seed; `Setup`) and runs `physics.step` per frame:
@@ -278,8 +284,30 @@ per step. The set-up values and the start record still come from the recording;
 `n2_arc.exe` is only read for its static data sections. `run` writes a trajectory
 (CSV) with fixed frame times, the AI inputs replayed or held. `start` needs no
 recording: it builds the race from the files (default set-up, one driver) and runs it;
-the car falls from its grid place onto the road and comes to rest. It does not drive
-yet: gear, clutch and throttle come from the race logic.
+the car falls from its grid place onto the road and comes to rest. `start` has no
+driver yet (the AI needs the race set-up and the session start, see below).
+
+`tools/race.py` is the race logic and driver AI between two steps (frame order of the
+race function 0x41e710 from 0x41fac0): after every car's step the road point 0x4169d0,
+the offset across the road 0x4167f0, laps and timers 0x426ee0, ranking and catch-up
+0x427520 and the pit logic 0x4290f0; at the start of the next frame slipstream
+0x43a060, road extents 0x428ee0, the mode-4 rivalry, then per car the driver AI
+0x429570 (speed plan 0x42ba30, brake distance 0x429490, pit lane states, traffic,
+overtaking, lane choice, steering, pedals). Each routine was compared with the
+original run in the emulator on fuzzed engine states (every written byte, 3000-7000
+trials each, multi-car for the AI with all pit states and overtaking; a deliberately
+broken port is caught). `drive` runs the recorded race in a closed loop: the inputs
+are no longer fed in, race.py computes them, and every frame's whole car record is
+compared with the recording: 1499/1499 frames bit-identical, about 3 ms per frame.
+
+```
+.venv\Scripts\python tools\sim.py drive n2_arc.exe <game dir> <run dir>
+```
+
+Not ported yet: the session around it (0x41e710: start countdown, keys, replay,
+network, HUD), the player's controls 0x428340, the wreck path (car flag 0x20000), the
+second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442b50;
+`race.sound_event` is a hook, speech option 0x40 raises).
 
 ```
 .venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5 --steps 300
@@ -290,6 +318,6 @@ yet: gear, clutch and throttle come from the race logic.
 * A recording from step 0 (`FromStep=0`, `Snapshot=0`) to compare the built start
   record with a real race start (other start routines may touch the record before the
   first step).
-* The race logic and driver AI between steps (road progress, lap times, steering and
-  throttle targets: the `INPUTS` fields), then several cars.
+* The race session (set-up globals from the files, start countdown), so `start` drives
+  on its own; then several cars from a recording with more drivers.
 * Replace the original step in a live race through the DLL.

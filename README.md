@@ -35,6 +35,10 @@ the original game data.
   grid, byte-equal to the original routine run in the emulator), `sim.py` runs it
   frame by frame. A recorded 1500-step race replays bit-identically from its start
   state ([docs/hook.md](docs/hook.md#standalone)).
+* `tools/race.py`: the race logic and driver AI between two physics steps (road
+  progress, laps, ranking, pit stops, speed plan, traffic, overtaking, steering,
+  pedals). With it, `sim.py drive` runs a recorded race in a closed loop: 1499/1499
+  frames bit-identical to the original.
 
 Format notes: [docs/formats.md](docs/formats.md).
 

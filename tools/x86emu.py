@@ -450,6 +450,9 @@ class CPU:
             st[0] = abs(st[0])
         elif m == 'fsqrt':
             st[0] = math.sqrt(st[0])
+        elif m == 'fpatan':                     # st(1) = atan(st(1) / st(0)), pop
+            st[1] = math.atan2(st[1], st[0])
+            st.pop(0)
         elif m in ('fadd', 'fsub', 'fsubr', 'fmul', 'fdiv', 'fdivr',
                    'faddp', 'fsubp', 'fsubrp', 'fmulp', 'fdivp', 'fdivrp',
                    'fiadd', 'fisub', 'fimul', 'fidiv'):
