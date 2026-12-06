@@ -424,6 +424,13 @@ different music pick showed:
   first frames. The wall clock is not recorded and the frame times are smoothed (1.0,
   47.5, 55.25 ms, ...), so `from-start` uses the summed frame times before each poll as
   the clock; a race longer than a track would need the real clock in the recording.
+  The hook option `[probe] Clock=1` logs it: the exe's GetTickCount import (0x468108)
+  is wrapped and every call from the exe writes step, return address and value to
+  `open2h_clock.bin` (the poll returns to 0x454cb8, the pick to 0x454c32). With that
+  file `from-start` feeds the music code the game's values in order, only where the
+  game reads the clock (`now` may be a function in `race.music_poll` / `music_track`),
+  and stops when the order differs. Checked on run6 with a log built from the summed
+  frame times (400/400 frames; a forced extra re-pick is caught).
 
 `start` runs a whole race from the game files alone, every car driven by the AI
 (record-lap flag on, no human player): an options block (track, level, laps, grip,

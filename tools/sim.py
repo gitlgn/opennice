@@ -305,20 +305,45 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         m.write(R.G_CD_TOC, bytes(sm.read(R.G_CD_TOC, 20)))
         t0 = (sm.u32(R.G_MUSIC_END) - R.music_length_ms(sm, sm.i32(R.G_MUSIC_TRACK))) & 0xffffffff
         race.clock = [t0, 0.0]
+        race.reads = iter(clock_log)
         a = m.u32(SEED)
         R.session_start(m, {'now': t0})
         marks.append(('session start', a, m.u32(SEED)))
         a = m.u32(SEED)
-        R.before_physics(m, 0.0, t0)               # frame 1: dt = 0, no physics step
+        R.before_physics(m, 0.0, clock(race))      # frame 1: dt = 0, no physics step
         R.after_physics(m)
         marks.append(('first frame', a, m.u32(SEED)))
         race.draws = [(name, _lcg_steps(x, y)) for name, x, y in marks]
         return race, m
 
+    # the wall clock: GetTickCount as the game read it in the music poll and the pick
+    # (open2h_clock.bin, hook option Clock=1), taken in order; without that log the
+    # time of the frames before each poll stands in (frame times are smoothed)
+    clock_log = []
+    cpath = os.path.join(run_dir, 'open2h_clock.bin')
+    if os.path.exists(cpath):
+        cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
+        clock_log = [('poll' if ra == 0x454cb8 else 'pick', int(v)) for _, ra, v in cl if ra in (0x454cb8, 0x454c32)]
+        if clock_log and clock_log[0][0] == 'pick':
+            clock_log = clock_log[1:]              # the session start's pick (t0 above)
+        print(f'wall clock from the recording: {len(clock_log)} music clock reads')
+
+    def clock(race):
+        est = race.clock[0] + int(race.clock[1] * 1000.0)
+        if not clock_log:
+            return est
+
+        def read(kind):
+            got = next(race.reads, None)
+            if got is None:
+                raise SystemExit('the clock log ends before the race does')
+            if got[0] != kind:
+                raise SystemExit(f'clock log out of step: the game read for {got[0]}, the build for {kind}')
+            return got[1]
+        return read
+
     def frame_start(race, m, dt):
-        # the wall clock is not recorded (frame times are smoothed): the time of the
-        # frames before this poll stands in for it
-        now = race.clock[0] + int(race.clock[1] * 1000.0)
+        now = clock(race)
         race.clock[1] += float(np.float32(dt))
         R.before_physics(m, float(np.float32(dt)), now)
 

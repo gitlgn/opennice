@@ -1497,8 +1497,10 @@ def music_track(m, track=1, now=None):
     """0x454bb0 without the CD playback: with CD music on and option 0x4000, a random
     track 1..4 other than the last one (one or more draws from the race generator),
     else `track`. With `now` (the GetTickCount value, ms) also the track's end time
-    G_MUSIC_END = now + (length from the CD's track table G_CD_TOC - 0.5 s). Returns
-    the track, or None when no music starts."""
+    G_MUSIC_END = now + (length from the CD's track table G_CD_TOC - 0.5 s); `now` may
+    be a function of the call ('pick' here, 'poll' in music_poll) returning that value,
+    called only where the game reads the clock. Returns the track, or None when no
+    music starts."""
     if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000:
         return None
     if m.u32(G_MUSIC_RANDOM):
@@ -1509,6 +1511,8 @@ def music_track(m, track=1, now=None):
     m.put_u32(0x46f5c4, track)
     m.put_u32(G_MUSIC_TRACK, track)
     if now is not None:
+        if callable(now):
+            now = now('pick')                              # GetTickCount at 0x454c2c
         toc = m.u32(G_CD_TOC + 4 * track)
         secs = f(float((toc & 0xff) * 60 + (toc >> 8)))
         m.put_u32(G_MUSIC_END, (now + ph._ftol(secs - 0.5) * 1000) & 0xffffffff)
@@ -1527,7 +1531,8 @@ def music_poll(m, now):
     the CD's track lengths and the wall clock reach the race)."""
     if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000 or m.i32(0x46f5c4) < 0:
         return
-    if m.u32(G_MUSIC_END) < (now & 0xffffffff):
+    t = now('poll') if callable(now) else now              # GetTickCount at 0x454cb2
+    if m.u32(G_MUSIC_END) < (t & 0xffffffff):
         music_track(m, m.i32(0x46f5c4), now)
 
 

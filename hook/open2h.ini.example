@@ -23,3 +23,5 @@ ExitAfterStep=0
 ; car-0 physics steps to record: FromStep .. FromStep+Steps-1 (Steps=0: off)
 FromStep=300
 Steps=0
+; log every GetTickCount the game code reads (u32 step, return address, value) to open2h_clock.bin
+;Clock=1

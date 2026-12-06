@@ -21,6 +21,7 @@
 #include <string.h>
 #include <math.h>
 #include <stdarg.h>
+#include <intrin.h>
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -39,6 +40,7 @@
 #define DRIVER_STRIDE    372u
 #define CARS_BASE        0x004ab8d8u  /* runtime car states */
 #define CAR_STRIDE       0x778u
+#define IAT_GETTICKCOUNT 0x00468108u  /* the exe's import slot for GetTickCount */
 
 typedef void (__cdecl *physics_fn)(float *car, float dt);
 typedef void (__cdecl *void_fn)(void);
@@ -132,6 +134,7 @@ typedef struct {
 #pragma pack(pop)
 
 static FILE *g_prb;
+static FILE *g_clk;                   /* wall clock log (clock_setup) */
 static DWORD g_probe_addr[4];
 static int g_probe_n;
 static int g_probe_from, g_probe_to;   /* car-0 step range to record */
@@ -333,6 +336,7 @@ static void __cdecl physics_hook(float *car, float dt)
     if (g_exit_after && (int)g_steps >= g_exit_after && idx == 0) {
         hlog("ExitAfterStep %d reached, %.2f s simulated, ending the game", g_exit_after, g_time);
         if (g_prb) fclose(g_prb);
+        if (g_clk) fclose(g_clk);
         if (g_csv) fclose(g_csv);
         if (g_log) fclose(g_log);
         TerminateProcess(GetCurrentProcess(), 0);
@@ -352,6 +356,49 @@ static void __cdecl physics_hook(float *car, float dt)
                 car[0x69],                                /* wheel spin */
                 car[0x91],                                /* throttle / clutch ramp */
                 *(DWORD *)(car + 0x2a));                  /* state flags */
+    }
+}
+
+/* ---- wall clock: every GetTickCount the game code reads ----
+ * [probe] Clock=1 wraps the exe's import slot; each call from the exe writes
+ * u32 step, u32 return address, u32 value to open2h_clock.bin (the CD music
+ * poll 0x454c90 returns to 0x454cb8, the track pick 0x454bb0 to 0x454c32). */
+#pragma intrinsic(_ReturnAddress)
+typedef DWORD (WINAPI *gtc_fn)(void);
+static gtc_fn g_real_gtc;
+
+static DWORD WINAPI gtc_hook(void)
+{
+    DWORD v = g_real_gtc(), ra = (DWORD)_ReturnAddress();
+    if (g_clk && ra >= 0x401000 && ra < 0x468000) {
+        DWORD r[3];
+        r[0] = g_steps; r[1] = ra; r[2] = v;
+        fwrite(r, 4, 3, g_clk);
+    }
+    return v;
+}
+
+static void clock_setup(void)
+{
+    char path[MAX_PATH], ini[MAX_PATH];
+    DWORD old, *slot = (DWORD *)IAT_GETTICKCOUNT;
+    path_in_dir(ini, "open2h.ini");
+    if (!GetPrivateProfileIntA("probe", "Clock", 0, ini))
+        return;
+    if ((void *)*slot != (void *)GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetTickCount")) {
+        hlog("clock: import slot %08lx is not GetTickCount (%08lx), not logged", IAT_GETTICKCOUNT, *slot);
+        return;
+    }
+    path_in_dir(path, "open2h_clock.bin");
+    g_clk = fopen(path, "wb");
+    if (!g_clk)
+        return;
+    setvbuf(g_clk, NULL, _IOFBF, 1 << 16);
+    g_real_gtc = (gtc_fn)*slot;
+    if (VirtualProtect(slot, 4, PAGE_READWRITE, &old)) {
+        *slot = (DWORD)gtc_hook;
+        VirtualProtect(slot, 4, old, &old);
+        hlog("clock: GetTickCount calls logged to open2h_clock.bin");
     }
 }
 
@@ -459,6 +506,7 @@ static void install(void)
     if (ini_int("Enable", 0)) {
         AddVectoredExceptionHandler(1, probe_veh);
         probe_setup();
+        clock_setup();
         patch_call(CALL_MENU, FN_MENU_STUB, (void *)test_main);
         patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)physics_hook);
     } else {
@@ -476,6 +524,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID res)
             fclose(g_csv);
         if (g_prb)
             fclose(g_prb);
+        if (g_clk)
+            fclose(g_clk);
         hlog("unloaded");
         if (g_log)
             fclose(g_log);
