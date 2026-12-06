@@ -37,7 +37,9 @@ def groups(recs, dts):
     for i, r in enumerate(recs):
         p = int(r['probe'])
         if p == P.BEFORE:
-            cur = {'dt': dts[i], 'loop': []}
+            # the hook's BEFORE record equals the entry probe (step, car, state; checked
+            # on run10, 35,997 steps); it stands in where 0x431a80 did not run (C step)
+            cur = {'dt': dts[i], 'loop': [], 'entry': r}
         elif p == ENTRY:
             cur['entry'] = r
         elif p == LOOP:

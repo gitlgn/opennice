@@ -580,6 +580,15 @@ voice table at 0x4e4e08), the replay recorder (counter 0x4b334c, write pointer
 particles, sparks, skid ring, items or meshes differed. `sim.py --c` replays run10 to
 the finish (8999/8999 steps, then positions equal to the physics log).
 
+Race on the C step (run11, `Physics=1`, `RoadSegment=0`, same setup): the whole
+race ran on `n2_physics_step` with the game's sound, force feedback and replay
+calls from `phys_fx.c` (21,036 steps, 350.9 s, no errors). The original's entry
+probe never fires then, so `physics_check.groups` takes the hook's BEFORE record
+as the step entry (equal to the entry probe in step, car and state in all 35,997
+steps of run10). `sim.py from-start --menu --to-end` replays run11 with the Python
+port: 8999/8999 steps bit-identical, then positions equal to the physics log to the
+finish (21,035 steps); with `--c` too.
+
 `[swap] Physics=1` runs `n2_physics_step` instead of 0x431a80 (call at 0x41ff9e, its
 only caller; with `[test] Enable=1` through the test hook). `Physics=2` is shadow mode:
 the C step runs first with effects muted, its result is kept, .data
@@ -600,5 +609,5 @@ sound voices or the replay buffer, show up there by address).
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
-* Physics swap in the game: shadow race done (run10); next a race on the C step (`Physics=1`).
+* Physics swap in the game: done (shadow run10, live run11).
 * Swap: race logic + AI next, then items/particles, each batch checked the same way.
