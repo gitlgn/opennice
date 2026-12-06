@@ -68,8 +68,98 @@ Results from the log:
   `rekord.txt`. The autopilot gets faster every lap (it seems to learn the
   track; not traced).
 
+The window must fit the desktop: with a game resolution larger than the
+desktop (3440×1440 on a 1024×768 desktop) dgVoodoo's DirectDraw crashes in a
+surface `Lock` while the loading screen draws (0x423070 → 0x451ac0 →
+0x451150). The test copy uses 800×600.
+
+## Probes: recording engine state inside a function
+
+`[probe] Addr1..4` arm hardware breakpoints (debug registers DR0–DR3, set
+through a vectored exception handler) at up to four code addresses for the
+car-0 physics steps `FromStep .. FromStep+Steps−1`. Each hit appends a record
+to `open2h_probe.bin` (3084 bytes): probe address, step, car index, the CPU
+registers, x87 control/status/tag words and the 8 x87 registers, 0x400 bytes of
+stack from `esp`, and the car's 0x778-byte state. The physics wrapper adds a
+record before (followed by the step's dt) and after each step. When the probes
+are armed, the DLL also writes `open2h_globals.bin`, the memory 0x46b000–0x53f000
+(the exe's data section with all engine globals). `ExitAfterStep` ends the
+game after that many car-0 steps, so a recording run needs no interaction.
+
+`tools/probe.py` reads the records. The vectored handler also logs access
+violations with the game-code return addresses found on the stack, which is
+how the crash above was traced.
+
+## Checking a reimplementation
+
+`tools/x86emu.py` is a small x86/x87 interpreter that runs the original machine
+code of the exe on a recorded state: exe image, globals dump, recorded stack
+and registers, car state. It implements only the instructions the physics code
+uses and fails on any read of memory that was never loaded, so it lists the
+inputs of a piece of code exactly. The game runs the x87 at 53-bit precision
+(control word 0x27F), so Python floats with float32 rounding at every 32-bit
+store give the same bits as the real FPU.
+
+`tools/physics.py` is the reimplementation, `tools/physics_check.py` compares it
+with a recording (probes at 0x431a80, 0x431e07, 0x432e88):
+
+```
+.venv\Scripts\python tools\physics_check.py open2h_probe.bin open2h_globals.bin
+```
+
+Run of 2026-12-06 (Austria 1, Samurai RT, car-0 steps 300–1799):
+
+* emulator vs. game: section A and the sub-steps bit-identical (200/200 and
+  300/300 checked);
+* `physics.step_begin` (section A) 1500/1500 steps, `physics.substep`
+  15000/15000 sub-steps bit-identical, including 6 up- and 6 downshifts, 577
+  sub-steps with wheel spin and 160 with the driven wheels in the air;
+* branches the race did not reach (braking, the 0x141/0x143/0x144 timers,
+  engine damage with its random misfires, over-revving after a shift, the
+  player car with automatic gears off) were checked with `tools/physics_fuzz.py`:
+  perturbed recorded states run through both the emulator and `physics.substep`,
+  6400 cases bit-identical; every loop instruction was executed except a second
+  `clutch target > 1` clamp that no path can reach.
+
+## Physics step 0x431a80, what is known
+
+`void physics(float *car, float dt)`; the state is a float array (indices as
+in `tools/physics.py`).
+
+**Section A** (0x431a80–0x431e07): save position and orientation as the step's
+start values, linear drag `v −= k·v·dt` with `k = s[0x94]·#GRIP[4]` (+2× per
+flag 0x8000/0x10000, ×(1+3(s[0x149]−0.5)) above 0.5), the 6 contact points and
+4 body corners to world space, decay of s[0xa0].
+
+**Drivetrain**, 10 sub-steps of dt/10 (0x431e07–0x432e82):
+
+1. Wheel rpm = gear ratio × driven-wheel speed s[0x69] / (radius × 0.1 × world
+   scale) × 60.
+2. Automatic gearbox (every car except the human player's, unless option bit
+   0x100): a shift timer s[0x9f] (±1 after a shift) blocks the next shift.
+   Down when `0.9 × ratio(g−1) × T(rpm in g−1) > ratio(g) × T(rpm)`, up when
+   `ratio(g+1) × T(rpm in g+1) > ratio(g) × T(rpm)` with the clutch fully in
+   and the driven wheels on the ground. T is the #MOTO torque table, one value
+   per 1000 rpm, linear in between, capped at 14000 rpm.
+3. Clutch s[0x91] moves at 6/s towards a target: 1 if the engine is not faster
+   than the wheels, else `(rpm−1500)/3500 + (wheel rpm−700)/3700`; below 700 rpm
+   the engine is held at 700 and the clutch opens.
+4. Throttle: the autopilot's request s[0x8a] (at least `(1200−rpm)/2400`, 1 when
+   braking). A shift above 3000 rpm while the clutch still slips cuts it.
+5. Engine torque `T(rpm) × throttle − (1−throttle) × rpm / s[0x98]`, minus the
+   limiter `s[0x97] × (rpm/max rpm − 1)` above max rpm (meaning of s[0x97],
+   s[0x98] not yet mapped to the car file; 1050 and 53.76 for the Samurai).
+6. Torque through the clutch: what would bring engine and wheels to the same
+   rpm in this sub-step, capped at `s[0x97] × clutch` (×3 when braking). The
+   rest changes the engine rpm.
+7. Drive force = ratio × clutch torque / (radius × 0.1). Above the traction
+   limit `s[0x6c] × s[0x96]` the car goes into wheel spin (flag 0x400): the wheel
+   runs ahead and the car only gets a sliding force that falls with the slip
+   speed. Otherwise the whole force / mass (s[0x5c]) accelerates the car along
+   its forward axis and the wheel speed follows the car.
+
 ## Next
 
-Reimplement parts of 0x431a80 in the DLL, run them next to the original on
-the same car state and log the difference. Candidates in order: engine rpm and
-torque lookup, gear change, drag, then the tyre forces.
+Reimplement the rest of 0x431a80 after the sub-step loop (0x432e88–0x438080:
+tyre forces, suspension, collisions) the same way, then move verified pieces
+into the DLL.

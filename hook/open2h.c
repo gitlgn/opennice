@@ -46,6 +46,7 @@ static FILE *g_csv;      /* open2h_physics.csv */
 static double g_time;    /* summed dt of car 0 */
 static unsigned g_steps;
 static int g_csv_every = 1;
+static int g_exit_after;   /* end the game after this many car-0 steps (0 = race to the end) */
 
 static void hlog(const char *fmt, ...)
 {
@@ -101,11 +102,183 @@ static int patch_call(DWORD site, DWORD expect, void *target)
     return 1;
 }
 
+/* ---- probes: hardware execution breakpoints inside the engine ----
+ *
+ * Up to 4 addresses ([probe] Addr1..Addr4 in open2h.ini). A vectored exception
+ * handler arms the CPU debug registers on the game thread; when one fires it
+ * writes a record (registers, x87 stack, stack frame, car state) and resumes.
+ * The engine code is not modified. Records also come from the physics wrapper
+ * (probe id 0xFFFF0000 = before the call, 0xFFFF0001 = after it).
+ */
+#define PROBE_EXC_ARM   0xE0DE0001u
+#define PROBE_MAGIC     0x31425250u   /* "PRB1" */
+#define PROBE_STACK     0x400
+#define PROBE_BEFORE    0xFFFF0000u
+#define PROBE_AFTER     0xFFFF0001u
+
+#pragma pack(push, 1)
+typedef struct {
+    DWORD magic, probe, step, car;
+    DWORD eip, eax, ebx, ecx, edx, esi, edi, ebp, esp, eflags;
+    DWORD fcw, fsw, ftw;               /* x87 control, status, tag word */
+    BYTE st[80];                       /* x87 registers R0..R7, 10 bytes each (physical order) */
+    BYTE stack[PROBE_STACK];           /* memory from esp upwards */
+    BYTE state[CAR_STRIDE];            /* the car being simulated */
+} probe_rec;
+#pragma pack(pop)
+
+static FILE *g_prb;
+static DWORD g_probe_addr[4];
+static int g_probe_n;
+static int g_probe_from, g_probe_to;   /* car-0 step range to record */
+static int g_probe_armed;
+static float *g_cur_car;
+static probe_rec g_rec;
+
+static int probe_active(void)
+{
+    return g_prb && (int)g_steps >= g_probe_from && (int)g_steps < g_probe_to;
+}
+
+static void probe_write(DWORD id, const CONTEXT *c, const float *car)
+{
+    probe_rec *r = &g_rec;
+    memset(r, 0, sizeof *r);
+    r->magic = PROBE_MAGIC;
+    r->probe = id;
+    r->step = g_steps;
+    r->car = car ? (DWORD)(((DWORD)car - CARS_BASE) / CAR_STRIDE) : 0xFFFFFFFFu;
+    if (c) {
+        r->eip = c->Eip; r->eax = c->Eax; r->ebx = c->Ebx; r->ecx = c->Ecx; r->edx = c->Edx;
+        r->esi = c->Esi; r->edi = c->Edi; r->ebp = c->Ebp; r->esp = c->Esp; r->eflags = c->EFlags;
+        r->fcw = c->FloatSave.ControlWord;
+        r->fsw = c->FloatSave.StatusWord;
+        r->ftw = c->FloatSave.TagWord;
+        memcpy(r->st, c->FloatSave.RegisterArea, 80);
+        memcpy(r->stack, (void *)c->Esp, PROBE_STACK);
+    }
+    if (car)
+        memcpy(r->state, car, CAR_STRIDE);
+    fwrite(r, sizeof *r, 1, g_prb);
+}
+
+static LONG CALLBACK probe_veh(EXCEPTION_POINTERS *ep)
+{
+    EXCEPTION_RECORD *er = ep->ExceptionRecord;
+    CONTEXT *c = ep->ContextRecord;
+    if (er->ExceptionCode == PROBE_EXC_ARM) {
+        int arm = (int)er->ExceptionInformation[0], i;
+        DWORD dr7 = 0;
+        if (arm)
+            for (i = 0; i < g_probe_n; i++)
+                dr7 |= 1u << (2 * i);          /* local enable, execute, length 1 */
+        c->Dr0 = g_probe_addr[0]; c->Dr1 = g_probe_addr[1];
+        c->Dr2 = g_probe_addr[2]; c->Dr3 = g_probe_addr[3];
+        c->Dr7 = dr7;
+        c->ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+        return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (er->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && g_log) {
+        /* first-chance access violation: log the game-code return addresses on the stack */
+        DWORD *sp = (DWORD *)c->Esp;
+        int i, n = 0;
+        hlog("ACCESS VIOLATION at %08lx (%s %08lx), esp %08lx", c->Eip,
+             er->ExceptionInformation[0] ? "write" : "read", (DWORD)er->ExceptionInformation[1], c->Esp);
+        for (i = 0; i < 0x400 && n < 16; i++) {
+            DWORD v = sp[i];
+            if (v >= 0x401000 && v < 0x468000) {
+                hlog("  [esp+%03x] %08lx", i * 4, v);
+                n++;
+            }
+        }
+    }
+    if (er->ExceptionCode == EXCEPTION_SINGLE_STEP) {
+        int i;
+        for (i = 0; i < g_probe_n; i++) {
+            if (c->Eip == g_probe_addr[i]) {
+                if (probe_active())
+                    probe_write(c->Eip, c, g_cur_car);
+                c->EFlags |= 0x10000;           /* RF: resume without re-trigger */
+                return EXCEPTION_CONTINUE_EXECUTION;
+            }
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+/* one dump of the exe's .data/.bss (0x46b000..0x53f000) when the probes are armed */
+static void dump_globals(void)
+{
+    char path[MAX_PATH];
+    FILE *f;
+    path_in_dir(path, "open2h_globals.bin");
+    f = fopen(path, "wb");
+    if (f) {
+        fwrite((void *)0x46b000, 1, 0x53f000 - 0x46b000, f);
+        fclose(f);
+        hlog("globals dumped at step %u", g_steps);
+    }
+}
+
+static void probe_arm(int on)
+{
+    ULONG_PTR a = (ULONG_PTR)on;
+    if (on)
+        dump_globals();
+    RaiseException(PROBE_EXC_ARM, 0, 1, &a);
+    g_probe_armed = on;
+    hlog("probes %s at step %u", on ? "armed" : "disarmed", g_steps);
+}
+
+static void probe_setup(void)
+{
+    char key[16], buf[32], path[MAX_PATH], ini[MAX_PATH];
+    int i;
+    path_in_dir(ini, "open2h.ini");
+    for (i = 0; i < 4; i++) {
+        snprintf(key, sizeof key, "Addr%d", i + 1);
+        GetPrivateProfileStringA("probe", key, "", buf, sizeof buf, ini);
+        if (buf[0])
+            g_probe_addr[g_probe_n++] = strtoul(buf, NULL, 16);
+    }
+    g_probe_from = GetPrivateProfileIntA("probe", "FromStep", 300, ini);
+    g_probe_to = g_probe_from + GetPrivateProfileIntA("probe", "Steps", 0, ini);
+    if (g_probe_to <= g_probe_from)
+        return;
+    path_in_dir(path, "open2h_probe.bin");
+    g_prb = fopen(path, "wb");
+    if (g_prb)
+        setvbuf(g_prb, NULL, _IOFBF, 4 << 20);
+    for (i = 0; i < g_probe_n; i++)
+        hlog("probe %d at %08lx", i + 1, g_probe_addr[i]);
+    hlog("probe steps %d..%d, record %u bytes", g_probe_from, g_probe_to, (unsigned)sizeof(probe_rec));
+}
+
 /* ---- physics logging ---- */
 static void __cdecl physics_hook(float *car, float dt)
 {
     int idx = (int)(((DWORD)car - CARS_BASE) / CAR_STRIDE);
+    int rec = probe_active();
+    if (g_prb && !g_probe_armed && rec && g_probe_n)
+        probe_arm(1);
+    if (g_prb && g_probe_armed && !rec)
+        probe_arm(0);
+    g_cur_car = car;
+    if (rec) {
+        probe_write(PROBE_BEFORE, NULL, car);
+        fwrite(&dt, 4, 1, g_prb);              /* the step's dt follows a BEFORE record */
+    }
     ((physics_fn)FN_PHYSICS)(car, dt);
+    if (rec)
+        probe_write(PROBE_AFTER, NULL, car);
+    g_cur_car = NULL;
+    if (g_exit_after && (int)g_steps >= g_exit_after && idx == 0) {
+        hlog("ExitAfterStep %d reached, %.2f s simulated, ending the game", g_exit_after, g_time);
+        if (g_prb) fclose(g_prb);
+        if (g_csv) fclose(g_csv);
+        if (g_log) fclose(g_log);
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
     if (idx == 0) {
         g_time += dt;
         g_steps++;
@@ -132,6 +305,7 @@ static int __cdecl test_main(void)
     ini_str("Level", "austria1", level, sizeof level);
     ini_str("Car", "MARK5", car, sizeof car);
     g_csv_every = ini_int("LogEvery", 1);
+    g_exit_after = ini_int("ExitAfterStep", 0);
     if (g_csv_every < 1)
         g_csv_every = 1;
 
@@ -158,6 +332,10 @@ static int __cdecl test_main(void)
     if (g_csv) {
         fclose(g_csv);
         g_csv = NULL;
+    }
+    if (g_prb) {
+        fclose(g_prb);
+        g_prb = NULL;
     }
     return 0;   /* 0 = skip the front end; the game then shuts down */
 }
@@ -197,6 +375,8 @@ static void install(void)
         return;
     }
     if (ini_int("Enable", 0)) {
+        AddVectoredExceptionHandler(1, probe_veh);
+        probe_setup();
         patch_call(CALL_MENU, FN_MENU_STUB, (void *)test_main);
         patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)physics_hook);
     } else {
@@ -212,6 +392,8 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID res)
     else if (reason == DLL_PROCESS_DETACH) {
         if (g_csv)
             fclose(g_csv);
+        if (g_prb)
+            fclose(g_prb);
         hlog("unloaded");
         if (g_log)
             fclose(g_log);

@@ -10,3 +10,14 @@ LogEvery=1
 ; percent values the menu normally sets (0 without it)
 PercentA=100
 GripPercent=100
+; end the game after this many physics steps of car 0 (0 = drive the whole race)
+ExitAfterStep=0
+
+[probe]
+; hardware breakpoints inside the engine (hex addresses, at most 4); records go to open2h_probe.bin
+;Addr1=431a80
+;Addr2=431e07
+;Addr3=432e88
+; car-0 physics steps to record: FromStep .. FromStep+Steps-1 (Steps=0: off)
+FromStep=300
+Steps=0

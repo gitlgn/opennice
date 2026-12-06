@@ -22,6 +22,9 @@ the original game data.
 
 * `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
   autopilot race and log every physics step ([docs/hook.md](docs/hook.md)).
+* `tools/physics.py`: first parts of the car physics step reimplemented (drag, contact
+  points, engine, clutch, automatic gearbox, drive force), bit-identical to the original
+  on recorded races (`tools/physics_check.py`, `tools/x86emu.py`).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

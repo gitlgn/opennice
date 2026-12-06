@@ -18,3 +18,7 @@ __pycache__/
 /unpacked/
 /export/
 .claude/
+# hook outputs (globals.bin is a copy of the exe data section)
+open2h_*.bin
+open2h_*.csv
+open2h.log
