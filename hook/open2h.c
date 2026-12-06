@@ -10,7 +10,8 @@
  * engine's own record-lap mode (dead code in the shipped game): one car, driven
  * by the game's autopilot, on the configured track. Every physics step of every
  * car is logged to open2h_physics.csv. The game writes the lap time to
- * rekord.txt and exits when the race is over.
+ * rekord.txt and exits when the race is over. [test] Cars=A,B,C adds AI drivers
+ * 1.. with those car codes (the record-lap mode's driver count is patched).
  *
  * All addresses are for the German n2_arc.exe; every patch checks the bytes it
  * replaces and does nothing if they differ.
@@ -33,6 +34,9 @@
 #define REC_FLAG         0x004d8338u  /* int, forces autopilot in the race setup */
 #define OPT_PCT_A        0x004d3e58u  /* short percent, race setup scale (menu, 0 without it) */
 #define OPT_GRIP_PCT     0x004d3e5au  /* short percent, global grip scale (menu, 0 without it) */
+#define REC_NDRIVERS_IMM 0x0044a0bau  /* imm32 of 'mov [0x4c66cc], 1' in the record-lap mode */
+#define DRIVERS_BASE     0x004c5b2cu  /* driver records, 372 bytes each, name first */
+#define DRIVER_STRIDE    372u
 #define CARS_BASE        0x004ab8d8u  /* runtime car states */
 #define CAR_STRIDE       0x778u
 
@@ -373,6 +377,28 @@ static int __cdecl test_main(void)
     lstrcpynA((char *)REC_LEVEL, level, 40);
     lstrcpynA((char *)REC_CAR, car, 32);
     *(int *)REC_FLAG = 1;
+    {
+        /* extra drivers: names into driver records 1.., driver count in the mode's code */
+        char list[256], *t, *ctx = NULL;
+        int n = 1;
+        ini_str("Cars", "", list, sizeof list);
+        for (t = strtok_s(list, ", ", &ctx); t && n < 8; t = strtok_s(NULL, ", ", &ctx), n++) {
+            char *d = (char *)(DRIVERS_BASE + DRIVER_STRIDE * n);
+            memset(d, 0, DRIVER_STRIDE);
+            lstrcpynA(d, t, 12);
+        }
+        if (n > 1) {
+            DWORD old, *imm = (DWORD *)REC_NDRIVERS_IMM;
+            if (*imm == 1 && VirtualProtect(imm, 4, PAGE_EXECUTE_READWRITE, &old)) {
+                *imm = (DWORD)n;
+                VirtualProtect(imm, 4, old, &old);
+                FlushInstructionCache(GetCurrentProcess(), imm, 4);
+                hlog("record-lap mode with %d drivers", n);
+            } else {
+                hlog("driver count patch at %08lx: unexpected bytes, one driver", REC_NDRIVERS_IMM);
+            }
+        }
+    }
     if (*(short *)OPT_PCT_A == 0)
         *(short *)OPT_PCT_A = (short)ini_int("PercentA", 100);
     if (*(short *)OPT_GRIP_PCT == 0)

@@ -5,6 +5,8 @@ Enable=1
 Track=Austria
 Level=austria1
 Car=MARK5
+; extra AI drivers (car codes, comma-separated), up to 7
+Cars=
 ; log every Nth physics step of car 0 (1 = all)
 LogEvery=1
 ; percent values the menu normally sets (0 without it)

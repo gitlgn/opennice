@@ -263,10 +263,10 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     import step_check as S
     import physics_check as C
     recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
-    groups = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
-    if 0 not in groups:
+    groups = {(int(g['entry']['step']), int(g['entry']['car'])): g for g in C.groups(recs, dts)}
+    if (0, 0) not in groups:
         raise SystemExit('the recording does not start at step 0')
-    keys = sorted(groups)[:steps]
+    keys = sorted(k for k, c in groups if c == 0)[:steps]
     sm = ph.Mem(S.Run(exe, run_dir).cow())
     ncars = sm.i32(ph.CAR_COUNT)
     sound = np.zeros(ph.CAR_SIZE // 4, bool)
@@ -292,36 +292,46 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         R.after_physics(m)
         return race, m
 
-    def compare(race, m, k):
-        ref = P.state_f32(groups[k]['entry']).view('<u4')
-        got = np.frombuffer(bytes(race.w.mem.read(ph.CARS, ph.CAR_SIZE)), '<u4')
+    def compare(race, m, k, c=0):
+        ref = P.state_f32(groups[(k, c)]['entry']).view('<u4')
+        got = np.frombuffer(bytes(race.w.mem.read(ph.CARS + ph.CAR_SIZE * c, ph.CAR_SIZE)), '<u4')
         return np.where((got != ref) & ~sound)[0], got, ref
 
     if rewind is None:
         for rewind in range(64):
             race, m = build(rewind)
-            R.before_physics(m, float(np.float32(groups[0]['dt'])))
+            R.before_physics(m, float(np.float32(groups[(0, 0)]['dt'])))
             if m.u32(SEED) == sm.u32(SEED) and not len(compare(race, m, 0)[0]):
                 break
         else:
             raise SystemExit('no seed rewind up to 63 reproduces step 0')
         print('seed before the race: step-0 seed rewound by', rewind, 'draws')
     race, m = build(rewind)
-    car = 0
-    ok, t0 = 0, time.time()
+    ok, t0, bad = 0, time.time(), False
     for k in keys:
-        R.before_physics(m, float(np.float32(groups[k]['dt'])))
-        d, got, ref = compare(race, m, k)
-        if len(d):
-            print(f'step {k}: {len(d)} fields differ before the step, first', [hex(4 * int(x)) for x in d[:8]])
-            for x in d[:4]:
-                print(f'   +{4 * int(x):#x}: sim {got[x]:#010x} engine {ref[x]:#010x}')
+        R.before_physics(m, float(np.float32(groups[(k, 0)]['dt'])))
+        stepping = m.f32(R.G_DT) > 0.0
+        for c in range(ncars):
+            if stepping and (k, c) not in groups:
+                print(f'step {k}: car {c} has no recorded step (other physics path?)')
+                bad = True
+                break
+            if (k, c) not in groups:
+                continue
+            d, got, ref = compare(race, m, k, c)
+            if len(d):
+                print(f'step {k} car {c}: {len(d)} fields differ before the step, first', [hex(4 * int(x)) for x in d[:8]])
+                for x in d[:4]:
+                    print(f'   +{4 * int(x):#x}: sim {got[x]:#010x} engine {ref[x]:#010x}')
+                bad = True
+                break
+            if stepping:
+                race.step(c, groups[(k, c)]['dt'])
+        if bad:
             break
-        if m.f32(R.G_DT) > 0.0:
-            race.step(car, groups[k]['dt'])
         R.after_physics(m)
         ok += 1
-    print(f'{ok}/{len(keys)} steps identical from the race start, all from the files, {time.time() - t0:.0f}s')
+    print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
     return ok == len(keys)
 
 
