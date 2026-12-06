@@ -274,7 +274,8 @@ mesh types and driver record for every tried variant (options hidt/norm and REFU
 camera and game modes, bump option, other car, unknown car name, driver tunings). The
 meshes match the game's except the vertex light (set at render time), texture handles
 (the game has registered more textures by then), padding and unused corner slots.
-Not yet compared with a real race start: the recordings start at step 300.
+Compared with a real race start (run5, recorded from step 0) through the emulated
+session start, see below.
 
 `check` starts from the car record of the first recorded step, feeds in the fields the
 race logic and the driver AI write between two steps (`sim.INPUTS`, from the
@@ -298,7 +299,22 @@ original run in the emulator on fuzzed engine states (every written byte, 3000-7
 trials each, multi-car for the AI with all pit states and overtaking; a deliberately
 broken port is caught). `drive` runs the recorded race in a closed loop: the inputs
 are no longer fed in, race.py computes them, and every frame's whole car record is
-compared with the recording: 1499/1499 frames bit-identical, about 3 ms per frame.
+compared with the recording: 1499/1499 frames bit-identical, about 3 ms per frame, on
+both recordings (run5 starts at the race's first physics step, so it covers the start
+countdown and the start). The countdown / finish clock (0x422bd9, 0x422d0e) and the
+item power timers (0x41f9e7: +0x98 timer, +0x90 factor, constants recomputed on change)
+were also compared with the original code ranges on 1500 fuzzed states.
+
+How the frame loop was split into logic and presentation: the original session start
+and frame loop run in the emulator on memory built from the files, with rendering,
+texture upload, sound, music, keyboard / joystick polling and the screen flip skipped,
+and every memory write is attributed to the routine it comes from. Besides the routines
+above, a frame only writes camera / render / timing state and the HUD's 0-100 stopwatch
+(0x4203a7). Running the original session start this way on the file-built memory gives
+car 0's record before step 0 equal to the game's, except the four sound channel handles
+(+0x71c..+0x72c, device-dependent), once the seed before the race is known (it is
+rewound from the recorded one: 9 draws in the car set-up, 2 in the session start, 1 for
+the CD music track).
 
 ```
 .venv\Scripts\python tools\sim.py drive n2_arc.exe <game dir> <run dir>
@@ -315,9 +331,9 @@ second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442
 
 ## Next
 
-* A recording from step 0 (`FromStep=0`, `Snapshot=0`) to compare the built start
-  record with a real race start (other start routines may touch the record before the
-  first step).
+* Port the session start (0x41e710 up to the frame loop: clocks, grid with lateral
+  offsets, first frame) and check it against the emulated original; then `start` runs a
+  whole race from the files.
 * The race session (set-up globals from the files, start countdown), so `start` drives
   on its own; then several cars from a recording with more drivers.
 * Replace the original step in a live race through the DLL.

@@ -8,13 +8,14 @@ Per frame, after every car's physics step (after_physics):
     stop logic 0x4290f0 per car (not in mode 4);
 then at the start of the next frame (before_physics; frame time dt in 0x4d404c and
 0x4d4650, race time 0x4d4048 += dt):
+    start countdown / finish clock (0x422bd9, 0x422d0e), item power timers 0x41f9e7,
     slipstream 0x43a060, road-relative extents 0x428ee0, the mode-4 rivalry every
     0.5 s, then per car: clear start flag 0x40000, the driver AI 0x429570 (speed plan
     0x42ba30, brake distance 0x429490, pit lane states 1-5, traffic, overtaking,
     lane choice and steering, pedals) or, for the player, nothing yet (0x428340).
 
-Not ported: the session set-up and loop around it (start countdown, keys, replay,
-network, HUD), the player's controls 0x428340, the wreck path (flag 0x20000), the
+Not ported: the session set-up before the first frame (0x41e710..0x41ed43: grid,
+clocks), the loop's keys, pause, replay, network, HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
 other physics step 0x438700 (flag 0x80000) and the sound / speech engine 0x442b50
 (sound_event is a hook; speech raises when the speech option 0x40 is on).
 
@@ -161,7 +162,7 @@ def road_distance(m, x, y, z, idx):
 
 G_DT, G_DT2, G_TIME = 0x4d404c, 0x4d4650, 0x4d4048     # physics dt, frame dt, race time
 G_PLAYER, G_MODE, G_LAPS = 0x4ab8c0, 0x4ab894, 0x4ab818
-G_FINISHED, G_NFINISHED, G_END = 0x4ab86c, 0x4ab8b8, 0x4ab814
+G_FINISHED, G_WRECKED, G_END = 0x4ab86c, 0x4ab8b8, 0x4ab814   # finished cars, wrecked cars (flag 0x20000), countdown / end clock
 G_LAP_LEN = 0x4af530
 DRIVERS, DRIVER_SIZE = 0x4c5b2c, 372
 FL = 0xa8                                               # car state flags (u32)
@@ -177,7 +178,7 @@ def lap_update(m, c):
     n = m.i32(CAR_COUNT)
     if c == m.i32(G_PLAYER) and not m.u32(a + FL) & 0x41000 and m.i32(G_MODE) == 0:
         pos = m.i32(a + 0x14)
-        if pos >= n - m.i32(G_NFINISHED):
+        if pos >= n - m.i32(G_WRECKED):
             gap = 0.0
             for o in range(n):
                 if m.i32(_car(o) + 0x14) == pos - 1:
@@ -368,7 +369,7 @@ def ranking(m):
     m.put_f32(G_CATCHUP, f(f(200.0 - t * 160.0) / 3.6))
 
 
-G_PIT_FROM, G_PIT_TO = 0x4b2d5c, 0x4b2d60               # pit lane: distances along the lap
+G_PIT_FROM, G_PIT_TO = 0x4b2d5c, 0x4b2d60               # repair area: distances along the lap
 G_PIT_RIGHT, G_PIT_LEFT = 0x4b2da4, 0x4b2d9c            # and its edges across the road
 G_MSG_TIME, G_MSG = 0x4ab880, 0x4ab808                  # HUD message (0x422f20)
 
@@ -545,7 +546,7 @@ def speed_plan(m, a):
             s0 = f(m.f32(G_LAP_LEN) - s0)
 
 
-G_PIT_IN, G_PIT_STOP, G_PIT_OUT, G_PIT_EXIT = 0x4b2d50, 0x4b2d58, 0x4b2d64, 0x4b2d68   # pit lane marks
+G_PIT_IN, G_PIT_STOP, G_PIT_OUT, G_PIT_EXIT = 0x4b2d50, 0x4b2d58, 0x4b2d64, 0x4b2d68   # pit entry start/end, exit start/end
 G_PIT_SIDE = 0x4b2da0                                   # pit lane side (lateral target), 0 = no pit lane
 G_PIT_LAST = 0x4ab800                                   # race distance after which no car pits
 G_VIEW = 0x4af498                                       # car the camera follows
@@ -1242,10 +1243,11 @@ def _pedals(m, a, dt):
 
 # ---------------------------------------------------------------- frame order
 def after_physics(m):
-    """0x42013c..0x42019f and 0x4219d1: after every car's physics step: road point
-    +0xec, offset across the road +0x414, laps and timers, positions, pit stops."""
+    """0x41ffc2..0x42019f and 0x4219d1: after every car's physics step: wrecked-car count,
+    road point +0xec, offset across the road +0x414, laps and timers, positions, pit stops."""
     env = ph.Env(mem=m)
     n = m.i32(CAR_COUNT)
+    m.put_u32(G_WRECKED, sum(1 for c in range(n) if m.u32(_car(c) + FL) & 0x20000))   # 0x41ffc2
     for c in range(n):
         a = _car(c)
         x, y, z = m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4)
@@ -1259,14 +1261,70 @@ def after_physics(m):
             pit_stop(m, c)
 
 
+G_SESSION_END = 0x4ab838     # i16 per player slot: != 0 ends the race loop
+
+
+def race_clock(m):
+    """0x422bd9 and 0x422d0e (frame end, after the next frame time is set): the start
+    countdown G_END (< 0) runs up to 0; once the race is over (G_END > 0, set by the lap
+    logic) it keeps counting, and 10 s later the player slot's end word is set."""
+    if m.f32(G_END) < 0.0:
+        m.put_f32(G_END, f(m.f32(G_DT2) + m.f32(G_END)))
+        if not m.f32(G_END) < 0.0:
+            m.put_f32(G_END, 0.0)
+    if m.f32(G_END) > 0.0:
+        m.put_f32(G_END, f(m.f32(G_DT2) + m.f32(G_END)))
+        if m.f32(G_END) > 10.0:
+            o = G_SESSION_END + 2 * m.i16(0x4d3e40)
+            if m.i16(o) == 0:
+                m.write(o, (0xffff).to_bytes(2, 'little'))
+
+
+class _World:                 # what cars._car_constants needs (typed + raw memory)
+    def __init__(self, m):
+        self.m, self.mem = m, m.m
+
+
+def power_timers(m):
+    """0x41f9e7..0x41fac0, per car: the item timer +0x98 (seconds, counts down to 0)
+    sets the power factor +0x90: 0.5 while it runs, ramping back to 1.0 over its first
+    and last second; 1.0 without it. A changed factor (+0x94 = last) recomputes the
+    car's constants (0x4253c0, cars.py)."""
+    import cars
+    dt = m.f32(G_DT)
+    for c in range(m.i32(CAR_COUNT)):
+        a = _car(c)
+        t = m.f32(a + 0x98)
+        if t > 0.0:
+            t = f(t - dt)
+            if t < 0.0:
+                t = 0.0
+            m.put_f32(a + 0x98, t)
+            k = 0.5
+            if t > 14.0:
+                k = f(1.0 - (15.0 - t) * 0.5)
+            if t < 1.0:
+                k = f(1.0 - t * 0.5)
+            m.put_f32(a + 0x90, k)
+        else:
+            m.put_u32(a + 0x90, 0x3f800000)
+        x, y = m.f32(a + 0x90), m.f32(a + 0x94)
+        if x == x and y == y and x != y:                 # fcomp: C3 on equal or NaN
+            m.put_u32(a + 0x94, m.u32(a + 0x90))
+            cars._car_constants(_World(m), c)
+
+
 def before_physics(m, dt):
-    """Start of a frame: frame time dt, race clock, slipstream 0x43a060, road extents
+    """Start of a frame: frame time dt, race clock, start countdown and finish clock
+    (race_clock), item power timers (power_timers), slipstream 0x43a060, road extents
     0x428ee0, game mode 4 rivalry (0x41fad8), the start flag 0x40000 and each
     computer car's driver 0x429570 (0x41fbe5..0x41ff53). The player's car (0x4ab8c0)
     keeps the inputs set from outside."""
     m.put_f32(G_DT, dt)
     m.put_f32(G_DT2, dt)
     m.put_f32(G_TIME, f(m.f32(G_TIME) + dt))
+    race_clock(m)
+    power_timers(m)
     slipstream(m)
     road_extents(m)
     n, pl = m.i32(CAR_COUNT), m.i32(G_PLAYER)
@@ -1305,6 +1363,6 @@ def before_physics(m, dt):
 # not ported yet) computes from the track and the game options; `sim.py drive`
 # takes them from a recording.
 RACE_SETUP = [G_LAPS, 0x4ab88c, 0x4d3e48, 0x4d3e4c, G_LAP_LEN, G_GRIP, G_PIT_LAST, G_TIME, G_END,
-              G_PIT_IN, 0x4b2d54, G_PIT_STOP, G_PIT_FROM, G_PIT_TO, G_PIT_OUT, G_PIT_EXIT,
+              G_PIT_IN, G_PIT_STOP, G_PIT_FROM, G_PIT_TO, G_PIT_OUT, G_PIT_EXIT,
               G_PIT_LEFT, G_PIT_SIDE, G_PIT_RIGHT, 0x4ab874, 0x4ab868, 0x4ab84c, 0x4ab89c,
-              G_MODE, G_VIEW, G_CATCHUP, G_FINISHED, G_NFINISHED, 0x4ab8b0]
+              G_MODE, G_VIEW, G_CATCHUP, G_FINISHED, G_WRECKED, 0x4ab8b0]

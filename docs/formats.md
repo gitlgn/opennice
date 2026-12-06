@@ -292,12 +292,22 @@ MBTR OIF→LWO converter reads it the same way (see "Related games").
 
 * `<level>.txt` (read by the level loader, lines as in `TXExtra.txt`, values
   comma-separated):
-  * `#TANK`, the pit lane: line 1 = left edge, lane side, right edge across the road
-    (negated and swapped on mirrored tracks); line 2 = six distances along the lap
-    (entry, stop, lane from, lane to, out, exit). No section = no pit lane.
+  * `#TANK`, the pit lane (repair stop): line 1 = X1 left edge of the repair area, X2
+    the lane the computer cars drive in when they pit, X3 right edge (across the road;
+    negated and swapped on mirrored tracks); line 2 = Z1/Z2 start/end of the entry,
+    Z3/Z4 start/end of the repair area, Z5/Z6 start/end of the exit (distances along the
+    lap). No section = no pit lane. (Meanings as in Dirk Plate's TrackEdit tutorial, 1999;
+    addresses 0x4b2d9c/a0/a4 and 0x4b2d50/58/5c/60/64/68.)
   * `#TUNN`: one `from,to` pair of road-point indices per line; points from..to−1
-    are tunnels (road point word +0x66 = 1: drawn as tunnel, no overtaking by the AI).
+    are tunnels (road point word +0x66 = 1): no rain or snow there, drawn as tunnel,
+    and the computer cars do not overtake.
     Reading stops at `to < from` or at the next `#` line.
+* A broken level text makes the loader stop with an `ExtraTxt` error (0x4b2d94).
+* `strecken.txt` (game folder): the track list, `<level>,<long name>`, at most 4 levels
+  per scenario.
+* In-game debug display (tutorial): typing `buggyboy` while driving, then `i` / `d`,
+  shows RoadX / RoadZ (offset across the road, distance along the lap) and PATHI (road
+  point index); the frame loop's debug text block at 0x422b60.
 * `TXExtra.txt`: surface physics per texture name, e.g.
   `asphalt,80,0,0.4` or `gras,0,3,2.0,0.15,0.7,0.3`.
 * `Sounds.txt`: ambient sound list (`file.wav,flags…,volume,range`).

@@ -511,14 +511,15 @@ def load_object_types(w, syn, names, first=0, flip=False):
             load_mesh(w, syn.get(entries[key]), n, first + k, flip)
 
 
-PIT_EDGES = (0x4b2d9c, 0x4b2da0, 0x4b2da4)        # left edge, lane side (0 = none), right edge
-PIT_MARKS = (0x4b2d50, 0x4b2d58, 0x4b2d5c, 0x4b2d60, 0x4b2d64, 0x4b2d68)   # distances along the lap
+PIT_EDGES = (0x4b2d9c, 0x4b2da0, 0x4b2da4)        # repair area left edge, AI pit lane (0 = none), right edge
+PIT_MARKS = (0x4b2d50, 0x4b2d58, 0x4b2d5c, 0x4b2d60, 0x4b2d64, 0x4b2d68)   # entry start/end, repair start/end, exit start/end
 
 
 def load_pits(w, text):
     """0x43033b: the level text's #TANK section (pit lane), mirror off. Line 1: the lane's
-    left edge, side and right edge across the road; line 2: six marks along the lap
-    (entry, stop, lane from, lane to, out, exit). 0x4b2da0 = 0 (no pit lane) otherwise."""
+    repair area's left edge, the lane computer cars use, the right edge (across the road);
+    line 2: six marks along the lap (entry start/end, repair area start/end, exit
+    start/end). 0x4b2da0 = 0 (no pit lane) otherwise."""
     w.m.put_f32(PIT_EDGES[1], 0.0)
     lines = text_lines(text)
     if '#TANK' not in lines:
