@@ -350,8 +350,44 @@ the CD music track).
 
 Not ported yet: the loop's keys, replay,
 network, HUD, the player's controls 0x428340, the wreck path (car flag 0x20000), the
-second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442b50;
-`race.sound_event` is a hook, speech option 0x40 raises).
+second physics step 0x438700 (flag 0x80000), the sound / speech engine (0x442b50;
+`race.sound_event` is a hook) and the computer drivers' item use 0x42c0f0 (`race.ai_items`
+raises when the items option 0x40 is on).
+
+Items (options word bit 0x40, off in all recordings so far: 0x32fbbd). With it on,
+0x44a1d0 gives each driver 22 item slots of 8 bytes at driver +0x96 (i16 state: -1
+empty, 0 ready, 1 in use, -2 used up, -3 none left; i16 count from the table 0x46e358;
+i16 uses, >= 100 ends it; i16 kind), 8 of them with kinds 1..7. The frame's tail
+(0x421990..0x4219cc, after the ranking, before the pit stops; `race.frame_tail` in
+`after_physics`) runs the item routine 0x443fa0 (`race.item_frame`), then moves a row of
+object pools, then the player's target lock 0x447d00 (`race.target_lock`). Per car with
+items (+0x3dc > 0, not flag 0x80000) the slots in use do: 0 and 3 an effect object every
+1/6 s from 8 units ahead (0x447050, `race.effect_spawn`; kind 1 scatters the direction
+with 3 random draws), 4 for 5 s a box test against the other cars within 100 units that
+sets their flag 0x10000 (hit from ahead) or 0x8000 and ends the item, 9 after 7 s clears
+the car's flags 0x18000, 10 a 5 s timer, 11 for 5 s velocity += forward * dt * -19.62. A
+slot not in use with no count left becomes -3, and its sound channel is released.
+`race.item_use` is 0x443ef0 (firing stops slot 0 or 3). Sound (0x452580..0x452b70) and
+replay events (0x43b610, 0x43b6b0) go to an `fx(name, *args)` hook; network calls raise.
+Compared with the original in the emulator (sound / replay calls stubbed and logged) on
+12,600 fuzzed states (1,500 hits, 4,000 effect spawns): memory and the logged calls
+equal; the first draft walked the four box corners in the wrong order, which only the
+logged hit position showed. Broken
+variants (no hits, a changed scatter draw, no item use, other refill counts, another
+crosshair) are caught.
+
+The same tail first ages the dust / smoke particles (0x411460, `race.dust_frame`) and
+the sparks (0x411020, `race.spark_frame`) that the physics step spawns. They belong to
+the race state: `physics.spawn_particle` draws 2 random numbers per particle, but only
+while the 256-slot pool has room, so without freeing dead particles a long race would
+fill the pool, stop those draws and drift from the game (in a 3-lap 4-car race the dust
+pool peaks at 154). Both compared with the original on 2,200 fuzzed pools: equal.
+The other pools are not ported: effect objects 0x4c47f0 (0x447210), track objects
+0x4c42a4 (0x4461e0), 0x4c3194 (0x444ef0), 0x4c42a8 (0x4454d0), track items 0x4c47f4
+(0x413240), 0x49930c (0x413620), 0x4a3a80 (0x413840), 0x49ca8c (0x413350), and 0x412a70
+with the setting 0x485724; `frame_tail` raises when one is in use (none is in the
+recordings), so a race where item slot 0 or 3 fires stops there. The lock-on search of
+0x447d00 (crosshair kinds 2 / 3 with 2+ cars) raises too.
 
 Several cars: `[test] Cars=MARK6,LEMAN,PANTH` in `open2h.ini` adds AI drivers 1.. to the
 record-lap race (the hook writes their car codes and patches the mode's driver count,
@@ -407,6 +443,8 @@ race to the finish has no recording to compare with.
 
 * A longer multi-car recording (whole race: pit stops, finish order) with the wall
   clock logged per frame for the music poll.
-* The item routine 0x443fa0 (items on), the player's controls 0x428340, the wreck path,
-  the second physics step 0x438700.
+* Items on: the object pools after the item routine (effect objects 0x447210, track
+  objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
+  0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
+* The player's controls 0x428340, the wreck path, the second physics step 0x438700.
 * Replace the original step in a live race through the DLL.

@@ -20,8 +20,12 @@ game).
 
 Not ported: the loop's keys, pause, replay, network,
 HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
-other physics step 0x438700 (flag 0x80000) and the sound / speech engine 0x442b50
-(sound_event is a hook; speech raises when the speech option 0x40 is on).
+other physics step 0x438700 (flag 0x80000), the sound / speech engine 0x442b50
+(sound_event is a hook) and the computer drivers' item use 0x42c0f0 (ai_items raises
+when the items option 0x40 is on). Items (option 0x40): item_frame 0x443fa0, item_use
+0x443ef0 and effect_spawn 0x447050 are ported; the object pools they feed are not
+(frame_tail raises when one is in use). The frame's tail also ages the physics step's
+dust particles and sparks (dust_frame 0x411460, spark_frame 0x411020).
 
 Each routine works on engine memory (physics.Mem) like the original.
 """
@@ -564,14 +568,15 @@ def sound_event(m, c):
     """0x442b50 (car sound / driver speech): outside the simulation, a hook only."""
 
 
-def speech(m, a):
-    """0x42c0f0: driver comments (option 0x40). Only the entry checks are modelled."""
+def ai_items(m, a):
+    """0x42c0f0: a computer driver's item use (fires via 0x443ef0; option 0x40 = items).
+    Only the entry checks are modelled."""
     if not m.u32(G_OPTIONS) & 0x40 or m.i32(CAR_COUNT) < 2:
         return
     lim = 8.0 if m.i32(G_MODE) == 4 else 15.0
     if not m.f32(G_TIME) >= lim:
         return
-    raise NotImplementedError('driver speech (option 0x40) is not modelled')
+    raise NotImplementedError("computer drivers' item use 0x42c0f0 (option 0x40) is not ported")
 
 
 def _gap(m, other, me):
@@ -717,7 +722,7 @@ def driver_ai(m, c):
             if m.i32(G_MODE) == 4:
                 _hunt(m, a, me, n)
         _traffic(m, a, me, n, D)
-    speech(m, a)
+    ai_items(m, a)
     _lane_and_steer(m, a, dt)
     _pedals(m, a, dt)
 
@@ -1249,9 +1254,10 @@ def _pedals(m, a, dt):
 
 
 # ---------------------------------------------------------------- frame order
-def after_physics(m):
-    """0x41ffc2..0x42019f and 0x4219d1: after every car's physics step: wrecked-car count,
-    road point +0xec, offset across the road +0x414, laps and timers, positions, pit stops."""
+def after_physics(m, fx=None):
+    """0x41ffc2..0x42019f and 0x421990..0x4219d1: after every car's physics step: wrecked-car
+    count, road point +0xec, offset across the road +0x414, laps and timers, positions, the
+    frame's tail (frame_tail: items, object pools, target lock; fx as for item_frame), pit stops."""
     env = ph.Env(mem=m)
     n = m.i32(CAR_COUNT)
     m.put_u32(G_WRECKED, sum(1 for c in range(n) if m.u32(_car(c) + FL) & 0x20000))   # 0x41ffc2
@@ -1263,6 +1269,7 @@ def after_physics(m):
         m.put_f32(a + 0x414, f(road_offset(m, x, y, z, r)))
         lap_update(m, c)
     ranking(m)
+    frame_tail(m, fx)
     if m.i32(G_MODE) != 4:
         for c in range(n):
             pit_stop(m, c)
@@ -1541,6 +1548,352 @@ def item_slots(m):
                 v = j
                 break
         m.write(0x4ab850 + 2 * k, struct.pack('<h', v))
+
+
+# ---- Items (option 0x40) ------------------------------------------------------------
+# Each driver has 22 item slots of 8 bytes at driver +0x96 (DRV_SLOTS + 372 * car):
+# i16 state (-1 empty, 0 ready, 1 in use, -2 used up, -3 none left), i16 count,
+# i16 'uses' (>= 100 ends the item), i16 kind. 0x44a1d0 fills them when the items
+# option 0x40 is on. Only slots 0, 3, 4, 9, 10 and 11 do anything while in use:
+#   0, 3   every 1/6 s an effect object (0x447050, kind 0 / 1) from 8 units ahead
+#   4      for 5 s: hits cars within 10 units (box test), flag 0x10000 / 0x8000
+#   9      7 s, then clears the car's flags 0x18000 (+ HUD message for the camera car)
+#   10     5 s timer only
+#   11     5 s: velocity += forward (+0xf4/+0x100/+0x10c) * dt * -19.62
+DRV_SLOTS = 0x4c5bc2                                    # cars.DRIVERS + 0x96
+G_FX_COUNT, G_FX, FX_SIZE = 0x4c47f0, 0x4c47f8, 0x48   # effect objects (max 32), moved by 0x447210
+G_PICKUPS, G_PICKUP, PICKUP_SIZE = 0x4c42a4, 0x4c42b0, 0x54   # 16 track objects; +6 i16 car
+G_DEBUG = 0x4d4658                                      # debug bits (bit 0: endless items)
+ITEM_COUNTS = 0x46e358                                  # i16 [22]: each slot's full count (exe data)
+# per active slot: (sound channel field, network object field)
+_ITEM_CH = {0: (0x740, 0x75c), 3: (0x744, 0x760), 4: (0x748, 0x764),
+            11: (0x74c, 0x768), 10: (0x750, 0x76c), 9: (0x754, 0x770)}
+
+
+def no_fx(name, *args):
+    """Default for the presentation calls of the item code (sound 0x452xxx, replay
+    events 0x43b610 / 0x43b6b0): nothing happens, no sound channel is free."""
+    return -1 if name == 'sound_start' else None
+
+
+def hud_message(m, text):
+    """0x422f20: show the text (pointer) for 4 s."""
+    m.put_u32(G_MSG_TIME, 0x40800000)
+    m.put_u32(G_MSG, text)
+
+
+def _w16(m, a, v):
+    m.write(a, struct.pack('<h', (v + 0x8000) % 0x10000 - 0x8000))
+
+
+def effect_spawn(m, x, y, z, dx, dy, dz, kind, car, road, mat):
+    """0x447050: a new effect object (first free one of 32; none when 32 are in use):
+    i16 kind, i16 car, i16 road point, position +8, velocity +0x14 = direction * 300,
+    +0x20 = 0.4, the car's 3x3 matrix (9 floats from mat) at +0x24. Kind 1 scatters
+    the direction by up to +-0.032 per axis (3 random draws) and normalises it."""
+    if m.i32(G_FX_COUNT) >= 32:
+        return
+    for i in range(32):
+        e = G_FX + FX_SIZE * i
+        if m.i16(e) < 0:
+            break
+    else:
+        return
+    if kind == 1:
+        dx = f(((_rand(m) & 0xff) - 0x80) * 0.00025 + dx)
+        dy = f(((_rand(m) & 0xff) - 0x80) * 0.00025 + dy)
+        dz = f(((_rand(m) & 0xff) - 0x80) * 0.00025 + dz)
+        n = f(_sqrt(dx * dx + dy * dy + dz * dz))
+        dx, dy, dz = f(ph._div(dx, n)), f(ph._div(dy, n)), f(ph._div(dz, n))
+    m.put_u32(G_FX_COUNT, (m.i32(G_FX_COUNT) + 1) & 0xffffffff)
+    _w16(m, e, kind)
+    _w16(m, e + 2, car)
+    m.put_f32(e + 0x14, f(dx * 300.0))
+    m.put_f32(e + 0x18, f(dy * 300.0))
+    m.put_f32(e + 0x1c, f(dz * 300.0))
+    m.put_f32(e + 8, x)
+    m.put_f32(e + 0xc, y)
+    m.put_f32(e + 0x10, z)
+    m.write(e + 0x24, m.read(mat, 36))
+    _w16(m, e + 4, ph._i32(road))
+    m.put_f32(e + 0x20, f(120.0 / 300.0))
+
+
+def item_use(m, c):
+    """0x443ef0: car c fires its current item (+0x3da): an in-use slot 0 or 3 stops."""
+    j = m.i16(_car(c) + 0x3da)
+    if j < 0:
+        return
+    s = DRV_SLOTS + 372 * c + 8 * j
+    if m.i16(s) == 1 and j <= 21 and j in (0, 3):
+        _w16(m, s, 0)
+
+
+def _item_hits(m, c, a, s, fx):
+    """0x4444bc..0x44488f (slot 4): every other car whose box (4 bottom corners at the
+    height of its +0x13c + +0x154, all grown by +0x18c) reaches into this car's box
+    within 100 units gets flag 0x10000 (hit from the front half) or 0x8000; a new
+    hit plays sound 0xc, logs a replay event and ends the item (state 0)."""
+    n = m.i32(CAR_COUNT)
+    F = m.f32
+    for o_i in range(n):
+        if o_i == c:
+            continue
+        o = _car(o_i)
+        dx, dy, dz = f(F(o + 0xac) - F(a + 0xac)), f(F(o + 0xb0) - F(a + 0xb0)), f(F(o + 0xb4) - F(a + 0xb4))
+        if dx * dx + dy * dy + dz * dz >= 10000.0:
+            continue
+        g = F(o + 0x18c)
+        L30, L20 = f(F(a + 0x6c) + g), f(F(a + 0x74) + g)
+        L1c, L24 = f(F(a + 0x70) - g), f(F(a + 0x18c) + g)
+        h = f(F(o + 0x13c) + F(o + 0x154) + g)
+        for k in range(4):
+            if k & 2:
+                u, w = F(o + 0x144), F(o + 0x14c)
+            else:
+                u, w = F(o + 0x138), F(o + 0x140)
+            if not k & 1:
+                u = -u
+            px = f(h * F(o + 0xf4) + w * F(o + 0xf8) + F(o + 0xf0) * u + F(o + 0xac))
+            py = f(u * F(o + 0xfc) + h * F(o + 0x100) + w * F(o + 0x104) + F(o + 0xb0))
+            pz = f(w * F(o + 0x110) + u * F(o + 0x108) + h * F(o + 0x10c) + F(o + 0xb4))
+            rx, ry, rz = f(px - F(a + 0xac)), f(py - F(a + 0xb0)), f(pz - F(a + 0xb4))
+            lx = f(rz * F(a + 0x108) + ry * F(a + 0xfc) + F(a + 0xf0) * rx)
+            lz = f(rz * F(a + 0x10c) + ry * F(a + 0x100) + rx * F(a + 0xf4))
+            ly = f(rx * F(a + 0xf8) + rz * F(a + 0x110) + ry * F(a + 0x104))
+            if not lz >= 0.0 or lz >= L24 or lx >= L30 or not lx > -L30 or ly >= L20 or not ly > L1c:
+                continue
+            side = ((F(a + 0xac) - F(o + 0xac)) * F(o + 0xf0) + (F(a + 0xb0) - F(o + 0xb0)) * F(o + 0xfc)
+                    + (F(a + 0xb4) - F(o + 0xb4)) * F(o + 0x108))
+            bit = 0x10000 if f(side) >= 0.0 else 0x8000
+            fl = m.u32(o + FL)
+            if fl & bit == bit:
+                break
+            m.put_u32(o + FL, fl | bit)
+            if m.u32(G_NET_HOST):
+                raise NotImplementedError('network item hit (0x44c910, 0x44bf30) is not ported')
+            ch = fx('sound_start', 0xc, 0, 2)                    # 0x452580
+            if ch >= 0:
+                fx('sound_pos', ch, px, py, pz)                  # 0x452b70
+                fx('sound_volume', ch, 40.0)                     # 0x4527b0
+                fx('sound_pitch', ch, 1.0)                       # 0x452800
+            fx('replay_sound', 0xc, px, py, pz, 40.0, 1.0)       # 0x43b610
+            _w16(m, s, 0)
+            break
+
+
+def item_frame(m, fx=None):
+    """0x443fa0 (render part of the frame, after the ranking): per car with items
+    (+0x3dc > 0, not flag 0x80000): +0x578 = 1 if the first item slot is 20 and a
+    track object (pickup pool) belongs to the car; then the 22 slots: those in use
+    run their effect (see above); any slot not in use with 'uses' >= 100 is used up
+    (-2), with no count left it is -3, and its sound channel / network object are
+    released. Debug bit 0 refills the counts. fx: presentation calls (no_fx)."""
+    fx = fx or no_fx
+    dt = m.f32(G_DT)
+    dbg = m.m.read(G_DEBUG, 1)[0] & 1
+    for c in range(m.i32(CAR_COUNT)):
+        a = _car(c)
+        if m.u32(a + FL) & 0x80000 or m.i16(a + 0x3dc) <= 0:
+            continue
+        _w16(m, a + 0x578, 0)
+        if m.i16(a + 0x3da) == 0x14 and m.i32(G_PICKUPS) > 0:
+            for i in range(16):
+                e = G_PICKUP + PICKUP_SIZE * i
+                if m.i16(e) >= 0 and m.i16(e + 6) == c:
+                    _w16(m, a + 0x578, 1)
+                    break
+        for j in range(22):
+            s = DRV_SLOTS + 372 * c + 8 * j
+            st = m.i16(s)
+            if st < 0:
+                if dbg and st == -3:
+                    _w16(m, s, 0)
+                continue
+            if st == 1 and j in _ITEM_CH:
+                ch = m.i32(a + _ITEM_CH[j][0])
+                if ch >= 0:
+                    fx('sound_pos', ch, m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4))
+                if j in (0, 3):
+                    t = f(m.f32(a + 0x4ec) - dt)
+                    m.put_f32(a + 0x4ec, t)
+                    if not t > 0.0:
+                        while True:
+                            m.put_f32(a + 0x4ec, f(m.f32(a + 0x4ec) - -0.16666666666666666))
+                            x = f(m.f32(a + 0xac) - m.f32(a + 0xf4) * -8.0)
+                            y = f(m.f32(a + 0xb0) - m.f32(a + 0x100) * -8.0)
+                            z = f(m.f32(a + 0xb4) - m.f32(a + 0x10c) * -8.0)
+                            effect_spawn(m, x, y, z, m.f32(a + 0xf8), m.f32(a + 0x104), m.f32(a + 0x110),
+                                         0 if j == 0 else 1, c, m.u32(a + 0xec), a + 0xf0)
+                            _w16(m, s + 2, m.i16(s + 2) - 1)
+                            if m.i16(s + 2) <= 0:
+                                _w16(m, s, 0)
+                            if m.u32(a + FL) & 0x21000:
+                                _w16(m, s, 0)
+                            if m.f32(a + 0x4ec) > 0.0:
+                                break
+                else:
+                    o, lim = {10: (0x4f8, 5.0), 9: (0x4fc, 7.0), 11: (0x4f4, 5.0), 4: (0x4f0, 5.0)}[j]
+                    t = f(dt + m.f32(a + o))
+                    m.put_f32(a + o, t)
+                    if t >= lim:                                  # fcomp, C0 clear (NaN counts as less)
+                        _w16(m, s, 0)
+                        if j == 9:
+                            m.put_u32(a + FL, m.u32(a + FL) & 0xfffe7fff)
+                            if c == m.i32(G_VIEW):
+                                hud_message(m, 0x46d950)
+                    elif j == 11:
+                        k = f(dt * -19.62)
+                        for v, d in ((0x114, 0xf4), (0x118, 0x100), (0x11c, 0x10c)):
+                            m.put_f32(a + v, f(m.f32(a + d) * k + m.f32(a + v)))
+                    elif j == 4:
+                        _item_hits(m, c, a, s, fx)
+            if m.i16(s + 4) >= 100:
+                _w16(m, s, -2)
+            if m.i16(s) == 1:
+                continue
+            if dbg:
+                _w16(m, s + 2, m.i16(ITEM_COUNTS + 2 * j))
+            if m.i16(s + 2) <= 0:
+                _w16(m, s, -3)
+            if j in _ITEM_CH:
+                cf, nf = _ITEM_CH[j]
+                ch = m.i32(a + cf)
+                if ch >= 0:
+                    fx('sound_stop', ch)                               # 0x452760
+                    fx('replay_stop', -1, ch, m.u32(a))                # 0x43b6b0
+                    m.put_u32(a + cf, 0xffffffff)
+                if m.u32(a + nf):
+                    raise NotImplementedError('network item release (0x44bfb0) is not ported')
+
+
+G_LOCK, G_CROSSHAIR = 0x4c3190, 0x4c42ac              # player's locked target car, crosshair kind
+_CROSSHAIR = {0: 1, 3: 1, 8: 1, 6: 3, 7: 3, 13: 2, 14: 2, 15: 2, 16: 2, 17: 2, 18: 2, 19: 2, 21: 2}
+
+
+def target_lock(m):
+    """0x447d00: the player's current item (slot +0x3da, not empty) sets the
+    crosshair kind (1 plain, 2 / 3 lock-on); no target is locked. The lock-on
+    search over the other cars (kinds 2 and 3 with 2+ cars) is not ported."""
+    m.put_u32(G_LOCK, 0xffffffff)
+    m.put_u32(G_CROSSHAIR, 0)
+    p = m.i32(G_PLAYER)
+    if p < 0:
+        return
+    j = m.i16(_car(p) + 0x3da)
+    if j < 0 or m.i16(DRV_SLOTS + 372 * p + 8 * j) < 0 or j > 21 or j not in _CROSSHAIR:
+        return
+    k = _CROSSHAIR[j]
+    m.put_u32(G_CROSSHAIR, k)
+    if k & 2 and m.i32(CAR_COUNT) >= 2:
+        raise NotImplementedError('player target lock-on (0x447d9c) is not ported')
+
+
+DUST, DUST_SIZE, G_DUST_COUNT = 0x49cc50, 0x30, 0x4a3a7c        # 256 particles (physics.spawn_particle)
+G_SPARK_COUNT = 0x4a3a78                                        # 256 sparks of 0x34 at physics.SPARKS
+G_PARTICLES_ON = 0x4e2cf8
+
+
+def _fmod(a, b):
+    """CRT fmod (0x45c3c0) on doubles: NaN for a zero divisor or an infinite dividend."""
+    if b == 0.0 or a != a or b != b or math.isinf(a):
+        return math.nan
+    return math.fmod(a, b)
+
+
+def dust_frame(m):
+    """0x411460: every live dust / smoke particle (u16 +0 != 0; the first count ones):
+    velocity +0x10 damped by dt and lifted (+3 dt upward on y), position += v dt,
+    spin angle +0x28 += +0x2c dt (mod 2 pi, 0x4c5afc), life +0x20 -= dt; a particle
+    whose life drops below 0 is freed (count 0x4a3a7c - 1). A full pool (256) makes
+    spawn_particle skip, and with it its 2 random draws."""
+    if not m.u32(G_PARTICLES_ON) or not m.u32(G_DUST_COUNT):
+        return
+    dt = m.f32(G_DT)
+    left = m.u32(G_DUST_COUNT)
+    for i in range(256):
+        p = DUST + DUST_SIZE * i
+        if m.u16(p) == 0:
+            continue
+        vx, vy, vz = m.f32(p + 0x10), m.f32(p + 0x14), m.f32(p + 0x18)
+        vx = f(vx - vx * dt)
+        vz = f(vz - vz * dt)
+        vy = f(vy - vy * dt - dt * -3.0)
+        m.put_f32(p + 4, f(vx * dt + m.f32(p + 4)))
+        m.put_f32(p + 8, f(vy * dt + m.f32(p + 8)))
+        m.put_f32(p + 0x10, vx)
+        m.put_f32(p + 0xc, f(vz * dt + m.f32(p + 0xc)))
+        m.put_f32(p + 0x14, vy)
+        m.put_f32(p + 0x18, vz)
+        m.put_f32(p + 0x28, f(_fmod(m.f32(p + 0x2c) * dt + m.f32(p + 0x28), m.f32(0x4c5afc))))
+        life = f(m.f32(p + 0x20) - dt)
+        m.put_f32(p + 0x20, life)
+        if not life >= 0.0:
+            m.write(p, bytes(2))
+            m.put_u32(G_DUST_COUNT, (m.u32(G_DUST_COUNT) - 1) & 0xffffffff)
+        left = (left - 1) & 0xffffffff
+        if left == 0:
+            return
+
+
+def spark_frame(m):
+    """0x411020: every live spark (u16 +0 != 0; the first count ones): velocity +0x1c
+    damped by 1 % per second and falling (y -= dt), the old position kept at +0x10,
+    position += v dt * 10, life +0x2c -= dt; dead sparks are freed (count 0x4a3a78,
+    written back at the end)."""
+    if not m.u32(G_PARTICLES_ON) or not m.u32(G_SPARK_COUNT):
+        return
+    dt = m.f32(G_DT)
+    n = m.u32(G_SPARK_COUNT)
+    left = n
+    for i in range(256):
+        s = ph.SPARKS + ph.SPARK_SIZE * i
+        if m.u16(s) == 0:
+            continue
+        vx, vy, vz = m.f32(s + 0x1c), m.f32(s + 0x20), m.f32(s + 0x24)
+        vy = f(vy - vy * dt * 0.01)
+        vx = f(vx - vx * dt * 0.01)
+        vz = f(vz - vz * dt * 0.01)
+        m.put_f32(s + 0x24, vz)
+        vy = f(vy - dt)
+        m.put_f32(s + 0x1c, vx)
+        m.write(s + 0x10, m.read(s + 4, 12))
+        m.put_f32(s + 4, f(m.f32(s + 4) - vx * dt * -10.0))
+        m.put_f32(s + 8, f(m.f32(s + 8) - vy * dt * -10.0))
+        life = f(m.f32(s + 0x2c) - dt)
+        m.put_f32(s + 0x20, vy)
+        m.put_f32(s + 0x2c, life)
+        m.put_f32(s + 0xc, f(m.f32(s + 0xc) - vz * dt * -10.0))
+        if not life >= 0.0:
+            m.write(s, bytes(2))
+            n = (n - 1) & 0xffffffff
+        left = (left - 1) & 0xffffffff
+        if left == 0:
+            break
+    m.put_u32(G_SPARK_COUNT, n)
+
+
+# Object pools the frame's tail moves after the items (0x421990..0x4219cc), by count:
+# their routines are not ported; all are empty in the recordings so far (track items
+# 0x4c47f4 are spawned by the physics step only with items on). 0x412a70 runs when
+# the setting 0x485724 is on (off in the recordings).
+_TAIL_AFTER = ((0x4c47f4, 0x413240), (G_FX_COUNT, 0x447210), (G_PICKUPS, 0x4461e0), (0x49930c, 0x413620),
+               (0x4c3194, 0x444ef0), (0x4c42a8, 0x4454d0), (0x4a3a80, 0x413840), (0x49ca8c, 0x413350),
+               (0x485724, 0x412a70))
+
+
+def frame_tail(m, fx=None):
+    """0x421990..0x4219cc (after the ranking, before the pit stops): dust (dust_frame)
+    and sparks (spark_frame), the items (item_frame), the other object pools, the
+    player's target lock (target_lock). A non-empty pool of the others raises: its
+    routine is not ported (effect objects 0x447210 come from item slots 0 and 3)."""
+    dust_frame(m)
+    spark_frame(m)
+    item_frame(m, fx)
+    for g, fn in _TAIL_AFTER:
+        if m.u32(g):
+            raise NotImplementedError('object pool %#x (%#x) is not ported' % (g, fn))
+    target_lock(m)
 
 
 def session_start(m, hooks=None):

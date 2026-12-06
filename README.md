@@ -42,7 +42,9 @@ the original game data.
   everything built from the files: 1500/1500 steps bit-identical to the original.
   `race.race_setup` ports the menu's race set-up (0x423080), so `sim.py start` runs a
   whole AI race (one or more cars) from the game files alone, to the finish. A 4-car
-  recording replays bit-identically for all cars (2999/2999 frames).
+  recording replays bit-identically for all cars (2999/2999 frames). The per-frame item
+  routine (items option, 0x443fa0) is ported and equal to the original in the emulator
+  on fuzzed states; the object pools it feeds are not ported yet.
 
 Format notes: [docs/formats.md](docs/formats.md).
 
