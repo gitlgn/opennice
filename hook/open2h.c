@@ -38,6 +38,8 @@
 #define REC_CAR          0x004d8318u  /* char[32] car code; non-empty enables record mode */
 #define REC_FLAG         0x004d8338u  /* int, forces autopilot in the race setup */
 #define OPT_PCT_A        0x004d3e58u  /* short percent, race setup scale (menu, 0 without it) */
+#define FN_GIVE_ITEMS    0x0044a1d0u  /* void __cdecl give_items(int driver): item slots for the race */
+#define OPT_WORD         0x004d3e3cu  /* u32 race options word (0x40 = items), from the registry */
 #define OPT_GRIP_PCT     0x004d3e5au  /* short percent, global grip scale (menu, 0 without it) */
 #define REC_NDRIVERS_IMM 0x0044a0bau  /* imm32 of 'mov [0x4c66cc], 1' in the record-lap mode */
 #define DRIVERS_BASE     0x004c5b2cu  /* driver records, 372 bytes each, name first */
@@ -459,8 +461,23 @@ static int __cdecl test_main(void)
         *(short *)OPT_PCT_A = (short)ini_int("PercentA", 100);
     if (*(short *)OPT_GRIP_PCT == 0)
         *(short *)OPT_GRIP_PCT = (short)ini_int("GripPercent", 100);
-    hlog("test race: track %s, level %s, car %s, pctA %d, grip %d",
-         track, level, car, *(short *)OPT_PCT_A, *(short *)OPT_GRIP_PCT);
+    {
+        /* bits to set in the options word the race setup reads (0x40 = items) */
+        char opt[32];
+        ini_str("Options", "", opt, sizeof opt);
+        if (opt[0])
+            *(DWORD *)OPT_WORD |= strtoul(opt, NULL, 0);
+    }
+    if (ini_int("Items", 0)) {
+        /* the front end hands items (0x44a1d0) to the player only; give them to every
+           driver of the test race (needs the items option 0x40) */
+        int d, nd = *(int *)REC_NDRIVERS_IMM;
+        for (d = 0; d < nd && d < 8; d++)
+            ((void (__cdecl *)(int))FN_GIVE_ITEMS)(d);
+        hlog("items handed out to %d drivers", nd);
+    }
+    hlog("test race: track %s, level %s, car %s, pctA %d, grip %d, options %08lx",
+         track, level, car, *(short *)OPT_PCT_A, *(short *)OPT_GRIP_PCT, *(DWORD *)OPT_WORD);
 
     ((void_fn)FN_RECORD_LAP)();
 

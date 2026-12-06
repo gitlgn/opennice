@@ -20,9 +20,9 @@ game).
 
 Not ported: the loop's keys, pause, replay, network (with it the other physics step
 0x438700, flag 0x80000: remote cars from received state packets), HUD and camera, the
-player's controls 0x428340, the sound / speech engine 0x442b50
-(sound_event is a hook) and the computer drivers' item use 0x42c0f0 (ai_items raises
-when the items option 0x40 is on). Items (option 0x40): item_frame 0x443fa0, item_use
+player's controls 0x428340 and the item fire routine 0x442b50 (item_fire raises
+when a slot would fire; with items off every slot is empty). The computer drivers'
+item use 0x42c0f0 is ported (ai_items). Items (option 0x40): item_frame 0x443fa0, item_use
 0x443ef0 and effect_spawn 0x447050 are ported; the object pools they feed are not
 (frame_tail raises when one is in use). The frame's tail also ages the physics step's
 dust particles and sparks (dust_frame 0x411460, spark_frame 0x411020).
@@ -565,19 +565,294 @@ G_VIEW = 0x4af498                                       # car the camera follows
 KMH40 = 11.111111                                       # 0x4131c71c: 40 km/h in m/s
 
 
-def sound_event(m, c):
-    """0x442b50 (car sound / driver speech): outside the simulation, a hook only."""
+def item_fire(m, c, fx=None):
+    """0x442b50: car c fires item slot +0x3da (state 0, count > 0; the slot then goes
+    in use and/or its count down). With items off every slot is empty and nothing
+    happens (driver_ai calls it with +0x3da = 9, the repair). Not ported yet: raises
+    when it would act."""
+    j = m.i16(_car(c) + 0x3da)
+    if j < 0:
+        return
+    s = DRV_SLOTS + 372 * c + 8 * j
+    if m.i16(s) != 0 or m.i16(s + 2) <= 0:
+        return
+    raise NotImplementedError('item fire 0x442b50 (slot %d) is not ported' % j)
 
 
-def ai_items(m, a):
-    """0x42c0f0: a computer driver's item use (fires via 0x443ef0; option 0x40 = items).
-    Only the entry checks are modelled."""
+G_ITEM_PICK, G_ITEM_LIST = 0x4af4a0, 0x4af4a8          # i16 count, i16 [] slot candidates
+G_ITEM_CAR = 0x4af52c                                   # -1, else the one car items aim at
+
+
+def _item_ready(m, c, j):
+    return m.i16(DRV_SLOTS + 372 * c + 8 * j) == 0
+
+
+def _item_add(m, j, c, n):
+    """0x42beb0: slot j of car c, if ready, n times into the candidate list."""
+    if not _item_ready(m, c, j):
+        return
+    k = m.i16(G_ITEM_PICK)
+    for _ in range(n):
+        _w16(m, G_ITEM_LIST + 2 * k, j)
+        k += 1
+    _w16(m, G_ITEM_PICK, k)
+
+
+def _item_aim(m, a, b):
+    """0x42bf00: car b ahead of car a along a's forward axis (+0xf8/+0x104/+0x110):
+    2 = within 0.8 of b's size +0x2b4 off the line, 1 = near the line, else -1 when a
+    sharp bend (radius +0x44 in (0, 24)) lies in the next 15 road points, 0 if not."""
+    o = _car(b)
+    fx, fy, fz = m.f32(a + 0xf8), m.f32(a + 0x104), m.f32(a + 0x110)
+    s = f((m.f32(o + 0xb0) - m.f32(a + 0xb0)) * fy + (m.f32(o + 0xac) - m.f32(a + 0xac)) * fx
+          + (m.f32(o + 0xb4) - m.f32(a + 0xb4)) * fz)
+    if s > 0.0 and s < 1000.0:
+        dx = f(s * fx + m.f32(a + 0xac) - m.f32(o + 0xac))
+        dy = f(s * fy + m.f32(a + 0xb0) - m.f32(o + 0xb0))
+        dz = f(s * fz + m.f32(a + 0xb4) - m.f32(o + 0xb4))
+        d = f(_sqrt(dx * dx + dy * dy + dz * dz))
+        if d / s < 0.2:
+            return 2 if m.f32(o + 0x2b4) * 0.8 > d else 1
+    idx, n, road = m.i32(a + 0xec), m.i32(ph.ROAD_COUNT), m.u32(ph.ROAD_BASE)
+    for _ in range(15):
+        r = m.f32(road + 0x68 * idx + 0x44)
+        if r < 24.0 and r > 0.0:
+            return -1
+        idx += 1
+        if idx >= n:
+            idx -= n
+    return 0
+
+
+def ai_items(m, a, fx=None):
+    """0x42c0f0: a computer driver's item use (option 0x40, two cars or more, after
+    8 s in mode 4 or 15 s). Picks a target among the other cars (random keys, the
+    player first), then from its gap and aim a list of ready slots to draw from;
+    +0x4c4 chosen slot, +0x4c6 shots left, +0x4c8 target, +0x4cc wait, +0x4d0 shot
+    timer, +0x4d4 shot interval, +0x4dc repair timer, +0x4b4 i16 [cars] grudge."""
     if not m.u32(G_OPTIONS) & 0x40 or m.i32(CAR_COUNT) < 2:
         return
-    lim = 8.0 if m.i32(G_MODE) == 4 else 15.0
-    if not m.f32(G_TIME) >= lim:
+    if m.f32(G_TIME) < (8.0 if m.i32(G_MODE) == 4 else 15.0):
         return
-    raise NotImplementedError("computer drivers' item use 0x42c0f0 (option 0x40) is not ported")
+    me = m.i32(a)
+    n = m.i32(CAR_COUNT)
+    I16 = lambda o: m.i16(a + o)
+    W16 = lambda o, v: _w16(m, a + o, v)
+    dt = m.f32(G_DT)
+    if I16(0x3da) == 20:
+        if I16(0x578) != 0:
+            t = f(m.f32(a + 0x4dc) - dt)
+            m.put_f32(a + 0x4dc, t)
+            if t >= 0.0:
+                return
+            m.put_f32(a + 0x4dc, 1.0)
+            item_fire(m, me, fx)
+        else:
+            m.put_f32(a + 0x4dc, f(0.5 - f(float(_irem(_rand(m), 15))) * -0.1))
+    if m.i32(a + 0x3f4) > 0:
+        if I16(0x4c4) in (0, 3):
+            item_use(m, me)
+        m.put_f32(a + 0x4cc, 1.0)
+        W16(0x4c4, -1)
+        return
+    for i in range(n):
+        v = I16(0x4b4 + 2 * i)
+        W16(0x4b4 + 2 * i, min(max(v, -20), 50))
+    if m.u32(a + FL) & 0x21000 and I16(0x4c4) < 0:
+        return
+    t = f(m.f32(a + 0x4cc) - dt)
+    m.put_f32(a + 0x4cc, t)
+    go = t <= 0.0 or (I16(0x4c4) < 0 and t < 4.5 and m.i32(G_MODE) == 4 and m.i32(G_ITEM_CAR) < 0)
+    if go:
+        _ai_items_pick(m, a, me, n, fx)
+    _ai_items_shoot(m, a, me, fx)
+
+
+def _ai_items_pick(m, a, me, n, fx=None):
+    """0x42c2d2..0x42cbcb: choose a slot (and target) or set the next wait."""
+    I16 = lambda o: m.i16(a + o)
+    W16 = lambda o, v: _w16(m, a + o, v)
+    m.put_f32(a + 0x4d0, 0.0)
+    if I16(0x4c4) in (0, 3):
+        item_use(m, me)
+    if I16(0x4c4) >= 0:
+        W16(0x4c4, -1)
+        if m.i32(G_ITEM_CAR) >= 0:
+            m.put_f32(a + 0x4cc, 0.5)
+            return
+        m.put_f32(a + 0x4cc, 5.0)
+        if I16(0x3da) == 20:
+            return
+        if _irem(_rand(m), 3) != 1 or not _item_ready(m, me, 20):
+            return
+        W16(0x3da, 20)
+        m.put_f32(a + 0x4dc, 1.0)
+        return
+    if I16(0x3da) == 20 and not m.f32(a + 0x4cc) > 0.0:
+        W16(0x3da, 9)
+    e = []
+    tgt = m.i32(G_ITEM_CAR)
+    for b in range(n):
+        ob = _car(b)
+        if b == me or m.u32(ob + FL) & 0x21000:
+            continue
+        if m.f32(a + 0x4cc) > 0.0 and b != m.i32(a + 0x4a4):
+            continue
+        if tgt >= 0 and tgt != b:
+            continue
+        aim = m.i32(a + 0x4a4)
+        if aim >= 0 and m.i32(ob + 0x4a4) == aim:
+            continue
+        key = (_rand(m) & 0x1ff) + (m.i16(ob + 0x4b4 + 2 * b) << 8)   # the other car's own entry
+        if b == m.i32(G_PLAYER):
+            key += 0xa00
+        e.append([key, b])
+    _sort_desc(e)
+    for k, (_, b) in enumerate(e):
+        ob = _car(b)
+        _w16(m, G_ITEM_PICK, 0)
+        gap = _gap(m, ob, a)
+        lo = f(m.f32(a + 0x420) - m.f32(ob + 0x41c))
+        hi = f(m.f32(a + 0x41c) - m.f32(ob + 0x420))
+        grudge = I16(0x4b4 + 2 * b)
+        if gap > lo and gap < hi:                       # alongside
+            fl = m.u32(ob + FL)
+            if fl & (0x10000 if m.f32(a + 0x414) < m.f32(ob + 0x414) else 0x8000):
+                continue
+            p = f((m.f32(a + 0x414) - m.f32(ob + 0x414)) * (m.f32(a + 0x424) - m.f32(ob + 0x424)))
+            if k >= 3 or not p < 0.0:
+                continue
+            dv = f(m.f32(a + 0x238) - m.f32(ob + 0x238))
+            if not abs(dv) < 8.3 or dv * gap < 0.0 or not m.f32(a + 0x238) > 15.0:
+                continue
+            if grudge <= 16 and (_rand(m) & 7) != 1:
+                continue
+            if not _item_ready(m, me, 4):
+                continue
+            W16(0x4c4, 4)
+            W16(0x3da, 4)
+            W16(0x4c8, b)
+            item_fire(m, me, fx)
+            m.put_f32(a + 0x4cc, 1.0 if m.i32(G_ITEM_CAR) >= 0 else 3.0)
+            break
+        if gap > 0.0:                                   # ahead
+            if gap > 500.0:
+                continue
+            res = _item_aim(m, a, b)
+            if res < 0:
+                continue
+            if grudge <= 25 and _irem(_rand(m), b + 1) != 1 and m.i32(G_ITEM_CAR) < 0:
+                if m.i32(a + 0x4a4) != b or res != 2:
+                    continue
+            if grudge < 10 and (_rand(m) & 7) != 2:
+                if (_rand(m) & 1) != 1:
+                    continue
+                for j in (13, 15, 16, 17, 18, 19):
+                    _item_add(m, j, me, 1)
+                if m.i16(G_ITEM_PICK) == 0:
+                    continue
+                j = m.i16(G_ITEM_LIST + 2 * _irem(_rand(m), m.i16(G_ITEM_PICK)))
+                W16(0x4c4, j)
+                W16(0x3da, j)
+                W16(0x4c8, b)
+                item_fire(m, me, fx)
+                m.put_f32(a + 0x4cc, 5.0)
+                break
+            if res == 0:
+                if 2.0 * (hi - lo) < gap and k < 4 and m.f32(a + 0x238) > 15.0:
+                    _item_add(m, 8, me, 6)
+            else:
+                if res == 2:
+                    _item_add(m, 0, me, 4)
+                    if m.i16(G_ITEM_PICK) == 0 or not m.u32(ob + FL) & 0x18000:
+                        _item_add(m, 3, me, 4)
+                    _item_add(m, 8, me, 8)
+                if grudge >= 10:
+                    _item_add(m, 6, me, 3)
+                _item_add(m, 7, me, 2)
+            if m.i16(G_ITEM_PICK) == 0:
+                continue
+            j = m.i16(G_ITEM_LIST + 2 * _irem(_rand(m), m.i16(G_ITEM_PICK)))
+            W16(0x4c4, j)
+            W16(0x3da, j)
+            if j == 8:
+                if res == 2:
+                    W16(0x4c6, 5 if grudge < 20 else int(grudge / 20) + 5)
+                else:
+                    W16(0x4c6, 3)
+            else:
+                W16(0x4c6, 1)
+            m.put_u32(a + 0x4d4, 0x3e4ccccd)            # 0.2
+            W16(0x4c8, b)
+            m.put_f32(a + 0x4cc, 3.0)
+            break
+        # behind
+        if gap < -300.0 or m.f32(a + 0x238) < 3.0:
+            continue
+        if grudge <= 25 and (_rand(m) & 0xf) != 3:
+            if m.i32(a + 0x4a4) != b or gap <= -100.0:
+                continue
+        if not m.f32(ob + 0x418) > abs(m.f32(a + 0x414) - m.f32(ob + 0x414)):
+            continue
+        _item_add(m, 1, me, 1)
+        _item_add(m, 2, me, 1)
+        _item_add(m, 5, me, 2)
+        if m.i16(G_ITEM_PICK) == 0:
+            continue
+        j = m.i16(G_ITEM_LIST + 2 * _irem(_rand(m), m.i16(G_ITEM_PICK)))
+        W16(0x4c4, j)
+        W16(0x3da, j)
+        W16(0x4c6, 1)
+        m.put_f32(a + 0x4d4, 0.5)
+        W16(0x4c8, -1)
+        m.put_f32(a + 0x4cc, 1.0 if m.i32(G_ITEM_CAR) >= 0 else 3.0)
+        break
+    if I16(0x4c4) >= 0:
+        return
+    if (m.i32(a + 0x430) == 0 and m.i32(G_ITEM_CAR) < 0 and not m.f32(a + 0x4cc) > 0.0
+            and (_rand(m) >> 4) & 0x1f == 13 and m.f32(a + 0x238) > 5.5):
+        if m.i32(a + 0x14) == m.i32(CAR_COUNT):
+            j = 5
+        else:
+            r = _rand(m) & 0xff
+            r = r - 0x100 if r >= 0x80 else r
+            j = ((r & 0x10) | 4) >> 2
+        if _item_ready(m, me, j):
+            W16(0x4c4, j)
+            W16(0x3da, j)
+            W16(0x4c6, 1)
+            m.put_f32(a + 0x4d4, 0.0)
+            W16(0x4c8, -1)
+            m.put_f32(a + 0x4cc, 5.0)
+    if I16(0x4c4) < 0 and m.i32(G_MODE) != 4:
+        m.put_f32(a + 0x4cc, 1.0)
+
+
+def _ai_items_shoot(m, a, me, fx=None):
+    """0x42cbcb..: the chosen slot fires (once for slots 0 and 3, every +0x4d4 s for
+    1, 2, 5..8 while shots +0x4c6 last)."""
+    j = m.i16(a + 0x4c4)
+    if j < 0:
+        return
+    t = f(m.f32(a + 0x4d0) - m.f32(G_DT))
+    m.put_f32(a + 0x4d0, t)
+    if j > 8 or j == 4:
+        return
+    if j in (0, 3):
+        if m.i16(a + 0x4c6) == 0:
+            return
+        _w16(m, a + 0x4c6, 0)
+        item_fire(m, me, fx)
+        return
+    if t > 0.0:
+        return
+    m.put_f32(a + 0x4d0, f(t + m.f32(a + 0x4d4)))
+    item_fire(m, me, fx)
+    _w16(m, a + 0x4c6, m.i16(a + 0x4c6) - 1)
+    if m.i16(a + 0x4c6) <= 0 or m.i16(DRV_SLOTS + 372 * me + 8 * m.i16(a + 0x4c4)) < 0:
+        m.put_f32(a + 0x4cc, 0.0)
+    else:
+        m.put_f32(a + 0x4cc, f(m.f32(a + 0x4d4) - -1.0))
 
 
 def _gap(m, other, me):
@@ -719,7 +994,7 @@ def driver_ai(m, c):
                 old = m.i16(a + 0x3da)
                 keep = old if m.i16(D + 0x96 + 8 * old) == 1 else 9
                 m.write(a + 0x3da, (9).to_bytes(2, 'little'))
-                sound_event(m, me)
+                item_fire(m, me)
                 m.write(a + 0x3da, (keep & 0xffff).to_bytes(2, 'little'))
     if I(0x3f4) == -1:
         if (_isnz(m.f32(G_PIT_SIDE)) and not _isnz(F(0x4d8)) and m.i16(D + 0xde) != 1
@@ -1653,6 +1928,31 @@ ITEM_COUNTS = 0x46e358                                  # i16 [22]: each slot's 
 # per active slot: (sound channel field, network object field)
 _ITEM_CH = {0: (0x740, 0x75c), 3: (0x744, 0x760), 4: (0x748, 0x764),
             11: (0x74c, 0x768), 10: (0x750, 0x76c), 9: (0x754, 0x770)}
+
+
+_ITEM_READY = (8, 0, 6, 5, 13, 20, 1, 9, 2, 7, 3, 4, 11, 10, 16, 19, 18, 17, 15)
+_ITEM_KIND = ((8, 0), (0, 1), (6, 2), (5, 3), (13, 4), (20, 5), (1, 6), (9, 7))
+
+
+def give_items(m, d):
+    """0x44a1d0 (front end, before the race): driver d's 22 slots emptied (state and
+    kind -1), +0x56 = the 0x4000000 option bit; with items on 19 slots ready (12, 14
+    and 21 stay empty) with their full counts and 8 kinds set. Then +0x62..+0x79 of
+    all 8 drivers cleared."""
+    D = DRV_SLOTS + 372 * d
+    for j in range(22):
+        _w16(m, D + 8 * j, -1)
+        _w16(m, D + 8 * j + 6, -1)
+    _w16(m, D - 0x96 + 0x56, 1 if m.u32(G_OPTIONS) & 0x4000000 else 0)
+    if m.u32(G_OPTIONS) & 0x40:
+        for j in _ITEM_READY:
+            _w16(m, D + 8 * j, 0)
+        for j, k in _ITEM_KIND:
+            _w16(m, D + 8 * j + 6, k)
+        for j in range(22):
+            m.write(D + 8 * j + 2, m.read(ITEM_COUNTS + 2 * j, 2))
+    for e in range(8):
+        m.write(DRV_SLOTS - 0x96 + 0x62 + 372 * e, bytes(24))
 
 
 def no_fx(name, *args):

@@ -15,6 +15,11 @@ GripPercent=100
 ; end the game after this many physics steps of car 0 (0 = drive the whole race)
 ExitAfterStep=0
 
+; bits set in the race options word (hex, 0x40 = items on)
+;Options=0x40
+; hand items (0x44a1d0, needs Options=0x40) to every driver, not only the player
+;Items=1
+
 [probe]
 ; hardware breakpoints inside the engine (hex addresses, at most 4); records go to open2h_probe.bin
 ;Addr1=431a80
