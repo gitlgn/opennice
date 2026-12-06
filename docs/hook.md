@@ -572,6 +572,14 @@ exact either way, but the game's fmod leaves its result in a CRT scratch double 
 0x53d3b0; a first shadow start (248 steps) showed that block as the only difference
 (all car states and other memory equal), so the C step now calls the game's fmod too.
 
+Shadow race in the game (run10, 4 cars, Austria, 3 laps, `RoadSegment=0`,
+`Physics=2`): 79,208 steps. 9,711 of them had differing blocks, all of them written
+only by effects that are muted in the C half: sound voices (0x4e5040..0x4e5640, the
+voice table at 0x4e4e08), the replay recorder (counter 0x4b334c, write pointer
+0x4c146c, skid recorder 0x43b820: 0x4bbd98 and 0x4c01d4). No block of the car states,
+particles, sparks, skid ring, items or meshes differed. `sim.py --c` replays run10 to
+the finish (8999/8999 steps, then positions equal to the physics log).
+
 `[swap] Physics=1` runs `n2_physics_step` instead of 0x431a80 (call at 0x41ff9e, its
 only caller; with `[test] Enable=1` through the test hook). `Physics=2` is shadow mode:
 the C step runs first with effects muted, its result is kept, .data
@@ -592,5 +600,5 @@ sound voices or the replay buffer, show up there by address).
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
-* Physics swap in the game: a shadow race (`Physics=2`), then a race on the C step.
+* Physics swap in the game: shadow race done (run10); next a race on the C step (`Physics=1`).
 * Swap: race logic + AI next, then items/particles, each batch checked the same way.
