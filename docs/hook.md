@@ -355,21 +355,33 @@ second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442
 
 Several cars: `[test] Cars=MARK6,LEMAN,PANTH` in `open2h.ini` adds AI drivers 1.. to the
 record-lap race (the hook writes their car codes and patches the mode's driver count,
-the immediate at 0x44a0ba). The rest of each driver record stays as the game's start-up
-set it: grid position +0x92 = driver + 1, 22 empty item slots at +0x96
-(`ff ff 00 00 00 00 ff ff` each), a display name at +0x38. Zeroed slots are not "empty":
+the immediate at 0x44a0ba). The rest of each driver record stays as WinMain set it
+(`cars.startup_drivers`, 0x449e04..0x449e5e and 0x44a022; byte-equal to both recordings'
+8 driver records apart from car codes and the user name): 0x4c5b10..0x4d4048 cleared,
+22 empty item slots per driver (+0x96 state and +0x9c kind = -1), display names from the
+table at 0x46e428, driver 0's display name = the Windows user name (GetUserNameA), grid
+position +0x92 = driver + 1, and in the options block grip 100 % and the lap-record
+threshold 120.0 s. The registry key read next (0x44a620) then sets options word, laps,
+grip, gravity and roll (the user's settings). A career save `Arcade\AutoSave.d8a`
+(0x404ec0, read by the front end) would replace the driver records. Zeroed slots are not "empty":
 the per-frame item routine 0x443fa0 (render part of the frame, 0x42199a) turns a slot
 with state >= 0 and count <= 0 into -3. The hook counts steps after car 0's call, so
 cars 1.. of frame k carry step k + 1 in the probe file; `from-start` lines them up.
 
 run6 (4 cars, MARK5 / MARK6 / LEMAN / PANTH, Austria1, 3000 frames ≈ 51 s, start,
 first lap, car-to-car contact): `from-start --menu` gives 2999/2999 frames with every
-car's record bit-identical before each of its steps. Two things only several cars or a
+car's record bit-identical before each of its steps. The seed before the race is not
+searched: the build counts its own draws and rewinds the step-0 seed by that many (a
+fixed point, since the music pick's draw count depends on the values): run5 12 = car
+set-up 9 + session start 2 (pit-stop limit, music) + first frame 1 (AI start rev); run6
+42 = 36 + 2 + 4. The car loop and the music poll were also compared with the original
+code in the emulator on 3000 fuzzed states each (no difference; a broken port variant
+is caught in 263 resp. 34 of 300). Two things only several cars or a
 different music pick showed:
 
 * The frame's car loop (0x41ff3f) clears the car-contact flag 0x4000 after each car's
   driver; physics sets it on both cars of a contact.
-* CD music: the frame end polls the track (0x454c90 at 0x422d07). Once `timeGetTime`
+* CD music: the frame end polls the track (0x454c90 at 0x422d07). Once `GetTickCount`
   is past the track's end (pick time + length from the CD's track table 0x52adc0 - 0.5
   s) the next random track is picked, which draws from the race generator. On the test
   machine track 4 has length 0, so a race that starts with track 4 re-picks in its

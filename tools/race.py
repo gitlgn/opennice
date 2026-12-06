@@ -1323,7 +1323,7 @@ def power_timers(m):
 
 def before_physics(m, dt, now=None):
     """Start of a frame: frame time dt, race clock, start countdown and finish clock
-    (race_clock), the CD music poll when `now` (timeGetTime, ms) is given, item power timers (power_timers), slipstream 0x43a060, road extents
+    (race_clock), the CD music poll when `now` (GetTickCount, ms) is given, item power timers (power_timers), slipstream 0x43a060, road extents
     0x428ee0, game mode 4 rivalry (0x41fad8), the start flag 0x40000 and each
     computer car's driver 0x429570 (0x41fbe5..0x41ff53). The player's car (0x4ab8c0)
     keeps the inputs set from outside."""
@@ -1355,6 +1355,17 @@ def before_physics(m, dt, now=None):
                 if not m.u32(_car(c) + FL) & 0x20000 and c != pl:
                     o = _car(c) + 0x4b4 + 2 * low
                     m.write(o, ((m.i16(o) + 1) & 0xffff).to_bytes(2, 'little'))
+    driver_loop(m)
+
+
+def driver_loop(m, ai=None):
+    """0x41fbe5..0x41ff53, per car: the start flag 0x40000 goes off once the countdown
+    is over (mode 5: only for the 0x4ab88c car, or after 15 s), then the driver (computer
+    cars: driver_ai, or `ai` if given; the player's controls 0x428340 are not ported,
+    the player keeps the inputs set from outside), then the car-contact flag 0x4000
+    goes off."""
+    ai = ai or driver_ai
+    n, pl = m.i32(CAR_COUNT), m.i32(G_PLAYER)
     for c in range(n):
         a = _car(c)
         fl = m.u32(a + FL)
@@ -1365,7 +1376,7 @@ def before_physics(m, dt, now=None):
         if fl & 0x20000:
             raise NotImplementedError('car wreck / respawn (0x41fc89) is not ported')
         if c != pl and not fl & 0x80000:
-            driver_ai(m, c)
+            ai(m, c)
         m.put_u32(a + FL, m.u32(a + FL) & 0xffffbfff)    # 0x41ff3f: car contact flag 0x4000 off
 
 
@@ -1478,7 +1489,7 @@ G_CD_TOC, G_MUSIC_END = 0x52adc0, 0x5258c8   # u32 per CD track (minutes | secon
 def music_track(m, track=1, now=None):
     """0x454bb0 without the CD playback: with CD music on and option 0x4000, a random
     track 1..4 other than the last one (one or more draws from the race generator),
-    else `track`. With `now` (the timeGetTime value, ms) also the track's end time
+    else `track`. With `now` (the GetTickCount value, ms) also the track's end time
     G_MUSIC_END = now + (length from the CD's track table G_CD_TOC - 0.5 s). Returns
     the track, or None when no music starts."""
     if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000:
@@ -1504,7 +1515,7 @@ def music_length_ms(m, track):
 
 
 def music_poll(m, now):
-    """0x454c90 (frame end, 0x422d07): once timeGetTime `now` is past the track's end
+    """0x454c90 (frame end, 0x422d07): once GetTickCount `now` is past the track's end
     time, the next track (music_track: a random one draws from the race generator, so
     the CD's track lengths and the wall clock reach the race)."""
     if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000 or m.i32(0x46f5c4) < 0:
@@ -1541,7 +1552,7 @@ def session_start(m, hooks=None):
     start message. The first frame then runs with dt = 0 (no physics step).
     Presentation and devices are skipped: camera / screen set-up 0x40ece0, input reset
     0x449a40, replay recorder 0x43b9c0, texture loads, keyboard, timer, process priority.
-    hooks: optional {'music': fn(track), 'now': timeGetTime in ms (sets the track's end time)}."""
+    hooks: optional {'music': fn(track), 'now': GetTickCount in ms (sets the track's end time)}."""
     import cars
     hooks = hooks or {}
     if m.u32(G_NET) or m.u32(G_NET_HOST) or m.u32(G_DEMO):

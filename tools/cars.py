@@ -32,16 +32,33 @@ TUNE = tuple(float(np.float32(x)) for x in             # f32 table 0x46d8d0
 f = world.f32
 
 
-def default_driver(name, c):
-    """Driver record c as the game sets it up before the menu (observed in a recording,
-    all 8 drivers): car code `name`, grid position c + 1 (+0x92), 22 empty item slots
-    (+0x96, 8 bytes each: i16 state -1, i16 count, i16, i16 kind -1), the rest 0."""
-    b = bytearray(DRIVER_SIZE)
-    b[0:12] = name.encode('latin1')[:11].ljust(12, bytes(1))
-    b[0x92:0x94] = (c + 1).to_bytes(2, 'little')
-    for j in range(22):
-        b[0x96 + 8 * j:0x9e + 8 * j] = bytes.fromhex('ffff00000000ffff')
-    return bytes(b)
+DRIVER_NAMES = 0x46e428          # 8 pointers to the default display names (exe data)
+
+
+def startup_drivers(m, user=b''):
+    """WinMain's driver set-up (0x449e04..0x449e5e, 0x449e72, 0x449fc7, 0x44a022):
+    0x4c5b10..0x4d4048 cleared, then per driver 22 empty item slots (+0x96 state and
+    +0x9c kind = -1), display name +0x38 from the table at DRIVER_NAMES, driver 0's
+    display name = the Windows user name (GetUserNameA; `user`), driver 0's +0xc and
+    +0x10 = 0, grid position +0x92 = driver + 1; also the options block's grip 100 %
+    (0x4d3e50) and lap-record threshold 120.0 s (0x4d3e48)."""
+    m.m.write(0x4c5b10, bytes(4 * 0x394e))
+    for c in range(8):
+        D = DRIVERS + DRIVER_SIZE * c
+        for j in range(22):
+            m.m.write(D + 0x96 + 8 * j, (0xffff).to_bytes(2, 'little'))
+            m.m.write(D + 0x9c + 8 * j, (0xffff).to_bytes(2, 'little'))
+        p = m.u32(DRIVER_NAMES + 4 * c)
+        name = bytes(m.m.read(p, 64)).split(b'\0')[0]
+        m.m.write(D + 0x38, name + b'\0')
+    m.m.write(DRIVERS + 0x38, user[:16] + b'\0')       # GetUserNameA, buffer 0x11
+    m.write(0x4d3e50, (100).to_bytes(2, 'little'))
+    m.put_u32(0x4d3e38, 0)
+    m.put_u32(0x4d3e48, 0x42f00000)
+    m.put_u32(DRIVERS + 0x10, 0)
+    m.put_u32(DRIVERS + 0xc, 0)
+    for c in range(8):
+        m.write(DRIVERS + DRIVER_SIZE * c + 0x92, (c + 1).to_bytes(2, 'little'))
 
 
 def _ft(x):

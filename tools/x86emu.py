@@ -263,15 +263,16 @@ class CPU:
             self.step()
 
     def step(self):
+        if self.eip in self.stubs:              # before decoding: stubs may sit outside .text (imports)
+            self.steps += 1
+            self.stubs[self.eip](self)
+            return
         i = self.insn(self.eip)
         self.steps += 1
         nxt = self.eip + i.size
         m = i.mnemonic
         ops = i.operands
         r = self.r
-        if self.eip in self.stubs:
-            self.stubs[self.eip](self)
-            return
         if m in ('mov', 'movsx', 'movzx'):
             v = self.get(ops[1])
             if m == 'movsx':

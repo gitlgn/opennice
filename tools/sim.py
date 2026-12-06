@@ -252,6 +252,15 @@ def drive(exe, root, run_dir, steps=None, track='Austria', level='austria1', car
     return ok == len(keys) - 1
 
 
+def _lcg_steps(a, b, limit=100000):
+    """Number of 0x4481a0 draws that take seed a to seed b."""
+    for n in range(limit):
+        if a == b:
+            return n
+        a = (a * 0xcba9) & 0xffffffff
+    raise ValueError('seed not reached')
+
+
 def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False):
     """A recorded race from before its start, everything built from the files: car set-up
     (cars.py), the session start (race.session_start), the first frame (dt = 0, no physics
@@ -287,18 +296,23 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         setup.seed = s0
         race = Race(exe, root, track, level, [(None, None)] * ncars, setup)
         m = race.w.m
+        marks = [('car set-up', s0, m.u32(SEED))]
         m.put_u32(R.G_REC_FLAG, sm.u32(R.G_REC_FLAG))
         m.put_u32(R.G_MUSIC_ON, sm.u32(R.G_MUSIC_ON))
         m.put_u32(R.G_MUSIC_RANDOM, sm.u32(R.G_MUSIC_RANDOM))
-        m.put_u32(R.G_MUSIC_TRACK, 0)              # last track unknown: exactly one draw
         # the CD's track lengths (device input) and the clock when the session picked
         # its track (end time minus that track's length), for the music poll
         m.write(R.G_CD_TOC, bytes(sm.read(R.G_CD_TOC, 20)))
         t0 = (sm.u32(R.G_MUSIC_END) - R.music_length_ms(sm, sm.i32(R.G_MUSIC_TRACK))) & 0xffffffff
         race.clock = [t0, 0.0]
+        a = m.u32(SEED)
         R.session_start(m, {'now': t0})
+        marks.append(('session start', a, m.u32(SEED)))
+        a = m.u32(SEED)
         R.before_physics(m, 0.0, t0)               # frame 1: dt = 0, no physics step
         R.after_physics(m)
+        marks.append(('first frame', a, m.u32(SEED)))
+        race.draws = [(name, _lcg_steps(x, y)) for name, x, y in marks]
         return race, m
 
     def frame_start(race, m, dt):
@@ -314,14 +328,20 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         return np.where((got != ref) & ~sound)[0], got, ref
 
     if rewind is None:
-        for rewind in range(64):
+        # the seed before the race: the step-0 seed taken back by the number of draws
+        # the build itself makes (a fixed point: the music pick's draw count depends on
+        # the values drawn)
+        rewind = 0
+        for _ in range(8):
             race, m = build(rewind)
-            frame_start(race, m, groups[(0, 0)]['dt'])
-            if m.u32(SEED) == sm.u32(SEED) and not len(compare(race, m, 0)[0]):
+            n = sum(d for _, d in race.draws)
+            if n == rewind:
                 break
+            rewind = n
         else:
-            raise SystemExit('no seed rewind up to 63 reproduces step 0')
-        print('seed before the race: step-0 seed rewound by', rewind, 'draws')
+            raise SystemExit('draw count does not settle')
+        print('seed before the race: step-0 seed rewound by', rewind, 'draws:',
+              ', '.join(f'{name} {d}' for name, d in race.draws))
     race, m = build(rewind)
     ok, t0, bad = 0, time.time(), False
     for k in keys:
@@ -391,8 +411,11 @@ def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austri
 
 def options_block(track='Austria', level='austria1', laps=3, mode=0, grip=100, gravity=180, roll=100,
                   options=0, record=120.0, time_limit=0.0, mirror=0, reversed_=0, gearbox=0):
-    """A menu options block (R.G_OPTS) for race.race_setup. Defaults: a normal race;
-    record 120.0 is the lap-record threshold the run5 recording had at +0x34."""
+    """A menu options block (R.G_OPTS) for race.race_setup. The lap-record threshold
+    120.0 s (+0x34) and grip 100 % are WinMain's defaults (cars.startup_drivers); the
+    game then reads options word, laps, grip, gravity and roll from its registry key
+    (0x44a620), so those are the user's settings (gravity 180 / roll 100 here are the
+    test machine's)."""
     import struct
     b = bytearray(R.OPTS_SIZE)
     b[0:12] = track.encode('latin1')[:11].ljust(12, bytes(1))
@@ -416,7 +439,13 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
     row per car and frame: position, speed, lap, race position, race distance, last lap
     time; prints laps, best lap and finish order."""
     n = len(cars)
-    drivers = {c: CR.default_driver(name, c) for c, name in enumerate(cars)}
+    boot = world.World(exe)                       # the driver table as WinMain leaves it
+    CR.startup_drivers(boot.m)
+    drivers = {}
+    for c, name in enumerate(cars):               # car codes as the record-lap mode / hook write them
+        rec = bytearray(boot.m.read(CR.DRIVERS + CR.DRIVER_SIZE * c, CR.DRIVER_SIZE))
+        rec[0:12] = name.encode('latin1')[:11].ljust(12, bytes(1))
+        drivers[c] = bytes(rec)
     setup = Setup(drivers=drivers, seed=seed, opts=options_block(track, level, laps, 0, grip, gravity, roll, options),
                   ndrivers=n)
     race = Race(exe, root, track, level, [(name, None) for name in cars], setup)
