@@ -41,7 +41,8 @@ the original game data.
   runs a recorded race in a closed loop, `sim.py from-start` from before the start with
   everything built from the files: 1500/1500 steps bit-identical to the original.
   `race.race_setup` ports the menu's race set-up (0x423080), so `sim.py start` runs a
-  whole AI race (one or more cars) from the game files alone, to the finish.
+  whole AI race (one or more cars) from the game files alone, to the finish. A 4-car
+  recording replays bit-identically for all cars (2999/2999 frames).
 
 Format notes: [docs/formats.md](docs/formats.md).
 

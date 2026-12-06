@@ -448,8 +448,8 @@ class CPU:
             st[0] = -st[0]
         elif m == 'fabs':
             st[0] = abs(st[0])
-        elif m == 'fsqrt':
-            st[0] = math.sqrt(st[0])
+        elif m == 'fsqrt':                      # negative: the indefinite NaN
+            st[0] = _sqrt87(st[0])
         elif m == 'fpatan':                     # st(1) = atan(st(1) / st(0)), pop
             st[1] = math.atan2(st[1], st[0])
             st.pop(0)
@@ -523,7 +523,7 @@ def stub_fabs(cpu):
 
 
 def stub_sqrt(cpu):
-    cpu.fpush(math.sqrt(cpu.arg_f64(0)))
+    cpu.fpush(_sqrt87(cpu.arg_f64(0)))
     _ret(cpu)
 
 
@@ -549,6 +549,13 @@ def stub_cos(cpu):
 def stub_sin(cpu):
     cpu.fpush(math.sin(cpu.arg_f64(0)))
     _ret(cpu)
+
+
+def _sqrt87(x):
+    """fsqrt: a negative operand gives the x87 indefinite (negative quiet NaN)."""
+    if x < 0:
+        return struct.unpack('<d', (0xfff8000000000000).to_bytes(8, 'little'))[0]
+    return math.sqrt(x)
 
 
 N2_ARC_STUBS = {0x45c790: stub_fabs, 0x45c584: stub_sqrt, 0x45c3c0: stub_fmod, 0x45c030: stub_ftol,

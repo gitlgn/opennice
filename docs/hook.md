@@ -353,15 +353,39 @@ network, HUD, the player's controls 0x428340, the wreck path (car flag 0x20000),
 second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442b50;
 `race.sound_event` is a hook, speech option 0x40 raises).
 
+Several cars: `[test] Cars=MARK6,LEMAN,PANTH` in `open2h.ini` adds AI drivers 1.. to the
+record-lap race (the hook writes their car codes and patches the mode's driver count,
+the immediate at 0x44a0ba). The rest of each driver record stays as the game's start-up
+set it: grid position +0x92 = driver + 1, 22 empty item slots at +0x96
+(`ff ff 00 00 00 00 ff ff` each), a display name at +0x38. Zeroed slots are not "empty":
+the per-frame item routine 0x443fa0 (render part of the frame, 0x42199a) turns a slot
+with state >= 0 and count <= 0 into -3. The hook counts steps after car 0's call, so
+cars 1.. of frame k carry step k + 1 in the probe file; `from-start` lines them up.
+
+run6 (4 cars, MARK5 / MARK6 / LEMAN / PANTH, Austria1, 3000 frames ≈ 51 s, start,
+first lap, car-to-car contact): `from-start --menu` gives 2999/2999 frames with every
+car's record bit-identical before each of its steps. Two things only several cars or a
+different music pick showed:
+
+* The frame's car loop (0x41ff3f) clears the car-contact flag 0x4000 after each car's
+  driver; physics sets it on both cars of a contact.
+* CD music: the frame end polls the track (0x454c90 at 0x422d07). Once `timeGetTime`
+  is past the track's end (pick time + length from the CD's track table 0x52adc0 - 0.5
+  s) the next random track is picked, which draws from the race generator. On the test
+  machine track 4 has length 0, so a race that starts with track 4 re-picks in its
+  first frames. The wall clock is not recorded and the frame times are smoothed (1.0,
+  47.5, 55.25 ms, ...), so `from-start` uses the summed frame times before each poll as
+  the clock; a race longer than a track would need the real clock in the recording.
+
 `start` runs a whole race from the game files alone, every car driven by the AI
 (record-lap flag on, no human player): an options block (track, level, laps, grip,
-gravity, roll; options word 0, record threshold 120 s) → `race_setup` → level load →
-car set-up (one driver per car name) → session start → frames of fixed dt until the
-session ends 10 s after the finish. One CSV row per car and frame (position, speed,
-lap, race position, race distance, last lap time). Austria / austria1, 3 laps, dt 1/30:
-MARK5 alone finishes in 69.4 s best lap; MARK5, MARK6, LEMAN, PANTH finish LEMAN,
-MARK5, MARK6, PANTH. This full race has no recording to compare with (the per-routine
-checks above are what is verified).
+gravity, roll; options word 0, so no CD music, record threshold 120 s) → `race_setup` →
+level load → car set-up (one driver per car name, game defaults as above) → session
+start → frames of fixed dt until the session ends 10 s after the finish. One CSV row
+per car and frame (position, speed, lap, race position, race distance, last lap time).
+Austria / austria1, 3 laps, dt 1/30: MARK5, MARK6, LEMAN, PANTH finish LEMAN, MARK6,
+MARK5, PANTH (best laps 69.1-87.3 s). Its frames are the code checked above; the whole
+race to the finish has no recording to compare with.
 
 ```
 .venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5,LEMAN --steps 9000
@@ -369,8 +393,8 @@ checks above are what is verified).
 
 ## Next
 
-* A recording with several drivers from the start, to check `start`-style races with
-  more cars against the original (car-to-car contact, overtaking, pit stops).
-* The menu set-up's other inputs (options word, driver records and grid positions as
-  the menus write them).
+* A longer multi-car recording (whole race: pit stops, finish order) with the wall
+  clock logged per frame for the music poll.
+* The item routine 0x443fa0 (items on), the player's controls 0x428340, the wreck path,
+  the second physics step 0x438700.
 * Replace the original step in a live race through the DLL.

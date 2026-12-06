@@ -1321,9 +1321,9 @@ def power_timers(m):
             cars._car_constants(_World(m), c)
 
 
-def before_physics(m, dt):
+def before_physics(m, dt, now=None):
     """Start of a frame: frame time dt, race clock, start countdown and finish clock
-    (race_clock), item power timers (power_timers), slipstream 0x43a060, road extents
+    (race_clock), the CD music poll when `now` (timeGetTime, ms) is given, item power timers (power_timers), slipstream 0x43a060, road extents
     0x428ee0, game mode 4 rivalry (0x41fad8), the start flag 0x40000 and each
     computer car's driver 0x429570 (0x41fbe5..0x41ff53). The player's car (0x4ab8c0)
     keeps the inputs set from outside."""
@@ -1331,6 +1331,8 @@ def before_physics(m, dt):
     m.put_f32(G_DT2, dt)
     m.put_f32(G_TIME, f(m.f32(G_TIME) + dt))
     race_clock(m)
+    if now is not None:
+        music_poll(m, now)
     power_timers(m)
     slipstream(m)
     road_extents(m)
@@ -1364,6 +1366,7 @@ def before_physics(m, dt):
             raise NotImplementedError('car wreck / respawn (0x41fc89) is not ported')
         if c != pl and not fl & 0x80000:
             driver_ai(m, c)
+        m.put_u32(a + FL, m.u32(a + FL) & 0xffffbfff)    # 0x41ff3f: car contact flag 0x4000 off
 
 
 G_NET, G_NET_HOST, G_DEMO = 0x4ba188, 0x4c5b00, 0x4c5b04  # network mode, network game, demo / attract
@@ -1469,10 +1472,15 @@ def race_setup(m, ndrivers=None):
     return _cstr(m, G_OPTS), level
 
 
-def music_track(m, track=1):
+G_CD_TOC, G_MUSIC_END = 0x52adc0, 0x5258c8   # u32 per CD track (minutes | seconds << 8), end time (ms)
+
+
+def music_track(m, track=1, now=None):
     """0x454bb0 without the CD playback: with CD music on and option 0x4000, a random
     track 1..4 other than the last one (one or more draws from the race generator),
-    else `track`. Returns the track, or None when no music starts."""
+    else `track`. With `now` (the timeGetTime value, ms) also the track's end time
+    G_MUSIC_END = now + (length from the CD's track table G_CD_TOC - 0.5 s). Returns
+    the track, or None when no music starts."""
     if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000:
         return None
     if m.u32(G_MUSIC_RANDOM):
@@ -1482,7 +1490,27 @@ def music_track(m, track=1):
                 break
     m.put_u32(0x46f5c4, track)
     m.put_u32(G_MUSIC_TRACK, track)
+    if now is not None:
+        toc = m.u32(G_CD_TOC + 4 * track)
+        secs = f(float((toc & 0xff) * 60 + (toc >> 8)))
+        m.put_u32(G_MUSIC_END, (now + ph._ftol(secs - 0.5) * 1000) & 0xffffffff)
     return track
+
+
+def music_length_ms(m, track):
+    """The part of G_MUSIC_END that music_track adds to `now` for `track`."""
+    toc = m.u32(G_CD_TOC + 4 * track)
+    return ph._ftol(f(float((toc & 0xff) * 60 + (toc >> 8))) - 0.5) * 1000
+
+
+def music_poll(m, now):
+    """0x454c90 (frame end, 0x422d07): once timeGetTime `now` is past the track's end
+    time, the next track (music_track: a random one draws from the race generator, so
+    the CD's track lengths and the wall clock reach the race)."""
+    if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000 or m.i32(0x46f5c4) < 0:
+        return
+    if m.u32(G_MUSIC_END) < (now & 0xffffffff):
+        music_track(m, m.i32(0x46f5c4), now)
 
 
 def item_slots(m):
@@ -1513,7 +1541,7 @@ def session_start(m, hooks=None):
     start message. The first frame then runs with dt = 0 (no physics step).
     Presentation and devices are skipped: camera / screen set-up 0x40ece0, input reset
     0x449a40, replay recorder 0x43b9c0, texture loads, keyboard, timer, process priority.
-    hooks: optional {'music': fn(track)}."""
+    hooks: optional {'music': fn(track), 'now': timeGetTime in ms (sets the track's end time)}."""
     import cars
     hooks = hooks or {}
     if m.u32(G_NET) or m.u32(G_NET_HOST) or m.u32(G_DEMO):
@@ -1575,7 +1603,7 @@ def session_start(m, hooks=None):
         m.put_u32(g, 0)
     m.write(0x4c3108, (0xffff).to_bytes(2, 'little'))
     if mode != 7:
-        t = music_track(m)
+        t = music_track(m, now=hooks.get('now'))
         if t is not None and 'music' in hooks:
             hooks['music'](t)
     m.write(G_SESSION_END + 2 * pl, bytes(2))

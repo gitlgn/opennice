@@ -268,7 +268,9 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
               for g in C.groups(recs, dts)}
     if (0, 0) not in groups:
         raise SystemExit('the recording does not start at step 0')
-    keys = sorted(k for k, c in groups if c == 0)[:steps]
+    ncars_rec = 1 + max(c for _, c in groups)
+    # complete frames only (the hook's last labelled step lacks cars 1..)
+    keys = sorted(k for k, c in groups if c == 0 and all((k, d) in groups for d in range(ncars_rec)))[:steps]
     sm = ph.Mem(S.Run(exe, run_dir).cow())
     ncars = sm.i32(ph.CAR_COUNT)
     sound = np.zeros(ph.CAR_SIZE // 4, bool)
@@ -289,10 +291,22 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         m.put_u32(R.G_MUSIC_ON, sm.u32(R.G_MUSIC_ON))
         m.put_u32(R.G_MUSIC_RANDOM, sm.u32(R.G_MUSIC_RANDOM))
         m.put_u32(R.G_MUSIC_TRACK, 0)              # last track unknown: exactly one draw
-        R.session_start(m)
-        R.before_physics(m, 0.0)                   # frame 1: dt = 0, no physics step
+        # the CD's track lengths (device input) and the clock when the session picked
+        # its track (end time minus that track's length), for the music poll
+        m.write(R.G_CD_TOC, bytes(sm.read(R.G_CD_TOC, 20)))
+        t0 = (sm.u32(R.G_MUSIC_END) - R.music_length_ms(sm, sm.i32(R.G_MUSIC_TRACK))) & 0xffffffff
+        race.clock = [t0, 0.0]
+        R.session_start(m, {'now': t0})
+        R.before_physics(m, 0.0, t0)               # frame 1: dt = 0, no physics step
         R.after_physics(m)
         return race, m
+
+    def frame_start(race, m, dt):
+        # the wall clock is not recorded (frame times are smoothed): the time of the
+        # frames before this poll stands in for it
+        now = race.clock[0] + int(race.clock[1] * 1000.0)
+        race.clock[1] += float(np.float32(dt))
+        R.before_physics(m, float(np.float32(dt)), now)
 
     def compare(race, m, k, c=0):
         ref = P.state_f32(groups[(k, c)]['entry']).view('<u4')
@@ -302,7 +316,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     if rewind is None:
         for rewind in range(64):
             race, m = build(rewind)
-            R.before_physics(m, float(np.float32(groups[(0, 0)]['dt'])))
+            frame_start(race, m, groups[(0, 0)]['dt'])
             if m.u32(SEED) == sm.u32(SEED) and not len(compare(race, m, 0)[0]):
                 break
         else:
@@ -311,7 +325,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     race, m = build(rewind)
     ok, t0, bad = 0, time.time(), False
     for k in keys:
-        R.before_physics(m, float(np.float32(groups[(k, 0)]['dt'])))
+        frame_start(race, m, groups[(k, 0)]['dt'])
         stepping = m.f32(R.G_DT) > 0.0
         for c in range(ncars):
             if stepping and (k, c) not in groups:
