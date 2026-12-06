@@ -523,7 +523,13 @@ count at exit, with MXCSR). The entry hook checks the 9 bytes it moves to a tram
 So far: road_segment (0x4169d0, the road point walk used by physics, race logic and
 AI). `cport.py fuzz`: 20,000 random points and start indices (spread 1..3000 around
 road points, 2 % NaN): C port, Python port and original agree in all cases; a 0.1 %
-shift in z is caught. Not yet run in the game.
+shift in z is caught.
+
+In the game (4 cars, Austria, 3 laps): shadow mode (run8) compared 1,763,462 calls
+over the whole race, 0 differ; MXCSR stayed 0x1f80 in its control bits (only sticky
+exception flags set). With `RoadSegment=1` (run9) the race ran on the C port to the
+end and `sim.py from-start --menu --to-end` replays it from the files: 8999/8999 steps
+bit-identical, then positions equal to the physics log up to the finish (18,067 steps).
 
 ```
 engine\build_test.cmd
@@ -536,5 +542,4 @@ engine\build_test.cmd
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
-* Swap: a race in the game with `[swap] RoadSegment=2` (shadow) and then `=1`, the
-  recording replayed by `sim.py` as before; then more routines in C, leaves first.
+* Swap: more routines in C, leaves first, each with a shadow run in the game.
