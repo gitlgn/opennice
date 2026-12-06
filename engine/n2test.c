@@ -18,3 +18,28 @@ uint8_t *n2_page_miss(uint32_t a)
     n2_page[a >> 12] = p;
     return p;
 }
+
+/* effect calls (physics.h n2_fx): logged as fn, n, 7 arguments; calls that
+ * return a voice get n2t_fx_ret */
+#define FX_MAX 4096
+static uint32_t g_fx[FX_MAX][9];
+static int g_nfx;
+static uint32_t g_fx_ret;
+
+N2_API void n2t_fx_reset(uint32_t ret) { g_nfx = 0; g_fx_ret = ret; }
+N2_API int n2t_fx_count(void) { return g_nfx; }
+N2_API const uint32_t *n2t_fx_log(void) { return &g_fx[0][0]; }
+
+uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
+{
+    if (g_nfx < FX_MAX) {
+        uint32_t *e = g_fx[g_nfx++];
+        int i;
+        memset(e, 0, sizeof g_fx[0]);
+        e[0] = fn;
+        e[1] = (uint32_t)n;
+        for (i = 0; i < n && i < 7; i++)
+            e[2 + i] = a[i];
+    }
+    return g_fx_ret;
+}

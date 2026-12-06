@@ -60,7 +60,35 @@ static __inline int16_t n2_i16(uint32_t a) { int16_t v; n2_rd(a, &v, 2); return 
 static __inline uint16_t n2_u16(uint32_t a) { uint16_t v; n2_rd(a, &v, 2); return v; }
 static __inline void n2_put_f32(uint32_t a, double x) { float v = (float)x; n2_wr(a, &v, 4); }
 static __inline void n2_put_u32(uint32_t a, uint32_t v) { n2_wr(a, &v, 4); }
+static __inline void n2_put_i16(uint32_t a, int16_t v) { n2_wr(a, &v, 2); }
+static __inline uint8_t n2_u8(uint32_t a) { uint8_t v; n2_rd(a, &v, 1); return v; }
+static __inline void n2_put_u8(uint32_t a, uint8_t v) { n2_wr(a, &v, 1); }
+static __inline double n2_f64(uint32_t a) { double v; n2_rd(a, &v, 8); return v; }
+static __inline void n2_put_f64(uint32_t a, double v) { n2_wr(a, &v, 8); }
+static __inline void n2_copy(uint32_t dst, uint32_t src, unsigned n)
+{
+    uint8_t buf[256];
+    while (n) {
+        unsigned k = n < sizeof buf ? n : (unsigned)sizeof buf;
+        n2_rd(src, buf, k);
+        n2_wr(dst, buf, k);
+        src += k; dst += k; n -= k;
+    }
+}
 
 #define F(x) ((double)(float)(x))   /* round to float32 (a store to a 32-bit field) */
+
+/* sin/cos: in the game the original's own CRT routines (x87, the game's FPU
+ * settings), as the original step calls them; the 32-bit ucrt differs from
+ * them and from the 64-bit ucrt in the last bit. The test build uses the
+ * 64-bit ucrt like the Python port and x86emu. */
+#ifdef N2_TEST
+#define n2_sin(x) sin(x)
+#define n2_cos(x) cos(x)
+#else
+typedef double (__cdecl *n2_dfn)(double);
+#define n2_sin(x) (((n2_dfn)0x45c6f4u)(x))
+#define n2_cos(x) (((n2_dfn)0x45c644u)(x))
+#endif
 
 #endif

@@ -22,7 +22,9 @@
 #include <math.h>
 #include <stdarg.h>
 #include <intrin.h>
+#include <stdlib.h>
 #include "../engine/road.h"
+#include "../engine/physics.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -312,6 +314,8 @@ static void probe_setup(void)
 }
 
 /* ---- physics logging ---- */
+static void __cdecl phys_run(float *car, float dt);
+
 static void __cdecl physics_hook(float *car, float dt)
 {
     int idx = (int)(((DWORD)car - CARS_BASE) / CAR_STRIDE);
@@ -331,7 +335,7 @@ static void __cdecl physics_hook(float *car, float dt)
         probe_write(PROBE_BEFORE, NULL, car);
         fwrite(&dt, 4, 1, g_prb);              /* the step's dt follows a BEFORE record */
     }
-    ((physics_fn)FN_PHYSICS)(car, dt);
+    phys_run(car, dt);
     if (rec)
         probe_write(PROBE_AFTER, NULL, car);
     g_cur_car = NULL;
@@ -536,6 +540,149 @@ static void *hook_entry(DWORD fn, const BYTE *expect, unsigned n, void *target)
     return t;
 }
 
+/* Effect calls of the C physics step (engine/phys_fx.c): the game's function
+ * fn with n dword arguments; esp is restored after the call, so stdcall and
+ * cdecl functions both work. Muted during the C half of a shadow step. */
+static int g_fx_mute;
+
+uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
+{
+    uint32_t r;
+    if (g_fx_mute)
+        return 0xFFFFFFFFu;
+    __asm {
+        mov esi, esp
+        mov ecx, n
+        mov edx, a
+    push_args:
+        test ecx, ecx
+        jz do_call
+        push dword ptr [edx + ecx * 4 - 4]
+        dec ecx
+        jmp push_args
+    do_call:
+        mov eax, fn
+        call eax
+        mov esp, esi
+        mov r, eax
+    }
+    return r;
+}
+
+/* [swap] Physics: 1 = the C step (n2_physics_step) instead of 0x431a80;
+ * 2 = shadow: the C step runs first with effects muted, its result is kept,
+ * memory is put back and the original runs (the game goes on with the
+ * original). Compared: .data and the vertex/polygon arrays of the cars' meshes,
+ * in 64-byte blocks; differing blocks are counted per address. */
+#define DATA_LO   0x0046b000u
+#define DATA_HI   0x0053e914u
+#define MESH_TAB  0x004af548u
+#define SH_MAX_R  40
+#define SH_HASH   4096
+static int g_swap_phys;
+static unsigned g_phys_calls, g_phys_bad;
+static BYTE *g_sh_a, *g_sh_b;
+static size_t g_sh_cap;
+static DWORD g_sh_addr[SH_HASH];
+static unsigned g_sh_cnt[SH_HASH];
+
+static void sh_count(DWORD blk)
+{
+    unsigned h = ((blk >> 6) * 2654435761u) >> 20, i;
+    for (i = 0; i < SH_HASH; i++, h = (h + 1) & (SH_HASH - 1)) {
+        if (g_sh_addr[h] == blk || g_sh_addr[h] == 0) {
+            g_sh_addr[h] = blk;
+            g_sh_cnt[h]++;
+            return;
+        }
+    }
+}
+
+static int sh_ranges(DWORD *lo, DWORD *len)
+{
+    int n = 0, j, k;
+    lo[n] = DATA_LO; len[n++] = DATA_HI - DATA_LO;
+    for (j = 0; j < 8; j++)
+        for (k = 0; k < 2; k++) {
+            short ty = *(short *)(CARS_BASE + CAR_STRIDE * j + (k ? 0x60 : 0x5e));
+            DWORD rec = MESH_TAB + 28u * (DWORD)(int)ty, vp, pp;
+            int nv, np, i, dup = 0;
+            if (rec < DATA_LO || rec + 28 > DATA_HI)
+                continue;
+            nv = *(int *)rec; np = *(int *)(rec + 4);
+            vp = *(DWORD *)(rec + 0x10); pp = *(DWORD *)(rec + 0x14);
+            if (!(nv > 0 && nv < 5000 && np > 0 && np < 5000) || !vp || !pp)
+                continue;
+            for (i = 1; i < n; i++)
+                if (lo[i] == vp)
+                    dup = 1;
+            if (dup || n + 2 > SH_MAX_R)
+                continue;
+            lo[n] = vp; len[n++] = 36u * (DWORD)nv;
+            lo[n] = pp; len[n++] = 76u * (DWORD)np;
+        }
+    return n;
+}
+
+static void phys_shadow(float *car, float dt)
+{
+    DWORD lo[SH_MAX_R], len[SH_MAX_R], tot = 0, off;
+    int n = sh_ranges(lo, len), i, bad = 0;
+    for (i = 0; i < n; i++)
+        tot += len[i];
+    if (tot > g_sh_cap) {
+        free(g_sh_a); free(g_sh_b);
+        g_sh_a = (BYTE *)malloc(tot); g_sh_b = (BYTE *)malloc(tot);
+        g_sh_cap = (g_sh_a && g_sh_b) ? tot : 0;
+        if (!g_sh_cap) {
+            ((physics_fn)FN_PHYSICS)(car, dt);
+            return;
+        }
+    }
+    for (i = 0, off = 0; i < n; off += len[i++])
+        memcpy(g_sh_a + off, (void *)lo[i], len[i]);
+    g_fx_mute = 1;
+    n2_physics_step((uint32_t)car, dt);
+    g_fx_mute = 0;
+    for (i = 0, off = 0; i < n; off += len[i++]) {
+        memcpy(g_sh_b + off, (void *)lo[i], len[i]);
+        memcpy((void *)lo[i], g_sh_a + off, len[i]);
+    }
+    ((physics_fn)FN_PHYSICS)(car, dt);
+    g_phys_calls++;
+    for (i = 0, off = 0; i < n; off += len[i++]) {
+        DWORD b;
+        if (memcmp(g_sh_b + off, (void *)lo[i], len[i]) == 0)
+            continue;
+        for (b = 0; b < len[i]; b += 64) {
+            DWORD k = len[i] - b < 64 ? len[i] - b : 64;
+            if (memcmp(g_sh_b + off + b, (BYTE *)lo[i] + b, k) != 0) {
+                sh_count(lo[i] + b);
+                if (!bad && g_phys_bad < 20) {
+                    DWORD x;
+                    for (x = 0; x < k && g_sh_b[off + b + x] == ((BYTE *)lo[i])[b + x]; x++)
+                        ;
+                    hlog("swap physics differs: step %u car %d dt %.9g, first at %08lx",
+                         g_phys_calls, (int)(((DWORD)car - CARS_BASE) / CAR_STRIDE), dt, lo[i] + b + x);
+                }
+                bad = 1;
+            }
+        }
+    }
+    if (bad)
+        g_phys_bad++;
+}
+
+static void __cdecl phys_run(float *car, float dt)
+{
+    if (g_swap_phys == 1)
+        n2_physics_step((uint32_t)car, dt);
+    else if (g_swap_phys == 2)
+        phys_shadow(car, dt);
+    else
+        ((physics_fn)FN_PHYSICS)(car, dt);
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -550,12 +697,26 @@ static void swap_setup(void)
         hlog("[swap] RoadSegment=%d (%s), MXCSR %08x", g_swap_road,
              g_swap_road == 2 ? "shadow" : g_swap_road ? "C port" : "off", _mm_getcsr());
     }
+    g_swap_phys = GetPrivateProfileIntA("swap", "Physics", 0, ini);
+    if (g_swap_phys < 0 || g_swap_phys > 2)
+        g_swap_phys = 0;
+    if (g_swap_phys)
+        hlog("[swap] Physics=%d (%s)", g_swap_phys, g_swap_phys == 2 ? "shadow" : "C port");
 }
 
 static void swap_report(void)
 {
     if (g_swap_road == 2)
         hlog("swap road_segment: %u calls, %u differ, MXCSR %08x", g_road_calls, g_road_bad, _mm_getcsr());
+    if (g_swap_phys == 2) {
+        int i, shown = 0;
+        hlog("swap physics: %u steps, %u differ", g_phys_calls, g_phys_bad);
+        for (i = 0; i < SH_HASH && shown < 200; i++)
+            if (g_sh_cnt[i]) {
+                hlog("swap physics block %08lx: %u steps", g_sh_addr[i], g_sh_cnt[i]);
+                shown++;
+            }
+    }
 }
 
 static void install(void)
@@ -583,6 +744,8 @@ static void install(void)
         patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)physics_hook);
     } else {
         hlog("test mode off");
+        if (g_swap_phys)
+            patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)phys_run);
     }
 }
 

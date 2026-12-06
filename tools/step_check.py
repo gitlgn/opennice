@@ -14,7 +14,7 @@ fuzz:  random changes to the recorded input (position, attitude, speed, spin,
        sparks, skid marks, items, hit globals and the car meshes (dents).
 
 usage: step_check.py <n2_arc.exe> <run_dir> check [--only STEP] [--n N] [--stop]
-       step_check.py <n2_arc.exe> <run_dir> fuzz [--cases N] [--seed S] [--debug CASE]
+       step_check.py <n2_arc.exe> <run_dir> fuzz [--cases N] [--seed S] [--debug CASE] [--port c]
 """
 import argparse
 import collections
@@ -350,6 +350,9 @@ def mutate(rng, s, mem, tags):
         s[0xac] = f32(rng.uniform(-2, 2))
 
 
+_CP = None
+
+
 def mesh_ranges(mem):
     out = []
     for j in range(8):
@@ -363,7 +366,7 @@ def mesh_ranges(mem):
     return out
 
 
-def fuzz(run, cases, seed, debug=None):
+def fuzz(run, cases, seed, debug=None, port='py'):
     rng = random.Random(seed)
     keys = sorted(run.steps)
     res, cov = collections.Counter(), collections.Counter()
@@ -419,7 +422,17 @@ def fuzz(run, cases, seed, debug=None):
                 print('checkpoint %x:' % addr, 'OK' if not d else d[:8])
             ph.CHECK = chk
         try:
-            ph.step_end(s, make_ctx(rec), env)
+            if port == 'c':                 # the C port (engine/) on the same memory
+                import ctypes
+                import cport
+                global _CP
+                if _CP is None:
+                    _CP = cport.CPort()
+                _CP.run(ph.Mem(pm), 'n2_step_end', CARS + CS * me, ctypes.byref(cport.Ctx.of(make_ctx(rec))))
+                s[:] = np.frombuffer(pm.read(CARS + CS * me, CS), '<f4')
+                env.seed = struct.unpack('<I', pm.read(SEED, 4))[0]
+            else:
+                ph.step_end(s, make_ctx(rec), env)
         except Exception as e:
             bad.append('PYEXC %s %s %s' % (type(e).__name__, str(e)[:60], traceback.extract_tb(e.__traceback__)[-1].name))
         finally:
@@ -463,11 +476,12 @@ def main():
     a.add_argument('--cases', type=int, default=200)
     a.add_argument('--seed', type=int, default=1)
     a.add_argument('--debug', type=int, help='run only this case, with per-checkpoint differences')
+    a.add_argument('--port', choices=['py', 'c'], default='py', help='c: the C port (engine/build/n2test.dll)')
     args = ap.parse_args()
     run = Run(args.exe, args.run_dir)
     if args.cmd == 'check':
         return check(run, args.only, args.n, args.stop)
-    return fuzz(run, args.cases, args.seed, args.debug)
+    return fuzz(run, args.cases, args.seed, args.debug, args.port)
 
 
 if __name__ == '__main__':

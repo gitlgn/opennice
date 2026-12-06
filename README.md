@@ -78,6 +78,11 @@ stays playable the whole time. Arcade (`n2_arc`) comes before the simulation
 (`n2_std`). After that: own renderer, SDL3 input and force feedback, own
 audio, a fixed physics tick, and finally an exe of its own.
 
+Ideas for later (not started):
+- Own audio: optional extra tracks for the shuffle music, e.g. the N.I.C.E. 1
+  soundtrack ("Have a N.I.C.E day! Soundtrack", available on Steam). The
+  player points the game at their own copy; no music in this repository.
+
 ## License
 
 opeNice2 is free software under the GNU General Public License v3.0 or later

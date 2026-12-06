@@ -76,6 +76,9 @@ class Setup:
                    opts=bytes(m.read(R.G_OPTS, R.OPTS_SIZE)), ndrivers=ncars)
 
 
+C_PORT = None          # cport.CPort when the physics step runs in the C port (--c)
+
+
 class Race:
     def __init__(self, exe, root, track, level, cars, setup):
         """cars: list of (car name, start record bytes or None). None builds the record
@@ -143,6 +146,10 @@ class Race:
             for k, v in inputs.items():
                 u[k] = v
         m.put_f32(ph.G_DT, float(np.float32(dt)))         # the frame time
+        if C_PORT is not None:                            # --c: the C port (engine/) on the same memory
+            self.w.mem.write(base, s.tobytes())
+            C_PORT.run(m, 'n2_physics_step', base, float(np.float32(dt)))
+            return np.frombuffer(bytes(self.w.mem.read(base, ph.CAR_SIZE)), '<f4').copy()
         env = self.env(car)
         ph.step(s, dt, env)
         m.put_u32(SEED, env.seed)
@@ -591,6 +598,7 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--c', action='store_true', help='physics step in the C port (engine/build/n2test.dll)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('check')
     c.add_argument('exe')
@@ -642,6 +650,10 @@ def main(argv):
     dr.add_argument('--level', default='austria1')
     dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
+    if a.c:
+        global C_PORT
+        import cport
+        C_PORT = cport.CPort()
     if a.cmd == 'from-start':
         return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':

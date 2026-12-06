@@ -536,10 +536,58 @@ engine\build_test.cmd
 .venv\Scripts\python tools\cport.py n2_arc.exe <run dir> fuzz --cases 20000
 ```
 
+### Physics step in C
+
+The whole physics step 0x431a80 with its call tree is ported to C (`engine/phys_step.c`:
+step begin, drivetrain sub-steps, ground; `phys_contact.c`: terrain and object
+contacts, body points, car-car hits, damage and dents, sparks; `phys_wheel.c`: wheels,
+suspension, track items, skid marks, dust, wheel spin, step tail; `phys_fx.c`: effects).
+Checks without the game:
+
+* `sim.py --c ...` runs every replay with the C step instead of the Python one: run7,
+  run8 and run9 from the menu to the finish, run6 and run5 all bit-identical.
+* `cport.py step`: C vs Python step on recorded states changed like step_check fuzz,
+  random dt, all memory compared: 558/558 equal; dt x 1.0001 is caught in 10/10.
+* `step_check.py fuzz --port c`: C step end vs the original in x86emu: 578/600 OK, the
+  rest read texture memory the snapshots lack (both sides).
+
+Effects (no physics state) are the calls the original makes at the same point with the
+same arguments, each through `n2_fx(fn, n, args)`: impact and car-hit sounds
+(0x452580 voice, 0x452b70 position, 0x4527b0 range, 0x452800 volume), item sounds
+(0x452540, pan 0x452890: +0.8 for odd wheels), replay events 0x43b610, skid quads
+(network 0x44cd60, replay 0x43b820), particles to the replay 0x43b8d0, network
+messages 0x44bf30 / 0x44c0b0, force feedback 0x448c90 (mode 0x4d8168 = 1: `x +- |y|, 0`).
+0x448070 is the option-bit test of 0x4d3e3c (pure, ported). The hook calls the game's
+functions; the test build logs them. `cport.py fxcheck` runs the original step end in
+x86emu with those 13 functions stubbed to log their arguments and compares the log
+with the C port's: 919/919 cases equal (camera car, force feedback mode and the voice
+return varied), every function reached.
+
+sin/cos: the 32-bit ucrt differs from the 64-bit ucrt (which the Python port and
+x86emu use) in the last bit for about 13 % of inputs (0 differences after rounding to
+float in 3.2 million inputs, but the step adds sin values before rounding). In the
+hook build the C step therefore calls the game's own sin/cos (0x45c6f4 / 0x45c644)
+like the original (`n2_sin`/`n2_cos` in `engine/n2mem.h`).
+
+`[swap] Physics=1` runs `n2_physics_step` instead of 0x431a80 (call at 0x41ff9e, its
+only caller; with `[test] Enable=1` through the test hook). `Physics=2` is shadow mode:
+the C step runs first with effects muted, its result is kept, .data
+(0x46b000..0x53e914) and the vertex/polygon arrays of the cars' meshes are put back
+and the original runs, so the game goes on with the original; differing 64-byte blocks
+are counted per address and listed at exit (blocks that only effects write, like
+sound voices or the replay buffer, show up there by address).
+
+```
+.venv\Scripts\python tools\cport.py n2_arc.exe <run dir> step --cases 300
+.venv\Scripts\python tools\cport.py n2_arc.exe <run dir> fxcheck --cases 300
+.venv\Scripts\python tools\sim.py --c from-start n2_arc.exe <game dir> <run dir> --menu --to-end
+```
+
 ## Next
 
 * Items on: the object pools after the item routine (effect objects 0x447210, track
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
-* Swap: more routines in C, leaves first, each with a shadow run in the game.
+* Physics swap in the game: a shadow race (`Physics=2`), then a race on the C step.
+* Swap: race logic + AI next, then items/particles, each batch checked the same way.

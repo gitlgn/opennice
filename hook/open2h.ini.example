@@ -30,3 +30,6 @@ Steps=0
 ; original routines replaced by the C port (engine/): 0 = off, 1 = C port instead of
 ; the original, 2 = shadow (both run, the original's result is used, differences logged)
 ;RoadSegment=2
+; whole physics step 0x431a80 (2 = shadow: C first with effects muted, memory put
+; back, original runs; differing .data/mesh blocks listed in open2h.log at exit)
+;Physics=2
