@@ -263,7 +263,9 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     import step_check as S
     import physics_check as C
     recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
-    groups = {(int(g['entry']['step']), int(g['entry']['car'])): g for g in C.groups(recs, dts)}
+    # the hook counts steps after car 0's call: cars 1.. of frame k carry step k + 1
+    groups = {(int(g['entry']['step']) - (int(g['entry']['car']) != 0), int(g['entry']['car'])): g
+              for g in C.groups(recs, dts)}
     if (0, 0) not in groups:
         raise SystemExit('the recording does not start at step 0')
     keys = sorted(k for k, c in groups if c == 0)[:steps]
@@ -400,7 +402,7 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
     row per car and frame: position, speed, lap, race position, race distance, last lap
     time; prints laps, best lap and finish order."""
     n = len(cars)
-    drivers = {c: name.encode('latin1')[:11].ljust(CR.DRIVER_SIZE, bytes(1)) for c, name in enumerate(cars)}
+    drivers = {c: CR.default_driver(name, c) for c, name in enumerate(cars)}
     setup = Setup(drivers=drivers, seed=seed, opts=options_block(track, level, laps, 0, grip, gravity, roll, options),
                   ndrivers=n)
     race = Race(exe, root, track, level, [(name, None) for name in cars], setup)

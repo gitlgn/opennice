@@ -32,6 +32,18 @@ TUNE = tuple(float(np.float32(x)) for x in             # f32 table 0x46d8d0
 f = world.f32
 
 
+def default_driver(name, c):
+    """Driver record c as the game sets it up before the menu (observed in a recording,
+    all 8 drivers): car code `name`, grid position c + 1 (+0x92), 22 empty item slots
+    (+0x96, 8 bytes each: i16 state -1, i16 count, i16, i16 kind -1), the rest 0."""
+    b = bytearray(DRIVER_SIZE)
+    b[0:12] = name.encode('latin1')[:11].ljust(12, bytes(1))
+    b[0x92:0x94] = (c + 1).to_bytes(2, 'little')
+    for j in range(22):
+        b[0x96 + 8 * j:0x9e + 8 * j] = bytes.fromhex('ffff00000000ffff')
+    return bytes(b)
+
+
 def _ft(x):
     return float(np.float32(x))
 

@@ -383,8 +383,10 @@ static int __cdecl test_main(void)
         int n = 1;
         ini_str("Cars", "", list, sizeof list);
         for (t = strtok_s(list, ", ", &ctx); t && n < 8; t = strtok_s(NULL, ", ", &ctx), n++) {
+            /* only the car code: the rest (grid position +0x92, item slots +0x96 = -1,
+               display name +0x38) was set up by the game's start-up (0x44a1d0 etc.) */
             char *d = (char *)(DRIVERS_BASE + DRIVER_STRIDE * n);
-            memset(d, 0, DRIVER_STRIDE);
+            memset(d, 0, 12);
             lstrcpynA(d, t, 12);
         }
         if (n > 1) {
