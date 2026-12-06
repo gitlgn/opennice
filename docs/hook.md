@@ -645,6 +645,16 @@ shadow mode like `Physics=2` (.data only), with a block list per routine at exit
 .venv\Scripts\python tools\cport.py n2_arc.exe <game dir> <run dir> racecheck --steps 2500 --p 0.05 --seed 1
 ```
 
+Shadow race in the game (run12, 4 cars, Austria, 3 laps, `Physics=1`, `Race=2`):
+21,791 steps; driver AI, lap update and pit stop 87,168 calls each, ranking,
+slipstream and road extents 21,792 each, 0 differ (speech and AI item use, muted in
+the C half, left no differing block either). `sim.py --c` replays run12 to the finish.
+
+Race on C physics + C race logic + AI (run13, `Physics=1`, `Race=1`, same setup):
+22,211 steps, 370.5 s, no errors. `sim.py from-start --menu --to-end` replays it
+bit-identically (8999/8999 steps, then positions equal to the physics log to the
+finish), with the Python port and with `--c`.
+
 ## Next
 
 * Items on: the object pools after the item routine (effect objects 0x447210, track
@@ -652,5 +662,5 @@ shadow mode like `Physics=2` (.data only), with a block list per routine at exit
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
-* Race logic + AI swap in the game: a shadow race (`Race=2`), then a race on it.
+* Race logic + AI swap in the game: done (shadow run12, live run13).
 * Swap: items/particles next, each batch checked the same way.
