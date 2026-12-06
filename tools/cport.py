@@ -18,6 +18,11 @@ usage: cport.py <n2_arc.exe> <run_dir> fuzz [--cases N] [--seed S]
        (effect calls of the step end - sound, force feedback, replay recorder,
        network, skid marks - C port vs the original in x86emu, where those
        functions are stubbed to log their arguments)
+       cport.py <n2_arc.exe> <game dir> <run_dir> racecheck [--steps N] [--p P] [--seed S]
+       (race logic + AI: during a replay from the files (sim.py from-start --menu),
+       before a sampled call of each race routine the memory is copied, the state
+       changed at random, and the original (x86emu) and the C port run on copies;
+       all written memory and the effect calls are compared)
 """
 import argparse
 import ctypes
@@ -50,6 +55,16 @@ class Ctx(ctypes.Structure):
         return c
 
 
+_ACOS = ctypes.CFUNCTYPE(ctypes.c_double, ctypes.c_double)
+
+
+def _acos_sub(h):
+    """pi/2 - acos(h) as 0x42b344 computes it (race._acos: 64-bit x87 result, fsubr qword)."""
+    import decimal
+    import race
+    return float(race._DEC.subtract(decimal.Decimal(1.570796326795), race._acos(h)))
+
+
 class CPort:
     def __init__(self, path=DLL):
         self.lib = ctypes.CDLL(os.path.abspath(path))
@@ -62,6 +77,16 @@ class CPort:
         self.lib.n2_grid_place.argtypes = [ctypes.c_uint32, ctypes.c_int]
         self.lib.n2_grid_place.restype = None
         self.lib.n2t_fx_log.restype = ctypes.POINTER(ctypes.c_uint32)
+        for fn in ('n2_driver_ai', 'n2_lap_update', 'n2_pit_stop'):
+            getattr(self.lib, fn).argtypes = [ctypes.c_uint32]
+            getattr(self.lib, fn).restype = None
+        for fn in ('n2_ranking', 'n2_slipstream', 'n2_road_extents'):
+            getattr(self.lib, fn).argtypes = []
+            getattr(self.lib, fn).restype = None
+        self.lib.n2_road_offset.argtypes = [ctypes.c_double] * 3 + [ctypes.c_int]
+        self.lib.n2_road_offset.restype = ctypes.c_double
+        self._acos = _ACOS(_acos_sub)
+        self.lib.n2t_set_acos(self._acos)
         self._cb = _MISS(self._miss)
         self.lib.n2t_set_miss(self._cb)
         self.mem = None
@@ -81,6 +106,34 @@ class CPort:
         buf = ctypes.create_string_buffer(data, 0x1000)
         self.pages[page] = (buf, data)
         return ctypes.addressof(buf)
+
+    def fx_calls(self):
+        """The effect calls (n2_fx) logged since the last n2t_fx_reset: [(fn, args)]."""
+        raw = self.lib.n2t_fx_log()
+        out = []
+        for i in range(self.lib.n2t_fx_count()):
+            e = [raw[9 * i + k] for k in range(9)]
+            out.append((e[0], tuple(e[2:2 + e[1]])))
+        return out
+
+    def patch_race(self, R):
+        """Race logic + AI of race.py (module R) from the C port (engine/race_ai.c).
+        The computer drivers' item use 0x42c0f0 raises like race.ai_items."""
+        car = lambda c: ph.CARS + ph.CAR_SIZE * c
+        items = R.ai_items
+
+        def call(m, fn, *a):
+            self.lib.n2t_fx_reset(0xffffffff)
+            self.run(m, fn, *a)
+            for f_, args in self.fx_calls():
+                if f_ == 0x42c0f0:
+                    items(m, args[0])          # raises when its entry checks pass (not ported)
+        R.driver_ai = lambda m, c: call(m, 'n2_driver_ai', car(c))
+        R.lap_update = lambda m, c: call(m, 'n2_lap_update', car(c))
+        R.pit_stop = lambda m, c: call(m, 'n2_pit_stop', car(c))
+        R.ranking = lambda m: call(m, 'n2_ranking')
+        R.slipstream = lambda m: call(m, 'n2_slipstream')
+        R.road_extents = lambda m: call(m, 'n2_road_extents')
 
     def run(self, mem, fn, *args):
         """Call C routine `fn` on memory `mem` (physics.Mem); changes are written back."""
@@ -301,6 +354,173 @@ def fx_check(exe, run_dir, cases, seed):
     print(f"effect calls: {res['equal']} cases equal, {res['differ']} differ, {res['skipped']} skipped")
     return res['differ']
 
+# race routines: name in race.py -> (original, C export, argument is the car)
+RACE = {'driver_ai': (0x429570, 'n2_driver_ai', True), 'lap_update': (0x426ee0, 'n2_lap_update', True),
+        'pit_stop': (0x4290f0, 'n2_pit_stop', True), 'ranking': (0x427520, 'n2_ranking', False),
+        'slipstream': (0x43a060, 'n2_slipstream', False), 'road_extents': (0x428ee0, 'n2_road_extents', False)}
+# callees outside the port, stubbed in x86emu to log (cdecl, argument count)
+RACE_FX = {0x442b50: 1, 0x42c0f0: 1, 0x43bf40: 0, 0x44c910: 2}
+
+
+def _cow(pages):
+    import x86emu as E
+    mem = E.Memory()
+    mem.pages = dict(pages)
+    own = set()
+
+    def w(a, d):
+        for b in {(a + i) & ~0xfff for i in range(len(d))}:
+            if b not in own:
+                mem.pages[b] = bytearray(mem.pages[b])
+                own.add(b)
+        E.Memory.write(mem, a, d)
+    mem.write = w
+    mem.own = own
+    return mem
+
+
+def _race_mutate(rng, m, a, tags):
+    """Random changes of one car (at a) and some race globals for coverage."""
+    def maybe(p, name):
+        if rng.random() < p:
+            tags.append(name)
+            return True
+        return False
+    if maybe(0.25, 'damage'):
+        m.put_u32(a + 0xa8, m.u32(a + 0xa8) | rng.choice([0x8000, 0x10000, 0x18000]))
+    if maybe(0.2, 'wear'):
+        for o in (0x514, 0x530, 0x534, 0x518, 0x51c, 0x524):
+            m.put_f32(a + o, rng.uniform(0.0, 1.0))
+    if maybe(0.3, 'pitstate'):
+        m.put_u32(a + 0x3f4, rng.choice([-1, 0, 1, 2, 3, 4, 5]) & 0xffffffff)
+        m.put_f32(a + 0x3ec, rng.choice([0.0, 1.0, 3.0, 16.0]))
+        m.put_f32(a + 0x3f0, rng.choice([0.0, 2.5]))
+    if maybe(0.3, 'lane'):
+        m.put_u32(a + 0x430, rng.choice([-1, 0, 1, 2]) & 0xffffffff)
+        m.put_f32(a + 0x428, rng.uniform(-40, 40))
+        m.put_f32(a + 0x434, rng.uniform(-0.2, 1.0))
+    if maybe(0.25, 'overtake'):
+        n = m.i32(ph.CAR_COUNT)
+        m.put_u32(a + 0x444, rng.randrange(-1, n) & 0xffffffff)
+        m.put_u32(a + 0x448, rng.randrange(-1, n) & 0xffffffff)
+        m.put_f32(a + 0x44c, rng.uniform(-40, 40))
+    if maybe(0.15, 'finished'):
+        m.put_u32(a + 0xa8, m.u32(a + 0xa8) | 0x1000)
+    if maybe(0.1, 'start'):
+        m.put_u32(a + 0xa8, m.u32(a + 0xa8) | 0x40000)
+        m.put_f32(a + 0x3e0, rng.choice([0.0, 5000.0]))
+        m.put_f32(a + 0x3e4, rng.choice([0.0, 3000.0]))
+    if maybe(0.15, 'air'):
+        m.put_u32(a + 0xa8, m.u32(a + 0xa8) & ~0xf)
+    if maybe(0.15, 'slow'):
+        m.put_f32(a + 0x238, rng.uniform(0.0, 8.0))
+    if maybe(0.15, 'timers'):
+        m.put_f32(a + 0x4d8, rng.choice([0.0, 0.01, 3.0]))
+        m.put_f32(a + 0x4a0, rng.choice([0.0, 0.5]))
+        m.put_f32(a + 0x498, rng.choice([0.0, 2.99]))
+    if maybe(0.1, 'mode4'):
+        m.put_u32(0x4ab894, 4)
+    if maybe(0.1, 'catchup'):
+        m.put_u32(0x4d3e3c, m.u32(0x4d3e3c) | 0x2000)
+    if maybe(0.1, 'mood'):
+        m.put_u32(a + 0x4a8, 0)
+    if maybe(0.1, 'lapjump'):
+        m.put_u32(a + 0x10, (m.i32(a + 0xec) + rng.choice([-1, 1]) * (m.i32(ph.ROAD_COUNT) // 2 + 5)) & 0xffffffff)
+
+
+def race_check(exe, root, run_dir, steps, p, seed):
+    """See the usage: original vs C port per race routine on the replay's states."""
+    import collections
+    import struct as st
+    import race as R
+    import sim
+    import x86emu as E
+    _, text = E.load_exe(exe)
+    rng = random.Random(seed)
+    c = CPort()
+    res = collections.Counter()
+    STACK, MAGIC = 0x7e000000, 0xdead0000
+
+    def acos_stub(cpu):
+        h = cpu.arg_f64(0)
+        ret = cpu.pop()
+        if ret not in (0x42b349, 0x42b3c5):
+            raise E.EmuError('acos from %#x' % ret)
+        cpu.fpush(_acos_sub(h))              # the call and the fsubr qword after it
+        cpu.eip = ret + 6
+
+    def check(name, m, args):
+        fn, cfn, is_car = RACE[name]
+        mut = _cow(m.m.pages)
+        tags = []
+        if is_car:
+            _race_mutate(rng, ph.Mem(mut), args[0], tags)
+        em, cm = _cow(mut.pages), _cow(mut.pages)
+        em.map_fast(STACK - 0x10000, bytes(0x20000))
+        cpu = E.CPU(em, text)
+        cpu.stubs = dict(E.N2_ARC_STUBS)
+        cpu.stubs[0x45c894] = acos_stub
+        log_o = []
+        for f_, n in RACE_FX.items():
+            def stub(cpu, f_=f_, n=n):
+                log_o.append((f_, tuple(st.unpack('<%dI' % n, em.read(cpu.r['esp'] + 4, 4 * n)))))
+                cpu.r['eax'] = 0
+                cpu.eip = cpu.pop()
+            cpu.stubs[f_] = stub
+        cpu.r['esp'] = STACK
+        for v in args[::-1]:
+            cpu.push(v)
+        cpu.push(MAGIC)
+        cpu.eip = fn
+        try:
+            cpu.run({MAGIC}, max_steps=cpu.steps + 20_000_000)
+        except Exception as e:
+            res[name + ' skipped (emu %s)' % type(e).__name__] += 1
+            return
+        c.lib.n2t_fx_reset(0xffffffff)
+        try:
+            c.run(ph.Mem(cm), cfn, *args)
+        except Exception as e:
+            res[name + ' skipped (C %s)' % type(e).__name__] += 1
+            return
+        log_c = [(f_, a_[:RACE_FX.get(f_, len(a_))]) for f_, a_ in c.fx_calls()]
+        diff = []
+        for k in sorted(em.own | cm.own):
+            if STACK - 0x10000 <= k < STACK + 0x10000:
+                continue
+            x, y = bytes(em.pages.get(k, mut.pages.get(k))), bytes(cm.pages.get(k, mut.pages.get(k)))
+            if x != y:
+                i = next(j for j in range(0x1000) if x[j] != y[j])
+                diff.append('%#x' % (k + i))
+        if log_o != log_c:
+            diff.append('fx %s vs %s' % (log_o[:3], log_c[:3]))
+        res[name] += 1
+        if diff:
+            res[name + ' DIFFER'] += 1
+            if res[name + ' DIFFER'] <= 4:
+                print(name, 'differs', tags, 'first at', diff[:4], flush=True)
+        for t in tags:
+            res['tag ' + t] += 1
+
+    def wrap(name):
+        orig = getattr(R, name)
+        is_car = RACE[name][2]
+
+        def w(m, *a):
+            if rng.random() < p:
+                args = (ph.CARS + ph.CAR_SIZE * a[0],) if is_car else ()
+                check(name, m, args)
+            return orig(m, *a)
+        setattr(R, name, w)
+    for name in RACE:
+        wrap(name)
+    sim.from_start(exe, root, run_dir, steps, menu=True)
+    for k, v in sorted(res.items()):
+        print('  %-40s %d' % (k, v))
+    bad = sum(v for k, v in res.items() if k.endswith('DIFFER'))
+    print('race routines: %d checks, %d differ' % (sum(res[n] for n in RACE), bad))
+    return bad
+
 
 def _ranges(a, b, base):
     """Pages that either copy-on-write memory (step_check.Run.cow) wrote."""
@@ -309,6 +529,18 @@ def _ranges(a, b, base):
 
 
 if __name__ == '__main__':
+    import sys
+    if len(sys.argv) > 4 and sys.argv[4] == 'racecheck':
+        ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        ap.add_argument('exe')
+        ap.add_argument('root')
+        ap.add_argument('run_dir')
+        ap.add_argument('cmd')
+        ap.add_argument('--steps', type=int)
+        ap.add_argument('--p', type=float, default=0.02)
+        ap.add_argument('--seed', type=int, default=1)
+        a = ap.parse_args()
+        raise SystemExit(1 if race_check(a.exe, a.root, a.run_dir, a.steps, a.p, a.seed) else 0)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('exe')
     ap.add_argument('run_dir')

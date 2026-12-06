@@ -603,6 +603,48 @@ sound voices or the replay buffer, show up there by address).
 .venv\Scripts\python tools\sim.py --c from-start n2_arc.exe <game dir> <run dir> --menu --to-end
 ```
 
+### Race logic and driver AI in C
+
+`engine/race_ai.c` ports `tools/race.py`: the six routines the race loop calls
+between the physics steps, each with the original's signature (`engine/race.h`):
+driver AI 0x429570 (speed plan, gaps, pit lane, hunting, overtaking, traffic,
+lane and steering, pedals, the start), lap update 0x426ee0, ranking 0x427520,
+pit stop 0x4290f0, slipstream 0x43a060, road extents 0x428ee0, plus road_offset
+0x4167f0. The original also calls, without physics state: the speech/car sound
+0x442b50 (car index, +0x3da set to 9 around it) and the computer drivers' item use
+0x42c0f0 (always, it checks the items option itself); both go through `n2_fx`.
+The replay lap call 0x43bf40 and the network send 0x44c910 only happen in replays
+and network races, where the hook keeps the originals.
+
+pi/2 - acos: at 0x42b344 / 0x42b3c0 the CRT acos 0x45c894 leaves its result on the
+x87 stack and `fsubr qword [0x468c48]` subtracts it from 1.570796326795.
+`n2_acos_sub` does the same in the hook (the game's acos, the same fsubr); the test
+build calls back into race.py's exact version.
+
+Checks without the game:
+
+* `sim.py --c ...` (C physics + C race + AI): run7, run8, run9, run10, run11 from
+  the menu to the finish (8999/8999 steps, then positions equal to the physics log),
+  run5 from-start 1500/1500 and drive 1499/1499 frames. Negative control: a bit
+  flipped in the AI's steering after its 500th call is caught (121/400).
+* `cport.py racecheck`: during a replay, before about 5 % of the calls of each routine
+  the state is copied, the car and race globals changed at random (damage, wear,
+  pit state, lane, overtake target, finished, start, airborne, slow, timers, mode 4,
+  catch-up, mood, lap jump), and the original (x86emu, effects stubbed to log their
+  arguments) and the C port run on copies; all written memory and the effect calls
+  are compared. run6 1500 steps: 1129 checks, run7 2500 steps: 1857, run10 2500
+  steps: 1905; 0 differ, none skipped. Negative control: one bit of +0x400 flipped
+  after the C driver AI: 60/60 of its checks differ.
+
+`[swap] Race=1` patches the six call sites (0x41fc7c AI, 0x420182 lap, 0x42019a
+ranking, 0x4219eb pit, 0x41face slipstream, 0x41fad3 extents) to the C routines;
+in network races (0x4c5b00) and replays (0x4ba188) the originals run. `Race=2` is
+shadow mode like `Physics=2` (.data only), with a block list per routine at exit.
+
+```
+.venv\Scripts\python tools\cport.py n2_arc.exe <game dir> <run dir> racecheck --steps 2500 --p 0.05 --seed 1
+```
+
 ## Next
 
 * Items on: the object pools after the item routine (effect objects 0x447210, track
@@ -610,4 +652,5 @@ sound voices or the replay buffer, show up there by address).
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
-* Swap: race logic + AI next, then items/particles, each batch checked the same way.
+* Race logic + AI swap in the game: a shadow race (`Race=2`), then a race on it.
+* Swap: items/particles next, each batch checked the same way.

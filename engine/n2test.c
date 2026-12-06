@@ -43,3 +43,9 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
     }
     return g_fx_ret;
 }
+
+/* pi/2 - acos(h) as the original's x87 sequence (race.h): from the Python port */
+typedef double (*n2_acos_fn)(double);
+static n2_acos_fn g_acos;
+N2_API void n2t_set_acos(n2_acos_fn fn) { g_acos = fn; }
+double n2_acos_sub(double h) { return g_acos(h); }

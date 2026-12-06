@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include "../engine/road.h"
 #include "../engine/physics.h"
+#include "../engine/race.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -580,29 +581,34 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
 #define SH_MAX_R  40
 #define SH_HASH   4096
 static int g_swap_phys;
-static unsigned g_phys_calls, g_phys_bad;
 static BYTE *g_sh_a, *g_sh_b;
 static size_t g_sh_cap;
-static DWORD g_sh_addr[SH_HASH];
-static unsigned g_sh_cnt[SH_HASH];
 
-static void sh_count(DWORD blk)
+/* one shadowed routine: calls, differing calls, differing 64-byte blocks */
+typedef struct {
+    const char *name;
+    unsigned calls, bad, logged;
+    DWORD addr[SH_HASH];
+    unsigned cnt[SH_HASH];
+} sh_tab;
+
+static void sh_count(sh_tab *t, DWORD blk)
 {
     unsigned h = ((blk >> 6) * 2654435761u) >> 20, i;
     for (i = 0; i < SH_HASH; i++, h = (h + 1) & (SH_HASH - 1)) {
-        if (g_sh_addr[h] == blk || g_sh_addr[h] == 0) {
-            g_sh_addr[h] = blk;
-            g_sh_cnt[h]++;
+        if (t->addr[h] == blk || t->addr[h] == 0) {
+            t->addr[h] = blk;
+            t->cnt[h]++;
             return;
         }
     }
 }
 
-static int sh_ranges(DWORD *lo, DWORD *len)
+static int sh_ranges(DWORD *lo, DWORD *len, int meshes)
 {
     int n = 0, j, k;
     lo[n] = DATA_LO; len[n++] = DATA_HI - DATA_LO;
-    for (j = 0; j < 8; j++)
+    for (j = 0; meshes && j < 8; j++)
         for (k = 0; k < 2; k++) {
             short ty = *(short *)(CARS_BASE + CAR_STRIDE * j + (k ? 0x60 : 0x5e));
             DWORD rec = MESH_TAB + 28u * (DWORD)(int)ty, vp, pp;
@@ -624,10 +630,16 @@ static int sh_ranges(DWORD *lo, DWORD *len)
     return n;
 }
 
-static void phys_shadow(float *car, float dt)
+/* Shadow call: the C routine first with effects muted, its memory kept, memory
+ * put back, then the original (the game goes on with the original's result);
+ * both cdecl, called with (car, dt) - the race routines ignore what they do not
+ * take. The physics step also writes the cars' mesh arrays (meshes = 1). */
+typedef void (__cdecl *sh_fn)(uint32_t car, float dt);
+
+static void shadow_call(sh_tab *t, sh_fn c_fn, sh_fn o_fn, uint32_t car, float dt, int meshes)
 {
     DWORD lo[SH_MAX_R], len[SH_MAX_R], tot = 0, off;
-    int n = sh_ranges(lo, len), i, bad = 0;
+    int n = sh_ranges(lo, len, meshes), i, bad = 0;
     for (i = 0; i < n; i++)
         tot += len[i];
     if (tot > g_sh_cap) {
@@ -635,21 +647,21 @@ static void phys_shadow(float *car, float dt)
         g_sh_a = (BYTE *)malloc(tot); g_sh_b = (BYTE *)malloc(tot);
         g_sh_cap = (g_sh_a && g_sh_b) ? tot : 0;
         if (!g_sh_cap) {
-            ((physics_fn)FN_PHYSICS)(car, dt);
+            o_fn(car, dt);
             return;
         }
     }
     for (i = 0, off = 0; i < n; off += len[i++])
         memcpy(g_sh_a + off, (void *)lo[i], len[i]);
     g_fx_mute = 1;
-    n2_physics_step((uint32_t)car, dt);
+    c_fn(car, dt);
     g_fx_mute = 0;
     for (i = 0, off = 0; i < n; off += len[i++]) {
         memcpy(g_sh_b + off, (void *)lo[i], len[i]);
         memcpy((void *)lo[i], g_sh_a + off, len[i]);
     }
-    ((physics_fn)FN_PHYSICS)(car, dt);
-    g_phys_calls++;
+    o_fn(car, dt);
+    t->calls++;
     for (i = 0, off = 0; i < n; off += len[i++]) {
         DWORD b;
         if (memcmp(g_sh_b + off, (void *)lo[i], len[i]) == 0)
@@ -657,30 +669,107 @@ static void phys_shadow(float *car, float dt)
         for (b = 0; b < len[i]; b += 64) {
             DWORD k = len[i] - b < 64 ? len[i] - b : 64;
             if (memcmp(g_sh_b + off + b, (BYTE *)lo[i] + b, k) != 0) {
-                sh_count(lo[i] + b);
-                if (!bad && g_phys_bad < 20) {
+                sh_count(t, lo[i] + b);
+                if (!bad && t->logged < 20) {
                     DWORD x;
                     for (x = 0; x < k && g_sh_b[off + b + x] == ((BYTE *)lo[i])[b + x]; x++)
                         ;
-                    hlog("swap physics differs: step %u car %d dt %.9g, first at %08lx",
-                         g_phys_calls, (int)(((DWORD)car - CARS_BASE) / CAR_STRIDE), dt, lo[i] + b + x);
+                    hlog("swap %s differs: call %u car %d dt %.9g, first at %08lx", t->name,
+                         t->calls, car ? (int)((car - CARS_BASE) / CAR_STRIDE) : -1, dt, lo[i] + b + x);
+                    t->logged++;
                 }
                 bad = 1;
             }
         }
     }
     if (bad)
-        g_phys_bad++;
+        t->bad++;
 }
+
+static void sh_report(const sh_tab *t)
+{
+    int i, shown = 0;
+    hlog("swap %s: %u calls, %u differ", t->name, t->calls, t->bad);
+    for (i = 0; i < SH_HASH && shown < 200; i++)
+        if (t->cnt[i]) {
+            hlog("swap %s block %08lx: %u calls", t->name, t->addr[i], t->cnt[i]);
+            shown++;
+        }
+}
+
+static sh_tab g_sh_phys = {"physics"};
 
 static void __cdecl phys_run(float *car, float dt)
 {
     if (g_swap_phys == 1)
         n2_physics_step((uint32_t)car, dt);
     else if (g_swap_phys == 2)
-        phys_shadow(car, dt);
+        shadow_call(&g_sh_phys, (sh_fn)n2_physics_step, (sh_fn)FN_PHYSICS, (uint32_t)car, dt, 1);
     else
         ((physics_fn)FN_PHYSICS)(car, dt);
+}
+
+/* pi/2 - acos(h) as at 0x42b344 / 0x42b3c0 (engine/race.h): the game's CRT acos
+ * and the same fsubr, in the game's x87 state */
+#define FN_ACOS     0x0045c894u
+#define PI_HALF_F64 0x00468c48u
+double n2_acos_sub(double h)
+{
+    double r;
+    __asm {
+        sub esp, 8
+        fld h
+        fstp qword ptr [esp]
+        mov eax, FN_ACOS
+        call eax
+        add esp, 8
+        mov eax, PI_HALF_F64
+        fsubr qword ptr [eax]
+        fstp r
+    }
+    return r;
+}
+
+/* [swap] Race: the race logic and driver AI between the physics steps
+ * (engine/race_ai.c) at their call sites in the race loop. 1 = C port, 2 = shadow
+ * (like Physics=2, .data only). Network races and replays keep the originals. */
+#define NET_MODE    0x004c5b00u
+#define REPLAY_MODE 0x004ba188u
+#define RACE_N 6
+static int g_swap_race;
+static unsigned g_race_orig_calls;
+static const DWORD race_site[RACE_N] = {0x0041fc7cu, 0x00420182u, 0x0042019au, 0x004219ebu, 0x0041faceu, 0x0041fad3u};
+static const DWORD race_orig[RACE_N] = {0x00429570u, 0x00426ee0u, 0x00427520u, 0x004290f0u, 0x0043a060u, 0x00428ee0u};
+static sh_tab g_sh_race[RACE_N] = {{"driver_ai"}, {"lap_update"}, {"ranking"}, {"pit_stop"}, {"slipstream"}, {"road_extents"}};
+
+static void race_run(int k, uint32_t car)
+{
+    static const sh_fn c_fn[RACE_N] = {(sh_fn)n2_driver_ai, (sh_fn)n2_lap_update, (sh_fn)n2_ranking,
+                                       (sh_fn)n2_pit_stop, (sh_fn)n2_slipstream, (sh_fn)n2_road_extents};
+    sh_fn o_fn = (sh_fn)race_orig[k];
+    if (*(DWORD *)NET_MODE || *(DWORD *)REPLAY_MODE) {
+        g_race_orig_calls++;
+        o_fn(car, 0.0f);
+    } else if (g_swap_race == 2)
+        shadow_call(&g_sh_race[k], c_fn[k], o_fn, car, 0.0f, 0);
+    else
+        c_fn[k](car, 0.0f);
+}
+
+static void __cdecl race_hook0(uint32_t car) { race_run(0, car); }
+static void __cdecl race_hook1(uint32_t car) { race_run(1, car); }
+static void __cdecl race_hook2(void) { race_run(2, 0); }
+static void __cdecl race_hook3(uint32_t car) { race_run(3, car); }
+static void __cdecl race_hook4(void) { race_run(4, 0); }
+static void __cdecl race_hook5(void) { race_run(5, 0); }
+
+static void race_install(void)
+{
+    static void *const hook[RACE_N] = {(void *)race_hook0, (void *)race_hook1, (void *)race_hook2,
+                                       (void *)race_hook3, (void *)race_hook4, (void *)race_hook5};
+    int k;
+    for (k = 0; k < RACE_N; k++)
+        patch_call(race_site[k], race_orig[k], hook[k]);
 }
 
 static void swap_setup(void)
@@ -702,20 +791,26 @@ static void swap_setup(void)
         g_swap_phys = 0;
     if (g_swap_phys)
         hlog("[swap] Physics=%d (%s)", g_swap_phys, g_swap_phys == 2 ? "shadow" : "C port");
+    g_swap_race = GetPrivateProfileIntA("swap", "Race", 0, ini);
+    if (g_swap_race < 0 || g_swap_race > 2)
+        g_swap_race = 0;
+    if (g_swap_race) {
+        hlog("[swap] Race=%d (%s)", g_swap_race, g_swap_race == 2 ? "shadow" : "C port");
+        race_install();
+    }
 }
 
 static void swap_report(void)
 {
     if (g_swap_road == 2)
         hlog("swap road_segment: %u calls, %u differ, MXCSR %08x", g_road_calls, g_road_bad, _mm_getcsr());
-    if (g_swap_phys == 2) {
-        int i, shown = 0;
-        hlog("swap physics: %u steps, %u differ", g_phys_calls, g_phys_bad);
-        for (i = 0; i < SH_HASH && shown < 200; i++)
-            if (g_sh_cnt[i]) {
-                hlog("swap physics block %08lx: %u steps", g_sh_addr[i], g_sh_cnt[i]);
-                shown++;
-            }
+    if (g_swap_phys == 2)
+        sh_report(&g_sh_phys);
+    if (g_swap_race) {
+        int k;
+        hlog("swap race: %u calls kept the original (network or replay)", g_race_orig_calls);
+        for (k = 0; g_swap_race == 2 && k < RACE_N; k++)
+            sh_report(&g_sh_race[k]);
     }
 }
 

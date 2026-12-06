@@ -33,3 +33,7 @@ Steps=0
 ; whole physics step 0x431a80 (2 = shadow: C first with effects muted, memory put
 ; back, original runs; differing .data/mesh blocks listed in open2h.log at exit)
 ;Physics=2
+; race logic and driver AI between the physics steps (driver AI 0x429570, lap
+; 0x426ee0, ranking 0x427520, pit 0x4290f0, slipstream 0x43a060, road extents
+; 0x428ee0); network races and replays keep the originals. 2 = shadow (.data only)
+;Race=2
