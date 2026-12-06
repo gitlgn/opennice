@@ -18,9 +18,9 @@ Before the first frame: race_setup (0x423080 up to the level load: the menu's op
 block 0x4d3e14 into the race globals) and session_start (0x41e710..0x41edc1, offline
 game).
 
-Not ported: the loop's keys, pause, replay, network,
-HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
-other physics step 0x438700 (flag 0x80000), the sound / speech engine 0x442b50
+Not ported: the loop's keys, pause, replay, network (with it the other physics step
+0x438700, flag 0x80000: remote cars from received state packets), HUD and camera, the
+player's controls 0x428340, the sound / speech engine 0x442b50
 (sound_event is a hook) and the computer drivers' item use 0x42c0f0 (ai_items raises
 when the items option 0x40 is on). Items (option 0x40): item_frame 0x443fa0, item_use
 0x443ef0 and effect_spawn 0x447050 are ported; the object pools they feed are not
@@ -1359,7 +1359,7 @@ def power_timers(m):
             cars._car_constants(_World(m), c)
 
 
-def before_physics(m, dt, now=None):
+def before_physics(m, dt, now=None, fx=None):
     """Start of a frame: frame time dt, race clock, start countdown and finish clock
     (race_clock), the CD music poll when `now` (GetTickCount, ms) is given, item power timers (power_timers), slipstream 0x43a060, road extents
     0x428ee0, game mode 4 rivalry (0x41fad8), the start flag 0x40000 and each
@@ -1393,12 +1393,61 @@ def before_physics(m, dt, now=None):
                 if not m.u32(_car(c) + FL) & 0x20000 and c != pl:
                     o = _car(c) + 0x4b4 + 2 * low
                     m.write(o, ((m.i16(o) + 1) & 0xffff).to_bytes(2, 'little'))
-    driver_loop(m)
+    driver_loop(m, fx=fx)
 
 
-def driver_loop(m, ai=None):
+class _MemEnv(ph.Env):
+    """physics.Env whose random numbers come from the game seed in memory."""
+    def __init__(self, m, fx=None):
+        super().__init__(mem=m)
+        self._fx = fx
+
+    def rand(self):
+        return _rand(self.mem)
+
+    def fx(self, kind, *args):
+        if self._fx:
+            self._fx(kind, *args)
+
+
+def wreck_smoke(m, c, fx=None):
+    """0x41fc89..0x41ff33, a wrecked car (flag 0x20000) instead of a driver: throttle
+    +0x228 = 0, brake +0x22c = 0.5, +0x2b8 = 0, then the smoke timer +0x574 runs down
+    by dt and every 0.1 s spawns a smoke particle at a random point of the car's box
+    (5 random numbers, plus spawn_particle's own 2)."""
+    a = _car(c)
+    m.put_u32(a + 0x228, 0)
+    m.put_f32(a + 0x22c, 0.5)
+    m.put_u32(a + 0x2b8, 0)
+    t = f(m.f32(a + 0x574) - m.f32(G_DT))
+    m.put_f32(a + 0x574, t)
+    if t >= 0.0:
+        return
+    env = _MemEnv(m, fx)
+    F = lambda o: m.f32(a + o)
+    while True:
+        m.put_f32(a + 0x574, f(F(0x574) - -0.1))
+        l20 = f((float(f(float(_rand(m) % 1000))) * F(0x6c)) * 0.002 - F(0x6c))
+        l24 = f(F(0x70) - (float(f(float(_rand(m) % 1000))) * (F(0x74) - F(0x70))) * -0.001)
+        l30 = F(0x18c)
+        x = f(((l24 * F(0xf8) + l30 * F(0xf4)) + l20 * F(0xf0)) + F(0xac))
+        y = f(((l30 * F(0x100) + l20 * F(0xfc)) + l24 * F(0x104)) + F(0xb0))
+        z = f(((l24 * F(0x110) + l30 * F(0x10c)) + l20 * F(0x108)) + F(0xb4))
+        sa = f(float(_rand(m) & 0xff) / 128.0 - 1.0)
+        sb = f(float(_rand(m) & 0x1f) / 15.0)
+        sc = float(_rand(m) & 0xf)
+        vx = f(F(0x114) * 10.0 - (x - F(0xac)) * -0.05)
+        vy = f(f(sc - -7.0) - F(0x118) * -10.0)
+        vz = f(F(0x11c) * 10.0 - (z - F(0xb4)) * -0.05)
+        ph.spawn_particle(env, x, y, z, vx, vy, vz, f(sa - -4.5), f(sb - -3.0), 0)
+        if F(0x574) >= 0.0:                  # loops on less or NaN (C0)
+            break
+
+
+def driver_loop(m, ai=None, fx=None):
     """0x41fbe5..0x41ff53, per car: the start flag 0x40000 goes off once the countdown
-    is over (mode 5: only for the 0x4ab88c car, or after 15 s), then the driver (computer
+    is over (mode 5: only for the 0x4ab88c car, or after 15 s), then a wrecked car (flag
+    0x20000) gets wreck_smoke instead of a driver, else the driver (computer
     cars: driver_ai, or `ai` if given; the player's controls 0x428340 are not ported,
     the player keeps the inputs set from outside), then the car-contact flag 0x4000
     goes off."""
@@ -1412,8 +1461,8 @@ def driver_loop(m, ai=None):
                 m.put_u32(a + FL, fl & 0xfffbffff)
         fl = m.u32(a + FL)
         if fl & 0x20000:
-            raise NotImplementedError('car wreck / respawn (0x41fc89) is not ported')
-        if c != pl and not fl & 0x80000:
+            wreck_smoke(m, c, fx)
+        elif c != pl and not fl & 0x80000:
             ai(m, c)
         m.put_u32(a + FL, m.u32(a + FL) & 0xffffbfff)    # 0x41ff3f: car contact flag 0x4000 off
 

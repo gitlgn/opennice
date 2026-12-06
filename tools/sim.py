@@ -156,7 +156,7 @@ class Race:
         R.before_physics(m, float(np.float32(dt)))
         for c in range(m.i32(ph.CAR_COUNT)):
             if m.u32(ph.CARS + ph.CAR_SIZE * c + R.FL) & 0x80000:
-                raise NotImplementedError('physics 0x438700 (flag 0x80000) is not ported')
+                raise NotImplementedError('physics 0x438700 (flag 0x80000, network remote car) is not ported')
             self.step(c, dt)
         R.after_physics(m)
 
@@ -565,7 +565,7 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
             if m.f32(R.G_DT) > 0.0:
                 for c in range(n):
                     if m.u32(car(c) + R.FL) & 0x80000:
-                        raise NotImplementedError('physics 0x438700 (flag 0x80000) is not ported')
+                        raise NotImplementedError('physics 0x438700 (flag 0x80000, network remote car) is not ported')
                     race.step(c, dt, inp if c == 0 else None)
             R.after_physics(m)
             tm += dt
