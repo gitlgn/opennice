@@ -318,7 +318,14 @@ cars, both grid orders, both layouts, with and without random music.
 `from-start` chains all of it for a recording that starts at step 0 (run5): car set-up,
 session start, a first frame with dt = 0 (the original skips the physics step when dt
 is 0), then the recorded frame times: 1500/1500 steps bit-identical, with only the menu's
-set-up values, the frame times and the seed before the race taken from the recording.
+options block, the driver records, the frame times and the seed before the race taken
+from the recording. With `--menu` the race globals come from the options block alone
+through `race.race_setup` (0x423080 up to the level load: mirror, reversed, gearbox,
+mode, laps, time limit, grip / gravity / roll percent, the mode cases); every word of
+.data / .bss after the session start is then equal to the build from the recorded
+globals, and the 1500 steps stay identical. `race_setup` itself was compared with the
+original routine in the emulator on 3000 random options blocks (all modes, 0-10
+drivers, NaN / zero time limits): no differing word.
 The seed is the step-0 seed rewound by 12 draws (9 car set-up, 1 pit-stop limit, 1 CD
 track, 1 the AI's start rev target).
 
@@ -341,20 +348,29 @@ the CD music track).
 .venv\Scripts\python tools\sim.py drive n2_arc.exe <game dir> <run dir>
 ```
 
-Not ported yet: the session around it (0x41e710: start countdown, keys, replay,
-network, HUD), the player's controls 0x428340, the wreck path (car flag 0x20000), the
+Not ported yet: the loop's keys, replay,
+network, HUD, the player's controls 0x428340, the wreck path (car flag 0x20000), the
 second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442b50;
 `race.sound_event` is a hook, speech option 0x40 raises).
 
+`start` runs a whole race from the game files alone, every car driven by the AI
+(record-lap flag on, no human player): an options block (track, level, laps, grip,
+gravity, roll; options word 0, record threshold 120 s) → `race_setup` → level load →
+car set-up (one driver per car name) → session start → frames of fixed dt until the
+session ends 10 s after the finish. One CSV row per car and frame (position, speed,
+lap, race position, race distance, last lap time). Austria / austria1, 3 laps, dt 1/30:
+MARK5 alone finishes in 69.4 s best lap; MARK5, MARK6, LEMAN, PANTH finish LEMAN,
+MARK5, MARK6, PANTH. This full race has no recording to compare with (the per-routine
+checks above are what is verified).
+
 ```
-.venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5 --steps 300
+.venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5,LEMAN --steps 9000
 ```
 
 ## Next
 
-* The menu side of the race set-up (laps, mode, grip and the other `Setup` values the
-  record-lap / race menus decide, 0x4234xx), so `start` runs a full race with the AI
-  from the files alone; then several drivers from a recording with more cars.
-* The race session (set-up globals from the files, start countdown), so `start` drives
-  on its own; then several cars from a recording with more drivers.
+* A recording with several drivers from the start, to check `start`-style races with
+  more cars against the original (car-to-car contact, overtaking, pit stops).
+* The menu set-up's other inputs (options word, driver records and grid positions as
+  the menus write them).
 * Replace the original step in a live race through the DLL.

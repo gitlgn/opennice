@@ -14,9 +14,11 @@ then at the start of the next frame (before_physics; frame time dt in 0x4d404c a
     0x42ba30, brake distance 0x429490, pit lane states 1-5, traffic, overtaking,
     lane choice and steering, pedals) or, for the player, nothing yet (0x428340).
 
-Before the first frame: session_start (0x41e710..0x41edc1, offline game).
+Before the first frame: race_setup (0x423080 up to the level load: the menu's options
+block 0x4d3e14 into the race globals) and session_start (0x41e710..0x41edc1, offline
+game).
 
-Not ported: the menu's race set-up before it, the loop's keys, pause, replay, network,
+Not ported: the loop's keys, pause, replay, network,
 HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
 other physics step 0x438700 (flag 0x80000) and the sound / speech engine 0x442b50
 (sound_event is a hook; speech raises when the speech option 0x40 is on).
@@ -1369,6 +1371,104 @@ G_PLAYER_SLOT, G_REC_FLAG = 0x4d3e40, 0x4d8338            # i16 local player's d
 G_MUSIC_ON, G_MUSIC_RANDOM, G_MUSIC_TRACK = 0x46f5e0, 0x46f5cc, 0x46f5c8
 
 
+G_OPTS = 0x4d3e14            # menu race options: +0 track folder (12 B), +0xc level (12 B), i16 fields below
+G_NDRIVERS = 0x4c66cc
+OPTS_SIZE = 0x4c                 # options block 0x4d3e14..0x4d3e60
+G_GRAV, G_ROLL = 0x4ab8a8, 0x4ab848
+
+
+def _cstr(m, a, n=32):
+    return bytes(m.m.read(a, n)).split(b'\0')[0].decode('latin1')
+
+
+def race_setup(m, ndrivers=None):
+    """0x423080 up to the level load: the menu's race options (0x4d3e14..) into the race
+    globals. Returns (track folder, level name), or None where the original gives up
+    (mode 5 without a driver on grid position 1). i16 options: +0x18 mirror, +0x1a
+    reversed track ('R' level, other grid layout), +0x1c gearbox (2, 3 = automatic for
+    every driver), +0x1e game mode, +0x20 laps, f32 +0x24 time limit (0 = none), +0x3e
+    driver flag 0x4990c0, +0x3c grip % (mode 0 only, else 100), +0x44 gravity %,
+    +0x46 roll %. Modes: 1 and 4 set 0x4ab89c = 1 / 2, 5 makes the grid-position-1 car
+    0x4ab88c, 2 / 3 are network games (gravity 1.8, roll 1.0, driver 0 tuning cleared),
+    6 / 7 the demo (2 / 1 laps). Screen and debug-overlay calls are left out."""
+    import cars
+    o = lambda k: m.i16(G_OPTS + k)
+    if ndrivers is not None:
+        if ndrivers > 8:
+            ndrivers = 8
+            m.put_u32(G_NDRIVERS, 8)
+        if ndrivers > 0:
+            for c in range(m.i32(G_NDRIVERS)):
+                auto = 1 if o(0x1c) in (2, 3) else 0
+                m.write(0x4c5b88 + cars.DRIVER_SIZE * c, struct.pack('<h', auto))
+    if o(0x1e) == 0 and m.u32(G_OPTIONS) & 0x1000000 and not m.u32(G_NET_HOST):
+        raise NotImplementedError('the single-driver race path 0x42311a is not ported')
+    if m.m.read(0x4d4658, 1)[0] & 2:                      # debug: the player's driver gets the name at 0x46d8c4
+        name = bytes(m.m.read(0x46d8c4, 64)).split(b'\0')[0] + b'\0'
+        m.m.write(cars.DRIVERS + cars.DRIVER_SIZE * o(0x2c), name)
+    nd = m.i32(G_NDRIVERS)
+    m.put_u32(0x4d3e4c, 0)
+    m.write(0x4d3e54, bytes(2))
+    mode = o(0x1e)
+    m.put_u32(0x4b2d98, o(0x18) & 0xffffffff)
+    m.put_u32(0x4b2fb4, o(0x1c) & 0xffffffff)
+    m.put_u32(0x4990c0, o(0x3e) & 0xffffffff)
+    m.put_u32(0x4b2dcc, o(0x1a) & 0xffffffff)
+    m.put_u32(G_MODE, mode & 0xffffffff)
+    t = m.f32(G_OPTS + 0x24)
+    if t == 0.0 or t != t:                      # fcomp: C3 on equal or NaN
+        m.put_u32(0x4ab868, 0)
+    else:
+        m.put_u32(0x4ab868, 1)
+        m.put_u32(0x4ab874, m.u32(G_OPTS + 0x24))
+    if mode == 0:
+        m.put_u32(0x46d254, o(0x3c) & 0xffffffff)
+        m.put_f32(G_GRIP, f(f(float(o(0x3c))) * 0.01))
+    else:
+        m.put_u32(G_GRIP, 0x3f800000)
+        m.put_u32(0x46d254, 100)
+    m.put_u32(0x4ab89c, 0)
+    m.put_f32(G_GRAV, f(f(float(o(0x44))) * 0.01))
+    m.put_u32(0x4ab88c, 0xffffffff)
+    m.put_u32(G_DEMO, 0)
+    m.put_u32(G_LAPS, o(0x20) & 0xffffffff)
+    m.put_f32(G_ROLL, f(f(float(o(0x46))) * 0.01))
+    m.put_u32(G_NET, 0)
+    net = 0
+    if mode == 1:
+        m.put_u32(0x4ab89c, 1)
+    elif mode == 2:
+        net = 1
+        m.put_u32(G_NET, 1)
+    elif mode == 3:
+        net = 2
+        m.put_u32(0x4ab89c, 1)
+        m.put_u32(G_NET, 2)
+    elif mode == 4:
+        m.put_u32(0x4ab89c, 2)
+    elif mode == 5:
+        for c in range(nd):
+            if m.i16(cars.DRIVERS + 0x92 + cars.DRIVER_SIZE * c) == 1:
+                m.put_u32(0x4ab88c, c)
+                break
+        else:
+            return None
+    elif mode == 6:
+        m.put_u32(G_DEMO, 1)
+        m.put_u32(G_LAPS, 2)
+    elif mode == 7:
+        m.put_u32(G_DEMO, 1)
+        m.put_u32(G_LAPS, 1)
+    if net:
+        m.put_u32(G_GRAV, 0x3fe66666)
+        m.put_u32(G_ROLL, 0x3f800000)
+        m.m.write(0x4c5b76, bytes(14))          # driver 0's tuning
+    level = _cstr(m, G_OPTS + 0xc)
+    if o(0x1a):
+        level = 'R' + level[1:]
+    return _cstr(m, G_OPTS), level
+
+
 def music_track(m, track=1):
     """0x454bb0 without the CD playback: with CD music on and option 0x4000, a random
     track 1..4 other than the last one (one or more draws from the race generator),
@@ -1493,9 +1593,8 @@ def session_start(m, hooks=None):
         m.put_u32(G_PLAYER, 0xffffffff)
 
 
-# Race set-up values the routines above read that the session set-up (0x41e710,
-# not ported yet) computes from the track and the game options; `sim.py drive`
-# takes them from a recording.
+# Race set-up values the routines above read, as race_setup / session_start / the
+# track loader leave them; `sim.py drive` and `check` take them from a recording.
 RACE_SETUP = [G_LAPS, 0x4ab88c, 0x4d3e48, 0x4d3e4c, G_LAP_LEN, G_GRIP, G_PIT_LAST, G_TIME, G_END,
               G_PIT_IN, G_PIT_STOP, G_PIT_FROM, G_PIT_TO, G_PIT_OUT, G_PIT_EXIT,
               G_PIT_LEFT, G_PIT_SIDE, G_PIT_RIGHT, 0x4ab874, 0x4ab868, 0x4ab84c, 0x4ab89c,

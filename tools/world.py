@@ -552,10 +552,11 @@ def load_tunnels(w, text):
         i += 1
 
 
-def build_track(exe, root, track, level):
-    """Engine track memory for <root>/<track>/<track>.SYN, level e.g. 'austria1'."""
+def build_track(exe, root, track, level, w=None):
+    """Engine track memory for <root>/<track>/<track>.SYN, level e.g. 'austria1'
+    (into w if given, e.g. after the race set-up)."""
     import os
-    w = World(exe)
+    w = w or World(exe)
     syn = synlib.SynFile(os.path.join(root, track, track + '.SYN'))
     txi = lvl.parse_names(syn.get(level + '.TXI'))
     set_textures(w, txi)

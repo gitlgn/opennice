@@ -54,8 +54,11 @@ class Setup:
     0x4d3e58 / 0x4d3e5a times 0.01)."""
 
     def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, no_bumps=0,
-                 drivers=None, seed=0, cam_mode=0, game_mode=0, race=None):
-        self.race = race or {}              # address -> u32, race.RACE_SETUP values
+                 drivers=None, seed=0, cam_mode=0, game_mode=0, race=None, opts=None, ndrivers=None):
+        self.race = race or {}
+        # the menu's race options (R.OPTS_SIZE bytes at R.G_OPTS): when given, race.race_setup
+        # decides track, level, gravity, roll and the race globals (ndrivers = its eax)
+        self.opts, self.ndrivers = opts, ndrivers              # address -> u32, race.RACE_SETUP values
         self.options, self.particles, self.player = options, particles, player
         self.gravity, self.roll, self.no_bumps, self.seed = gravity, roll, no_bumps, seed
         self.cam_mode, self.game_mode = cam_mode, game_mode
@@ -69,7 +72,8 @@ class Setup:
                    drivers={c: bytes(m.read(CR.DRIVERS + CR.DRIVER_SIZE * c, CR.DRIVER_SIZE))
                             for c in range(ncars)},
                    seed=m.u32(SEED), cam_mode=m.i32(CR.G_CAM_MODE), game_mode=m.i32(CR.G_GAME_MODE),
-                   race={g: m.u32(g) for g in R.RACE_SETUP})
+                   race={g: m.u32(g) for g in R.RACE_SETUP},
+                   opts=bytes(m.read(R.G_OPTS, R.OPTS_SIZE)), ndrivers=ncars)
 
 
 class Race:
@@ -77,13 +81,24 @@ class Race:
         """cars: list of (car name, start record bytes or None). None builds the record
         from the files (cars.add_car, driver c of the set-up; the name, if given,
         replaces the driver's car)."""
-        self.w, self.level = world.build_track(exe, root, track, level)
+        w = None
+        if setup.opts is not None:                        # menu → 0x423080 → level load
+            w = world.World(exe)
+            w.m.write(R.G_OPTS, setup.opts)
+            w.m.put_u32(R.G_NDRIVERS, setup.ndrivers or len(cars))
+            got = R.race_setup(w.m, setup.ndrivers or len(cars))
+            if got is None:
+                raise SystemExit('race set-up gives up (mode 5 without a car on grid position 1)')
+            track, level = got
+        self.track, self.level_name = track, level
+        self.w, self.level = world.build_track(exe, root, track, level, w)
         w, m = self.w, self.w.m
         m.put_u32(G_SCALE, 0x40c90fdb)                    # f32 2 pi, set by 0x42dda5
-        m.put_f32(G_GRAV, setup.gravity)
-        m.put_f32(G_ROLL, setup.roll)
+        if setup.opts is None:
+            m.put_f32(G_GRAV, setup.gravity)
+            m.put_f32(G_ROLL, setup.roll)
+            m.put_u32(G_OPTIONS, setup.options)
         m.put_u32(G_PLAYER, setup.player & 0xffffffff)
-        m.put_u32(G_OPTIONS, setup.options)
         m.put_u32(G_PARTICLES, setup.particles)
         m.put_u32(G_NO_BUMPS, setup.no_bumps)
         m.put_u32(SEED, setup.seed)
@@ -237,7 +252,7 @@ def drive(exe, root, run_dir, steps=None, track='Austria', level='austria1', car
     return ok == len(keys) - 1
 
 
-def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None):
+def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False):
     """A recorded race from before its start, everything built from the files: car set-up
     (cars.py), the session start (race.session_start), the first frame (dt = 0, no physics
     step), then physics + race logic + AI with the recorded frame times. Each step's car
@@ -260,6 +275,8 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
 
     def build(k):
         setup = Setup.from_memory(sm, ncars)
+        if menu:                                   # race globals from the options block alone
+            setup.race = {}
         s0 = sm.u32(SEED)
         for _ in range(k):
             s0 = (s0 * inv) & 0xffffffff
@@ -346,25 +363,72 @@ def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austri
     print('wrote', out)
 
 
-def start(exe, root, out, steps, dt, car_name='MARK5', throttle=None, track='Austria', level='austria1'):
-    """Race built from the game files alone (default set-up, one driver with car_name),
-    then `steps` steps of dt; throttle (0..1), if given, is written to the car's
-    throttle request (field 0x8a) before every step. Writes the same CSV as `run`."""
-    drv = car_name.encode('latin1')[:11].ljust(CR.DRIVER_SIZE, bytes(1))
-    race = Race(exe, root, track, level, [(car_name, None)], Setup(drivers={0: drv}))
+def options_block(track='Austria', level='austria1', laps=3, mode=0, grip=100, gravity=180, roll=100,
+                  options=0, record=120.0, time_limit=0.0, mirror=0, reversed_=0, gearbox=0):
+    """A menu options block (R.G_OPTS) for race.race_setup. Defaults: a normal race;
+    record 120.0 is the lap-record threshold the run5 recording had at +0x34."""
+    import struct
+    b = bytearray(R.OPTS_SIZE)
+    b[0:12] = track.encode('latin1')[:11].ljust(12, bytes(1))
+    b[12:24] = level.encode('latin1')[:11].ljust(12, bytes(1))
+    for k, v in ((0x18, mirror), (0x1a, reversed_), (0x1c, gearbox), (0x1e, mode), (0x20, laps),
+                 (0x3c, grip), (0x44, gravity), (0x46, roll)):
+        struct.pack_into('<h', b, k, v)
+    struct.pack_into('<f', b, 0x24, time_limit)
+    struct.pack_into('<I', b, 0x28, options)
+    struct.pack_into('<f', b, 0x34, record)
+    return bytes(b)
+
+
+def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Austria', level='austria1',
+          laps=3, grip=100, gravity=180, roll=100, options=0, seed=0):
+    """A whole race from the game files alone, all cars driven by the AI (record-lap
+    flag on, no human player): menu options block → race.race_setup → level load → car
+    set-up (cars.add_car, one driver per name in `cars`) → race.session_start → first
+    frame (dt = 0) → `steps` frames of dt (AI, physics, race logic). throttle (0..1), if
+    given, overrides car 0's throttle request (field 0x8a) after the AI. Writes one CSV
+    row per car and frame: position, speed, lap, race position, race distance, last lap
+    time; prints laps, best lap and finish order."""
+    n = len(cars)
+    drivers = {c: name.encode('latin1')[:11].ljust(CR.DRIVER_SIZE, bytes(1)) for c, name in enumerate(cars)}
+    setup = Setup(drivers=drivers, seed=seed, opts=options_block(track, level, laps, 0, grip, gravity, roll, options),
+                  ndrivers=n)
+    race = Race(exe, root, track, level, [(name, None) for name in cars], setup)
+    m = race.w.m
+    m.put_u32(R.G_REC_FLAG, 1)
+    R.session_start(m)
+    R.before_physics(m, 0.0)                       # frame 1: dt = 0, no physics step
+    R.after_physics(m)
     inp = {0x8a: int(np.float32(throttle).view('<u4'))} if throttle is not None else None
-    tm = 0.0
-    with open(out, 'w', newline='') as f:
-        f.write('step,t,x,y,z,vx,vy,vz,speed\n')
-        for n in range(steps):
-            s = race.step(0, dt, inp)
+    tm, dt = 0.0, float(np.float32(dt))
+    car = lambda c: ph.CARS + ph.CAR_SIZE * c
+    with open(out, 'w', newline='') as fo:
+        fo.write('step,t,car,x,y,z,speed,lap,pos,dist,last_lap\n')
+        for k in range(steps):
+            R.before_physics(m, dt)
+            if m.f32(R.G_DT) > 0.0:
+                for c in range(n):
+                    if m.u32(car(c) + R.FL) & 0x80000:
+                        raise NotImplementedError('physics 0x438700 (flag 0x80000) is not ported')
+                    race.step(c, dt, inp if c == 0 else None)
+            R.after_physics(m)
             tm += dt
-            p, v = s[ph.POS:ph.POS + 3], s[ph.VEL:ph.VEL + 3]
-            f.write(f'{n},{tm:.4f},{p[0]:.4f},{p[1]:.4f},{p[2]:.4f},{v[0]:.4f},{v[1]:.4f},{v[2]:.4f},'
-                    f'{float(np.sqrt(np.dot(v.astype(np.float64), v.astype(np.float64)))):.4f}\n')
-            if not np.all(np.isfinite(s[ph.POS:ph.POS + 3])):
-                print(f'position not finite at step {n}')
+            for c in range(n):
+                s = np.frombuffer(bytes(race.w.mem.read(car(c), ph.CAR_SIZE)), '<f4')
+                p, v = s[ph.POS:ph.POS + 3].astype(np.float64), s[ph.VEL:ph.VEL + 3].astype(np.float64)
+                if not np.all(np.isfinite(p)):
+                    raise SystemExit(f'car {c}: position not finite at step {k}')
+                a = car(c)
+                fo.write(f'{k},{tm:.4f},{c},{p[0]:.4f},{p[1]:.4f},{p[2]:.4f},{np.sqrt(v @ v):.4f},'
+                         f'{m.i32(a + 8)},{m.i32(a + 0x14)},{m.f32(a + 0x28):.3f},{m.f32(a + 0x24):.3f}\n')
+            if m.i16(R.G_SESSION_END + 2 * m.i16(R.G_PLAYER_SLOT)):
+                print(f'race over at step {k} ({tm:.1f} s)')
                 break
+    for c in range(n):
+        a, D = car(c), CR.DRIVERS + CR.DRIVER_SIZE * c
+        fin = m.i16(a + 0x50) if m.u32(a + R.FL) & 0x1000 else None
+        print(f'car {c} {cars[c]}: lap {m.i32(a + 8)}, position {m.i32(a + 0x14)}, '
+              f'best lap {m.f32(D + 0x158):.2f} s, finished {"#%d" % (fin + 1) if fin is not None else "no"}')
     print('wrote', out)
     return race
 
@@ -401,11 +465,17 @@ def main(argv):
     st.add_argument('--throttle', type=float)
     st.add_argument('--track', default='Austria')
     st.add_argument('--level', default='austria1')
-    st.add_argument('--car', default='MARK5')
+    st.add_argument('--car', default='MARK5', help='car names, comma-separated: one AI driver each')
+    st.add_argument('--laps', type=int, default=3)
+    st.add_argument('--grip', type=int, default=100, help='%%')
+    st.add_argument('--gravity', type=int, default=180, help='%%')
+    st.add_argument('--roll', type=int, default=100, help='%%')
+    st.add_argument('--seed', type=lambda x: int(x, 0), default=0)
     fs = sub.add_parser('from-start')
     for x in ('exe', 'root', 'run_dir'):
         fs.add_argument(x)
     fs.add_argument('--steps', type=int)
+    fs.add_argument('--menu', action='store_true', help='race globals from the options block (race.race_setup)')
     dr = sub.add_parser('drive')
     dr.add_argument('exe')
     dr.add_argument('root')
@@ -416,11 +486,12 @@ def main(argv):
     dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
     if a.cmd == 'from-start':
-        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps) else 1
+        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu) else 1
     if a.cmd == 'drive':
         sys.exit(0 if drive(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, a.car) else 1)
     if a.cmd == 'start':
-        start(a.exe, a.root, a.out, a.steps, a.dt, a.car, a.throttle, a.track, a.level)
+        start(a.exe, a.root, a.out, a.steps, a.dt, a.car.split(','), a.throttle, a.track, a.level,
+              a.laps, a.grip, a.gravity, a.roll, seed=a.seed)
     if a.cmd == 'run':
         run(a.exe, a.root, a.run_dir, a.out, a.steps, a.dt, a.hold, a.track, a.level, a.car)
     if a.cmd == 'check':
