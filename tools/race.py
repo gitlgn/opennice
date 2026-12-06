@@ -14,14 +14,19 @@ then at the start of the next frame (before_physics; frame time dt in 0x4d404c a
     0x42ba30, brake distance 0x429490, pit lane states 1-5, traffic, overtaking,
     lane choice and steering, pedals) or, for the player, nothing yet (0x428340).
 
-Not ported: the session set-up before the first frame (0x41e710..0x41ed43: grid,
-clocks), the loop's keys, pause, replay, network, HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
+Before the first frame: session_start (0x41e710..0x41edc1, offline game).
+
+Not ported: the menu's race set-up before it, the loop's keys, pause, replay, network,
+HUD and camera, the player's controls 0x428340, the wreck path (flag 0x20000), the
 other physics step 0x438700 (flag 0x80000) and the sound / speech engine 0x442b50
 (sound_event is a hook; speech raises when the speech option 0x40 is on).
 
 Each routine works on engine memory (physics.Mem) like the original.
 """
 import math
+import struct
+
+import numpy as np
 
 import physics as ph
 
@@ -1357,6 +1362,135 @@ def before_physics(m, dt):
             raise NotImplementedError('car wreck / respawn (0x41fc89) is not ported')
         if c != pl and not fl & 0x80000:
             driver_ai(m, c)
+
+
+G_NET, G_NET_HOST, G_DEMO = 0x4ba188, 0x4c5b00, 0x4c5b04  # network mode, network game, demo / attract
+G_PLAYER_SLOT, G_REC_FLAG = 0x4d3e40, 0x4d8338            # i16 local player's driver, record-lap mode (autopilot)
+G_MUSIC_ON, G_MUSIC_RANDOM, G_MUSIC_TRACK = 0x46f5e0, 0x46f5cc, 0x46f5c8
+
+
+def music_track(m, track=1):
+    """0x454bb0 without the CD playback: with CD music on and option 0x4000, a random
+    track 1..4 other than the last one (one or more draws from the race generator),
+    else `track`. Returns the track, or None when no music starts."""
+    if not m.u32(G_MUSIC_ON) or not m.u32(G_OPTIONS) & 0x4000:
+        return None
+    if m.u32(G_MUSIC_RANDOM):
+        while True:
+            track = ((_rand(m) >> 4) & 3) + 1
+            if track != m.i32(G_MUSIC_TRACK):
+                break
+    m.put_u32(0x46f5c4, track)
+    m.put_u32(G_MUSIC_TRACK, track)
+    return track
+
+
+def item_slots(m):
+    """0x444b80: per car the number of the driver's 22 item slots in use (+0x3dc) and
+    the first of them (+0x3da, -1 none); for the player, the slot holding each of the 8
+    item kinds (0x4ab850.., -1 none)."""
+    import cars
+    for c in range(m.i32(CAR_COUNT)):
+        D = cars.DRIVERS + 0x96 + cars.DRIVER_SIZE * c
+        used = [j for j in range(22) if m.i16(D + 8 * j) >= 0]
+        m.write(_car(c) + 0x3da, struct.pack('<hh', used[0] if used else -1, len(used)))
+    D = cars.DRIVERS + 0x96 + cars.DRIVER_SIZE * m.i32(G_PLAYER)
+    for k in range(8):
+        v = -1
+        for j in range(22):
+            if m.i16(D + 8 * j) == 0 and m.i16(D + 8 * j + 6) == k:
+                v = j
+                break
+        m.write(0x4ab850 + 2 * k, struct.pack('<h', v))
+
+
+def session_start(m, hooks=None):
+    """0x41e710..0x41edc1, the race session's set-up before the first frame (offline
+    game; network and demo raise): clocks and counters, the pit-stop limit G_PIT_LAST
+    (laps + 0.5 - 0..0.24 laps, random), the start countdown, the grid (cars by grid
+    position in two rows from road point 0, each placed on road point count - 4 first),
+    item slots, player and camera car, the CD music track, the cars' road offset and the
+    start message. The first frame then runs with dt = 0 (no physics step).
+    Presentation and devices are skipped: camera / screen set-up 0x40ece0, input reset
+    0x449a40, replay recorder 0x43b9c0, texture loads, keyboard, timer, process priority.
+    hooks: optional {'music': fn(track)}."""
+    import cars
+    hooks = hooks or {}
+    if m.u32(G_NET) or m.u32(G_NET_HOST) or m.u32(G_DEMO):
+        raise NotImplementedError('network / demo session start (0x41e810, 0x41ea77, 0x41eb9d) is not ported')
+    mode = m.i32(G_MODE)
+    if m.i32(0x4d82ac) < 0:
+        m.put_u32(0x4d5180, 0)
+    laps = f(float(m.i32(G_LAPS)))
+    r = _rand(m) % 25
+    for g in (0x4ab870, 0x4ab810, G_FINISHED, 0x4ab84c, 0x499308, 0x4c01dc, 0x4ab898, G_WRECKED, 0x4ab8b0):
+        m.put_u32(g, 0)
+    m.put_f32(G_PIT_LAST, f(((laps - f(float(r)) * -0.01) - -0.5) * m.f32(G_LAP_LEN)))
+    m.put_u32(G_END, 0 if mode == 7 else 0xc09fae14)                 # -4.99 s
+    m.put_u32(G_CATCHUP, 0)
+    # grid 0x41e893
+    road, n = m.u32(ROAD_BASE), m.i32(CAR_COUNT)
+    rev = m.u32(0x4b2dcc)
+    zl, zr = (85.0, 95.0) if rev else (-30.0, -40.0)
+    bx, by, bz = m.f32(road), m.f32(road + 4), m.f32(road + 8)
+    env = ph.Env(mem=m)
+    for slot in range(n):
+        for c in range(n):
+            if m.i16(cars.DRIVERS + 0x92 + cars.DRIVER_SIZE * c) - 1 == slot:
+                break
+        else:
+            continue
+        a = _car(c)
+        s = np.frombuffer(bytes(m.m.read(a, CAR_SIZE)), '<f4').copy()
+        ph.grid_place(s, m.i32(ROAD_COUNT) - 4, env)
+        m.m.write(a, s.tobytes())
+        odd = (m.i16(cars.DRIVERS + 0x92 + cars.DRIVER_SIZE * c) - 1) & 1
+        dx, off = (25.0, zr) if odd else (-25.0, zl)
+        x, z = f(dx + bx), f(off + bz)
+        m.put_f32(a + 0xac, x)
+        m.put_f32(a + 0xb0, by)
+        m.put_f32(a + 0xb4, z)
+        k = m.f32(a + 0x78)
+        m.put_f32(a + 0x408, f(x - m.f32(a + 0xf8) * k))
+        m.put_f32(a + 0x40c, f(by - m.f32(a + 0x104) * k))
+        m.put_u32(a + 0x2c, 0)
+        m.put_f32(a + 0x410, f(z - m.f32(a + 0x110) * k))
+        ln = m.f32(a + 0x74) - m.f32(a + 0x70)                  # car length
+        if rev:
+            if odd:
+                zr = f((ln + zr) - -15.0)
+            else:
+                zl = f((ln + zl) - -15.0)
+        elif odd:
+            zr = f(zr - (ln - -15.0))
+        else:
+            zl = f(zl - (ln - -15.0))
+    item_slots(m)
+    pl = m.i16(G_PLAYER_SLOT)
+    m.put_u32(G_PLAYER, pl & 0xffffffff)
+    m.put_u32(G_VIEW, pl & 0xffffffff)
+    m.put_u32(0x4af52c, 0xffffffff)
+    m.write(_car(pl) + 0x4b4, bytes(16))                       # the player's rivalry counters
+    for g in (0x4a3a74, 0x49ca88, 0x4ab828, 0x4ab830, 0x4ab860, 0x484d70):
+        m.put_u32(g, 0)
+    m.write(0x4c3108, (0xffff).to_bytes(2, 'little'))
+    if mode != 7:
+        t = music_track(m)
+        if t is not None and 'music' in hooks:
+            hooks['music'](t)
+    m.write(G_SESSION_END + 2 * pl, bytes(2))
+    m.put_u32(0x4c16f4, 0xffffffff)
+    for g in (G_DT, G_DT2, G_TIME, 0x4db4c8, 0x4ab80c, 0x4ab824, 0x484d80, G_MSG_TIME):
+        m.put_u32(g, 0)
+    for c in range(n):
+        a = _car(c)
+        m.put_f32(a + 0x414, f(road_offset(m, m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4), m.i32(a + 0xec))))
+    m.put_u32(G_MSG, m.u32(0x46d258 + 4 * m.i32(0x4d5180)))     # 0x422f20: start message, 4 s
+    m.put_f32(G_MSG_TIME, 4.0)
+    m.put_u32(0x4990d4, m.u32(0x4e1ca0))
+    m.write(0x4d3e42, bytes(2))
+    if m.u32(G_REC_FLAG):
+        m.put_u32(G_PLAYER, 0xffffffff)
 
 
 # Race set-up values the routines above read that the session set-up (0x41e710,

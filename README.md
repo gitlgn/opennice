@@ -37,8 +37,9 @@ the original game data.
   state ([docs/hook.md](docs/hook.md#standalone)).
 * `tools/race.py`: the race logic and driver AI between two physics steps (road
   progress, laps, ranking, pit stops, speed plan, traffic, overtaking, steering,
-  pedals). With it, `sim.py drive` runs a recorded race in a closed loop: 1499/1499
-  frames bit-identical to the original.
+  pedals), the start countdown and the session start (grid, clocks). `sim.py drive`
+  runs a recorded race in a closed loop, `sim.py from-start` from before the start with
+  everything built from the files: 1500/1500 steps bit-identical to the original.
 
 Format notes: [docs/formats.md](docs/formats.md).
 

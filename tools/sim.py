@@ -237,6 +237,77 @@ def drive(exe, root, run_dir, steps=None, track='Austria', level='austria1', car
     return ok == len(keys) - 1
 
 
+def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None):
+    """A recorded race from before its start, everything built from the files: car set-up
+    (cars.py), the session start (race.session_start), the first frame (dt = 0, no physics
+    step), then physics + race logic + AI with the recorded frame times. Each step's car
+    record is compared with the recording before the step (sound channel handles masked).
+    From the recording: the set-up values the menu decides (Setup), the frame times and
+    the random seed before the race, which is recovered by rewinding the step-0 seed
+    (`rewind` draws; searched when None)."""
+    import step_check as S
+    import physics_check as C
+    recs, dts = P.load(os.path.join(run_dir, 'open2h_probe.bin'))
+    groups = {int(g['entry']['step']): g for g in C.groups(recs, dts)}
+    if 0 not in groups:
+        raise SystemExit('the recording does not start at step 0')
+    keys = sorted(groups)[:steps]
+    sm = ph.Mem(S.Run(exe, run_dir).cow())
+    ncars = sm.i32(ph.CAR_COUNT)
+    sound = np.zeros(ph.CAR_SIZE // 4, bool)
+    sound[0x71c // 4:0x730 // 4] = sound[0x734 // 4:0x758 // 4] = True
+    inv = pow(0xcba9, -1, 1 << 32)
+
+    def build(k):
+        setup = Setup.from_memory(sm, ncars)
+        s0 = sm.u32(SEED)
+        for _ in range(k):
+            s0 = (s0 * inv) & 0xffffffff
+        setup.seed = s0
+        race = Race(exe, root, track, level, [(None, None)] * ncars, setup)
+        m = race.w.m
+        m.put_u32(R.G_REC_FLAG, sm.u32(R.G_REC_FLAG))
+        m.put_u32(R.G_MUSIC_ON, sm.u32(R.G_MUSIC_ON))
+        m.put_u32(R.G_MUSIC_RANDOM, sm.u32(R.G_MUSIC_RANDOM))
+        m.put_u32(R.G_MUSIC_TRACK, 0)              # last track unknown: exactly one draw
+        R.session_start(m)
+        R.before_physics(m, 0.0)                   # frame 1: dt = 0, no physics step
+        R.after_physics(m)
+        return race, m
+
+    def compare(race, m, k):
+        ref = P.state_f32(groups[k]['entry']).view('<u4')
+        got = np.frombuffer(bytes(race.w.mem.read(ph.CARS, ph.CAR_SIZE)), '<u4')
+        return np.where((got != ref) & ~sound)[0], got, ref
+
+    if rewind is None:
+        for rewind in range(64):
+            race, m = build(rewind)
+            R.before_physics(m, float(np.float32(groups[0]['dt'])))
+            if m.u32(SEED) == sm.u32(SEED) and not len(compare(race, m, 0)[0]):
+                break
+        else:
+            raise SystemExit('no seed rewind up to 63 reproduces step 0')
+        print('seed before the race: step-0 seed rewound by', rewind, 'draws')
+    race, m = build(rewind)
+    car = 0
+    ok, t0 = 0, time.time()
+    for k in keys:
+        R.before_physics(m, float(np.float32(groups[k]['dt'])))
+        d, got, ref = compare(race, m, k)
+        if len(d):
+            print(f'step {k}: {len(d)} fields differ before the step, first', [hex(4 * int(x)) for x in d[:8]])
+            for x in d[:4]:
+                print(f'   +{4 * int(x):#x}: sim {got[x]:#010x} engine {ref[x]:#010x}')
+            break
+        if m.f32(R.G_DT) > 0.0:
+            race.step(car, groups[k]['dt'])
+        R.after_physics(m)
+        ok += 1
+    print(f'{ok}/{len(keys)} steps identical from the race start, all from the files, {time.time() - t0:.0f}s')
+    return ok == len(keys)
+
+
 def run(exe, root, run_dir, out, steps, dt, hold, track='Austria', level='austria1', car_name='MARK5'):
     """Free run from a recorded start: the car record of the first recorded step, the race
     set-up of the recording, then `steps` steps of dt. hold=True keeps the AI inputs at
@@ -331,6 +402,10 @@ def main(argv):
     st.add_argument('--track', default='Austria')
     st.add_argument('--level', default='austria1')
     st.add_argument('--car', default='MARK5')
+    fs = sub.add_parser('from-start')
+    for x in ('exe', 'root', 'run_dir'):
+        fs.add_argument(x)
+    fs.add_argument('--steps', type=int)
     dr = sub.add_parser('drive')
     dr.add_argument('exe')
     dr.add_argument('root')
@@ -340,6 +415,8 @@ def main(argv):
     dr.add_argument('--level', default='austria1')
     dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
+    if a.cmd == 'from-start':
+        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps) else 1
     if a.cmd == 'drive':
         sys.exit(0 if drive(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, a.car) else 1)
     if a.cmd == 'start':

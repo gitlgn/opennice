@@ -305,6 +305,27 @@ countdown and the start). The countdown / finish clock (0x422bd9, 0x422d0e) and 
 item power timers (0x41f9e7: +0x98 timer, +0x90 factor, constants recomputed on change)
 were also compared with the original code ranges on 1500 fuzzed states.
 
+`race.session_start` is the session set-up before the first frame (0x41e710..0x41edc1,
+offline game): clocks and counters, the pit-stop limit (laps + 0.5 minus a random
+0..0.24 laps), the start countdown (-4.99 s), the grid (cars ordered by the driver's
+grid position, two rows from road point 0 at ±25 across, each row moving back by the
+car's length + 15; mirrored layout when 0x4b2dcc is set), the item slots 0x444b80, player
+and camera car, the CD track pick (random tracks draw from the race generator), the road
+offsets and the start message. Compared with the original run in the emulator on the
+same file-built memory: every word of the game's globals and car records equal, for 1-8
+cars, both grid orders, both layouts, with and without random music.
+
+`from-start` chains all of it for a recording that starts at step 0 (run5): car set-up,
+session start, a first frame with dt = 0 (the original skips the physics step when dt
+is 0), then the recorded frame times: 1500/1500 steps bit-identical, with only the menu's
+set-up values, the frame times and the seed before the race taken from the recording.
+The seed is the step-0 seed rewound by 12 draws (9 car set-up, 1 pit-stop limit, 1 CD
+track, 1 the AI's start rev target).
+
+```
+.venv\Scripts\python tools\sim.py from-start n2_arc.exe <game dir> <run dir>
+```
+
 How the frame loop was split into logic and presentation: the original session start
 and frame loop run in the emulator on memory built from the files, with rendering,
 texture upload, sound, music, keyboard / joystick polling and the screen flip skipped,
@@ -331,9 +352,9 @@ second physics step 0x438700 (flag 0x80000) and the sound / speech engine (0x442
 
 ## Next
 
-* Port the session start (0x41e710 up to the frame loop: clocks, grid with lateral
-  offsets, first frame) and check it against the emulated original; then `start` runs a
-  whole race from the files.
+* The menu side of the race set-up (laps, mode, grip and the other `Setup` values the
+  record-lap / race menus decide, 0x4234xx), so `start` runs a full race with the AI
+  from the files alone; then several drivers from a recording with more cars.
 * The race session (set-up globals from the files, start countdown), so `start` drives
   on its own; then several cars from a recording with more drivers.
 * Replace the original step in a live race through the DLL.
