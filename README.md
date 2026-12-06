@@ -21,7 +21,9 @@ the original game data.
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 
 * `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
-  autopilot race and log every physics step ([docs/hook.md](docs/hook.md)).
+  autopilot race and log every physics step ([docs/hook.md](docs/hook.md)). Its
+  `[swap]` section replaces original routines with the C port in `engine/` (first:
+  the road point walk 0x4169d0), or runs both and logs differences.
 * `tools/physics.py`: the car physics step (0x431a80) reimplemented: drag, engine,
   clutch, automatic gearbox, drive force, grip, contacts with road, objects and
   other cars, suspension, damage, skid marks, dust, stuck reset, track items.

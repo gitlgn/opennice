@@ -1,7 +1,7 @@
 @echo off
 rem SPDX-License-Identifier: GPL-3.0-or-later
-rem Builds open2h.dll (32-bit) with Visual Studio 2022.
+rem Builds open2h.dll (32-bit) with Visual Studio 2022, with the C port from ..\engine.
 call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars32.bat" >nul
 cd /d %~dp0
 if not exist build mkdir build
-cl /nologo /O2 /W3 /MT /LD /D_CRT_SECURE_NO_WARNINGS /Fobuild\ open2h.c /link /DEF:open2h.def /OUT:build\open2h.dll /IMPLIB:build\open2h.lib user32.lib kernel32.lib || exit /b 1
+cl /nologo /O2 /W3 /MT /LD /fp:precise /D_CRT_SECURE_NO_WARNINGS /I..\engine /Fobuild\ open2h.c ..\engine\road.c /link /DEF:open2h.def /OUT:build\open2h.dll /IMPLIB:build\open2h.lib user32.lib kernel32.lib || exit /b 1

@@ -349,10 +349,27 @@ the CD music track).
 ```
 
 Not ported yet: the loop's keys, replay,
-network, HUD, the player's controls 0x428340, the wreck path (car flag 0x20000), the
-second physics step 0x438700 (flag 0x80000), the sound / speech engine (0x442b50;
+network (including the second physics step 0x438700, see below), HUD, the player's
+controls 0x428340, the sound / speech engine (0x442b50;
 `race.sound_event` is a hook) and the computer drivers' item use 0x42c0f0 (`race.ai_items`
 raises when the items option 0x40 is on).
+
+Wrecked cars (flag 0x20000, `race.wreck_smoke`, 0x41fc89..0x41ff33): instead of a
+driver the car gets throttle +0x228 = 0, brake +0x22c = 0.5 and +0x2b8 = 0, and its smoke
+timer +0x574 runs down by dt; each time it drops below 0 it goes up by 0.1 s and one
+smoke particle starts at a random point of the car's box (5 random numbers plus
+spawn_particle's 2). Fuzzed against the original (driver loop 0x41fbe5..0x41ff59 with
+up to 6 cars, wrecked or not, random timers, boxes, poses and particle pools; replay
+recorder calls compared as a log): 0 mismatches.
+
+The second physics step 0x438700 (car flag 0x80000) is network only: it moves a car
+from the last three state packets received for it (tables 0x4d8898 / 0x4d9298 /
+0x4d9a88, 128 bytes per car, filled only at 0x44bc0d.. from the buffer 0x4da4c8 that
+0x44b876 fills through DirectPlay's Receive, DPLAYX ordinal 1 = DirectPlayCreate). The
+only place that sets 0x80000 is the outgoing state packet (0x4385ed: car flags | 0x80000
+at packet +0x14), so a car carries it only on the receiving side. Offline it cannot
+occur; `sim` still raises if it does. A modern port replaces it with its own network
+code rather than porting it.
 
 Items (options word bit 0x40, off in all recordings so far: 0x32fbbd). With it on,
 0x44a1d0 gives each driver 22 item slots of 8 bytes at driver +0x96 (i16 state: -1
@@ -481,10 +498,43 @@ race to the finish has no recording to compare with.
 .venv\Scripts\python tools\sim.py start n2_arc.exe <game dir> out.csv --car MARK5,LEMAN --steps 9000
 ```
 
+## C port and swap (`engine/`)
+
+The game is 32-bit and the Python port runs in a 64-bit Python, so the routines
+that replace the original inside the running game are ported once more, to C
+(`engine/*.c`). The same sources build twice:
+
+* into `open2h.dll` (32-bit, `hook\build.cmd`), where an engine address is a pointer;
+* into `engine\build\n2test.dll` (64-bit, `engine\build_test.cmd`, `N2_TEST`), where
+  addresses go through a page table that `tools/cport.py` fills on demand from a
+  `physics.Mem` and writes back after the call. Each C routine is compared with the
+  Python port and with the original in x86emu on the same states.
+
+Floating point follows the Python port: float fields are read as double, arithmetic
+is double (SSE2 in both builds, `/fp:precise`, no contraction), `F()` rounds to float
+like a store. The 32-bit object was checked to use SSE2 (`mulsd`/`addsd`/`cvtsd2ss`)
+and not x87 arithmetic.
+
+`[swap]` in `open2h.ini` (independent of `[test] Enable`): `RoadSegment=1` jumps from
+the entry of 0x4169d0 to the C port; `RoadSegment=2` is shadow mode, where both run,
+the original's result is used and every difference is logged (the first 20, and a
+count at exit, with MXCSR). The entry hook checks the 9 bytes it moves to a trampoline.
+
+So far: road_segment (0x4169d0, the road point walk used by physics, race logic and
+AI). `cport.py fuzz`: 20,000 random points and start indices (spread 1..3000 around
+road points, 2 % NaN): C port, Python port and original agree in all cases; a 0.1 %
+shift in z is caught. Not yet run in the game.
+
+```
+engine\build_test.cmd
+.venv\Scripts\python tools\cport.py n2_arc.exe <run dir> fuzz --cases 20000
+```
+
 ## Next
 
 * Items on: the object pools after the item routine (effect objects 0x447210, track
   objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
   0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
-* The player's controls 0x428340, the wreck path, the second physics step 0x438700.
-* Replace the original step in a live race through the DLL.
+* The player's controls 0x428340 (device input as an interface, control logic exact).
+* Swap: a race in the game with `[swap] RoadSegment=2` (shadow) and then `=1`, the
+  recording replayed by `sim.py` as before; then more routines in C, leaves first.

@@ -22,6 +22,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <intrin.h>
+#include "../engine/road.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -41,6 +42,7 @@
 #define CARS_BASE        0x004ab8d8u  /* runtime car states */
 #define CAR_STRIDE       0x778u
 #define IAT_GETTICKCOUNT 0x00468108u  /* the exe's import slot for GetTickCount */
+#define FN_ROAD_SEGMENT  0x004169d0u  /* int __cdecl road_segment(float x, float y, float z, int idx) */
 
 typedef void (__cdecl *physics_fn)(float *car, float dt);
 typedef void (__cdecl *void_fn)(void);
@@ -487,6 +489,75 @@ HRESULT WINAPI open2h_DirectInputCreateA(HINSTANCE h, DWORD ver, void **out, voi
     return real(h, ver, out, outer);
 }
 
+/* ---- [swap]: original routines replaced by the C port (engine/) ----
+ * 1 = the C port runs instead of the original; 2 = shadow: both run, the
+ * original's result is used and every difference is logged. */
+typedef int (__cdecl *road_fn)(float, float, float, int);
+static road_fn g_road_orig;     /* trampoline to the original */
+static int g_swap_road;
+static unsigned g_road_calls, g_road_bad;
+
+static int __cdecl road_hook(float x, float y, float z, int idx)
+{
+    int r = n2_road_segment(x, y, z, idx);
+    if (g_swap_road == 2) {
+        int o = g_road_orig(x, y, z, idx);
+        g_road_calls++;
+        if (o != r && ++g_road_bad <= 20)
+            hlog("swap road_segment differs: (%.9g %.9g %.9g %d) original %d, C %d", x, y, z, idx, o, r);
+        return o;
+    }
+    return r;
+}
+
+/* Jump from a function's entry to `target`. The first n bytes (checked against
+ * `expect`; they must be whole, position-independent instructions) move to a
+ * trampoline, which is returned: calling it runs the original. */
+static void *hook_entry(DWORD fn, const BYTE *expect, unsigned n, void *target)
+{
+    BYTE *p = (BYTE *)fn, *t;
+    DWORD old;
+    if (memcmp(p, expect, n) != 0) {
+        hlog("hook %08lx: unexpected bytes, skipped", fn);
+        return NULL;
+    }
+    t = (BYTE *)VirtualAlloc(NULL, n + 5, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!t)
+        return NULL;
+    memcpy(t, p, n);
+    t[n] = 0xE9;
+    *(DWORD *)(t + n + 1) = (fn + n) - ((DWORD)t + n + 5);
+    VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old);
+    p[0] = 0xE9;
+    *(DWORD *)(p + 1) = (DWORD)target - (fn + 5);
+    VirtualProtect(p, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 5);
+    hlog("hook %08lx -> %p (original via %p)", fn, target, t);
+    return t;
+}
+
+static void swap_setup(void)
+{
+    /* mov ecx, [esp+0x10]; mov eax, [road table] */
+    static const BYTE road_entry[9] = {0x8B, 0x4C, 0x24, 0x10, 0xA1, 0xB0, 0x2F, 0x4B, 0x00};
+    char ini[MAX_PATH];
+    path_in_dir(ini, "open2h.ini");
+    g_swap_road = GetPrivateProfileIntA("swap", "RoadSegment", 0, ini);
+    if (g_swap_road) {
+        g_road_orig = (road_fn)hook_entry(FN_ROAD_SEGMENT, road_entry, 9, (void *)road_hook);
+        if (!g_road_orig)
+            g_swap_road = 0;
+        hlog("[swap] RoadSegment=%d (%s), MXCSR %08x", g_swap_road,
+             g_swap_road == 2 ? "shadow" : g_swap_road ? "C port" : "off", _mm_getcsr());
+    }
+}
+
+static void swap_report(void)
+{
+    if (g_swap_road == 2)
+        hlog("swap road_segment: %u calls, %u differ, MXCSR %08x", g_road_calls, g_road_bad, _mm_getcsr());
+}
+
 static void install(void)
 {
     char path[MAX_PATH], exe[MAX_PATH], *s;
@@ -503,6 +574,7 @@ static void install(void)
         hlog("not n2_arc.exe, no patches");
         return;
     }
+    swap_setup();
     if (ini_int("Enable", 0)) {
         AddVectoredExceptionHandler(1, probe_veh);
         probe_setup();
@@ -526,6 +598,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID res)
             fclose(g_prb);
         if (g_clk)
             fclose(g_clk);
+        swap_report();
         hlog("unloaded");
         if (g_log)
             fclose(g_log);

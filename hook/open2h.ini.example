@@ -25,3 +25,8 @@ FromStep=300
 Steps=0
 ; log every GetTickCount the game code reads (u32 step, return address, value) to open2h_clock.bin
 ;Clock=1
+
+[swap]
+; original routines replaced by the C port (engine/): 0 = off, 1 = C port instead of
+; the original, 2 = shadow (both run, the original's result is used, differences logged)
+;RoadSegment=2
