@@ -96,6 +96,7 @@ class Race:
         self.track, self.level_name = track, level
         self.w, self.level = world.build_track(exe, root, track, level, w)
         w, m = self.w, self.w.m
+        R.world_reset(m)                                  # the unload 0x431460 before the load
         m.put_u32(G_SCALE, 0x40c90fdb)                    # f32 2 pi, set by 0x42dda5
         if setup.opts is None:
             m.put_f32(G_GRAV, setup.gravity)
@@ -166,6 +167,43 @@ class Race:
                 raise NotImplementedError('physics 0x438700 (flag 0x80000, network remote car) is not ported')
             self.step(c, dt)
         R.after_physics(m)
+
+
+class Ambient:
+    """The track's ambient sounds 0x442130 run once a frame after the drawing and draw
+    from the race's random generator while the camera (presentation, not replayed) is
+    in some zones. The hook (Clock=1) logs the seed around each call in the clock log
+    (marker return addresses 0x80442130 camera road point, 0x80442131 seed before,
+    0x80442132 seed after, with the step count). apply(m, s) takes the calls logged at
+    step count <= s in order: the seed must equal the logged one before the call, then
+    it is set to the one after. Logs without the records: nothing to do."""
+
+    def __init__(self, run_dir, keep_step0=False):
+        self.recs, self.i, self.calls, self.draws = [], 0, 0, 0
+        cpath = os.path.join(run_dir, 'open2h_clock.bin')
+        if not os.path.exists(cpath):
+            return
+        cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
+        rows = [(int(st), int(ra), int(v)) for st, ra, v in cl if 0x80442130 <= ra <= 0x80442132]
+        for j in range(0, len(rows) - 2, 3):
+            (st, a, road), (_, b, before), (_, c, after) = rows[j:j + 3]
+            assert (a, b, c) == (0x80442130, 0x80442131, 0x80442132), rows[j:j + 3]
+            self.recs.append((st, road, before, after))
+        while not keep_step0 and self.i < len(self.recs) and self.recs[self.i][0] == 0:   # before the step-0 snapshot
+            self.i += 1
+
+    def apply(self, m, s):
+        """-> None, or a description of the first seed that differs from the log."""
+        while self.i < len(self.recs) and self.recs[self.i][0] <= s:
+            st, road, before, after = self.recs[self.i]
+            if m.u32(R.SEED) != before:
+                return (f'ambient sound call {self.i} (step count {st}, camera road point {road}): '
+                        f'seed {m.u32(R.SEED):08x}, the game had {before:08x}')
+            m.put_u32(R.SEED, after)
+            self.calls += 1
+            self.draws += before != after
+            self.i += 1
+        return None
 
 
 def _car_body_syn(root_cars, name):
@@ -328,6 +366,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         marks.append(('music poll', a, m.u32(SEED)))
         race.polled = True
         race.draws = [(name, _lcg_steps(x, y)) for name, x, y in marks]
+        race.marks = marks
         return race, m
 
     # the wall clock: GetTickCount as the game read it in the music poll and the pick
@@ -383,10 +422,29 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
             rewind = n
         else:
             raise SystemExit('draw count does not settle')
+        # the count can settle on a wrong value: run16 settles on 42 (no draw in the
+        # poll) and on 43 (the game's poll re-picked the track: one draw), both ending on
+        # the step-0 seed. The ambient sound log (hook Clock=1) has the game's seed at the
+        # first frame's end (before the poll): the build must pass it and end on the
+        # step-0 seed; without that log the first settled count stands
+        pre = [r for r in Ambient(run_dir, keep_step0=True).recs if r[0] == 0]
+
+        def fits(race, m):
+            ff = dict((name, y) for name, _, y in race.marks)['first frame']
+            return m.u32(SEED) == sm.u32(SEED) and (not pre or ff == pre[0][2])
+        if not fits(race, m):
+            for k in sorted(range(max(0, rewind - 16), rewind + 17), key=lambda k: abs(k - rewind)):
+                race, m = build(k)
+                if fits(race, m):
+                    rewind = k
+                    break
+            else:
+                raise SystemExit('no draw count fits the step-0 seed and the logged first frame')
         print('seed before the race: step-0 seed rewound by', rewind, 'draws:',
               ', '.join(f'{name} {d}' for name, d in race.draws))
     race, m = build(rewind)
     ok, t0, bad = 0, time.time(), False
+    amb = Ambient(run_dir)
     for k in keys:
         frame_start(race, m, groups[(k, 0)]['dt'])
         stepping = m.f32(R.G_DT) > 0.0
@@ -409,11 +467,17 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         if bad:
             break
         R.after_physics(m)
+        err = amb.apply(m, k + 1)
+        if err:
+            print(f'after step {k}: {err}')
+            break
         ok += 1
     print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
+    if amb.recs:
+        print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
     if not to_end or bad or ok < len(keys) or steps:
         return ok == len(keys)
-    return ok == len(keys) and _to_end(race, m, run_dir, pick0, keys[-1] + 1, ncars, frame_start)
+    return ok == len(keys) and _to_end(race, m, run_dir, pick0, keys[-1] + 1, ncars, frame_start, amb)
 
 
 def frame_times(run_dir, pick0):
@@ -437,7 +501,7 @@ def frame_times(run_dir, pick0):
     return out
 
 
-def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start):
+def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start, amb=None):
     """Past the per-step records: frame times from the clock log (frame_times), each
     car's position after its step compared with the hook's physics CSV (3 decimals),
     until the race loop's session-end word is set or the log ends."""
@@ -463,10 +527,18 @@ def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start):
         if bad:
             break
         R.after_physics(m)
+        err = amb.apply(m, k + 1) if amb else None
+        if err:
+            bad = (k, -1, err, None)
+            break
         k += 1
     end = m.i16(R.G_SESSION_END + 2 * m.i16(0x4d3e40)) != 0
-    if bad:
+    if bad and bad[1] < 0:
+        print(f'after step {bad[0]}: {bad[2]}')
+    elif bad:
         print(f'step {bad[0]} car {bad[1]}: position {bad[2]}, recorded {bad[3]}')
+    if amb and amb.recs:
+        print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
     print(f'to the end: steps {k0}..{k - 1} with frame times from the clock log, positions equal to the '
           f'physics log{"" if not bad else " up to the first difference"}; session ended: {end}; '
           f'log has {len(dts)} frames, {min(len(p) for p in pos)} steps per car, {time.time() - t0:.0f}s')

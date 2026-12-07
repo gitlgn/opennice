@@ -387,6 +387,27 @@ static DWORD WINAPI gtc_hook(void)
     return v;
 }
 
+/* The track's ambient sounds (0x442130, once a frame after the drawing, argument: the
+ * camera's road point) draw intervals from the race's random generator (0x4481a0,
+ * seed 0x46e384) while the camera is inside some zones. The camera is presentation
+ * code, so the replay cannot follow it: with Clock=1 the call is wrapped and the clock
+ * log gets three more records (same layout, marker return addresses): 0x80442130 the
+ * argument, 0x80442131 the seed before, 0x80442132 the seed after. */
+#define CALL_AMBIENT 0x00422cffu
+#define FN_AMBIENT   0x00442130u
+#define RACE_SEED    0x0046e384u
+
+static void __cdecl ambient_hook(int road)
+{
+    DWORD r[9];
+    r[0] = g_steps; r[1] = 0x80442130u; r[2] = (DWORD)road;
+    r[3] = g_steps; r[4] = 0x80442131u; r[5] = *(DWORD *)RACE_SEED;
+    ((void (__cdecl *)(int))FN_AMBIENT)(road);
+    r[6] = g_steps; r[7] = 0x80442132u; r[8] = *(DWORD *)RACE_SEED;
+    if (g_clk)
+        fwrite(r, 4, 9, g_clk);
+}
+
 static void clock_setup(void)
 {
     char path[MAX_PATH], ini[MAX_PATH];
@@ -409,6 +430,7 @@ static void clock_setup(void)
         VirtualProtect(slot, 4, old, &old);
         hlog("clock: GetTickCount calls logged to open2h_clock.bin");
     }
+    patch_call(CALL_AMBIENT, FN_AMBIENT, (void *)ambient_hook);
 }
 
 /* ---- test mode: replaces the call to the front-end check ---- */
@@ -471,9 +493,16 @@ static int __cdecl test_main(void)
     if (ini_int("Items", 0)) {
         /* the front end hands items (0x44a1d0) to the player only; give them to every
            driver of the test race (needs the items option 0x40) */
+        /* it also clears +0x62..+0x79 of all 8 drivers, which the start-up filled
+           (the front end sets them again later); keep them */
+        static BYTE keep[8][24];
         int d, nd = *(int *)REC_NDRIVERS_IMM;
+        for (d = 0; d < 8; d++)
+            memcpy(keep[d], (BYTE *)(DRIVERS_BASE + DRIVER_STRIDE * d + 0x62), 24);
         for (d = 0; d < nd && d < 8; d++)
             ((void (__cdecl *)(int))FN_GIVE_ITEMS)(d);
+        for (d = 0; d < 8; d++)
+            memcpy((BYTE *)(DRIVERS_BASE + DRIVER_STRIDE * d + 0x62), keep[d], 24);
         hlog("items handed out to %d drivers", nd);
     }
     hlog("test race: track %s, level %s, car %s, pctA %d, grip %d, options %08lx",

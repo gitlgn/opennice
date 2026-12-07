@@ -350,9 +350,8 @@ the CD music track).
 
 Not ported yet: the loop's keys, replay,
 network (including the second physics step 0x438700, see below), HUD, the player's
-controls 0x428340, the sound / speech engine (0x442b50;
-`race.sound_event` is a hook) and the computer drivers' item use 0x42c0f0 (`race.ai_items`
-raises when the items option 0x40 is on).
+controls 0x428340 and the sound engine. The items (option 0x40) are ported since:
+see "Items" below.
 
 Wrecked cars (flag 0x20000, `race.wreck_smoke`, 0x41fc89..0x41ff33): instead of a
 driver the car gets throttle +0x228 = 0, brake +0x22c = 0.5 and +0x2b8 = 0, and its smoke
@@ -610,8 +609,8 @@ between the physics steps, each with the original's signature (`engine/race.h`):
 driver AI 0x429570 (speed plan, gaps, pit lane, hunting, overtaking, traffic,
 lane and steering, pedals, the start), lap update 0x426ee0, ranking 0x427520,
 pit stop 0x4290f0, slipstream 0x43a060, road extents 0x428ee0, plus road_offset
-0x4167f0. The original also calls, without physics state: the speech/car sound
-0x442b50 (car index, +0x3da set to 9 around it) and the computer drivers' item use
+0x4167f0. The original also calls, without physics state: the item fire routine
+0x442b50 (car index, +0x3da set to 9 around it: the repair) and the computer drivers' item use
 0x42c0f0 (always, it checks the items option itself); both go through `n2_fx`.
 The replay lap call 0x43bf40 and the network send 0x44c910 only happen in replays
 and network races, where the hook keeps the originals.
@@ -647,19 +646,89 @@ shadow mode like `Physics=2` (.data only), with a block list per routine at exit
 
 Shadow race in the game (run12, 4 cars, Austria, 3 laps, `Physics=1`, `Race=2`):
 21,791 steps; driver AI, lap update and pit stop 87,168 calls each, ranking,
-slipstream and road extents 21,792 each, 0 differ (speech and AI item use, muted in
-the C half, left no differing block either). `sim.py --c` replays run12 to the finish.
+slipstream and road extents 21,792 each, 0 differ (item fire and AI item use, muted
+in the C half, left no differing block either; items were off). `sim.py --c` replays run12 to the finish.
 
 Race on C physics + C race logic + AI (run13, `Physics=1`, `Race=1`, same setup):
 22,211 steps, 370.5 s, no errors. `sim.py from-start --menu --to-end` replays it
 bit-identically (8999/8999 steps, then positions equal to the physics log to the
 finish), with the Python port and with `--c`.
 
+## Items (Python port)
+
+With the items option 0x40 every driver has 22 item slots (driver record 0x4c5bc2 +
+372 * driver + 8 * slot: i16 state -1 empty / 0 ready / 1 in use, i16 count, ...). The
+front end hands them out (0x44a1d0) to the player only; the hook's `[test] Items=1`
+calls it for every driver of the test race (`Options=0x40` sets the option), keeping
+the driver bytes +0x62..+0x79 that the call clears.
+
+`tools/race.py`: the computer drivers' item use 0x42c0f0 (`ai_items`: choice of slot and
+target, the shots), the hand-out `give_items`, the item fire routine 0x442b50
+(`item_fire`, one case per slot: timed powers, target powers, the kick, the recall,
+and the pool items below), the item timers 0x443fa0 (`item_frame`). The object pools,
+each with its spawn and its per-frame routine, all called by `frame_tail` in the
+original's order (0x421990..0x4219cc):
+
+| module | pool (records, count) | spawn | frame |
+| --- | --- | --- | --- |
+| `items_proj` | 0x4c3998 (32 x 0x48, 0x4c47f4): slots 1/2 dropped on the road | in `proj_fire` | 0x413240 |
+| `items_fxobj` | 0x4c47f8 (32 x 0x48, 0x4c47f0): effect objects | `race.effect_spawn` 0x447050 | 0x447210 |
+| `items_pickups` | 0x4c42b0 (16 x 0x54, 0x4c42a4): slots 6/7 fired shells | 0x446060 | 0x4461e0 |
+| `items_fxpool` | 0x49c788 (32 x 0x18, 0x49930c): explosions | 0x4134e0 | 0x413620 |
+| `items_pool5` | 0x4c3198 (32 x 0x40, 0x4c3194): slot 5 mines | 0x444c30 | 0x444ef0 |
+| `items_pool8` | 0x4c50f8 (32 x 0x50, 0x4c42a8): slot 8 shots | 0x445300 | 0x4454d0 |
+| `items_fxpool` | 0x49ca90 (8 x 0x38, 0x4a3a80): spinning effects | 0x413690 | 0x413840 |
+| `items_fxpool` | 0x49c710 (6 x 0x14, 0x49ca8c): markers | 0x4133c0 | 0x413350 |
+
+`items_fxpool.mesh_ray` (0x415c50, segment against an object's mesh) is shared. The
+network branches raise. The physics step's track-item test (0x4382c1, `physics._items`)
+was ported before; it first ran in run16.
+
+Checks without the game (x86emu, `emuh.dual`, presentation calls stubbed and their
+arguments compared): every routine on fuzzed states, 0 differing bytes, each with a
+deliberately broken copy that is caught: `item_fire` all 22 slots 2000 trials, the
+pool slots 1/2/5/6/7/8 another 2700; `ai_items`, `give_items`; projectiles 2000,
+pickups 2000, mines 2000, pool 8 1000 (+2040), effect objects 2000,
+explosions/spinning/markers 2000. The shared helpers were merged afterwards; the fuzz
+was repeated on the merged modules (all but pickups and effect objects so far) and
+run16 below runs all of them.
+
+Two things the replay was missing, found with items on:
+
+* The world unload 0x431460 runs before every level load and marks all these pools
+  free (kind -1). The build starts from the exe image (kind 0 = in use), so every
+  spawn found no free record; `race.world_reset` (its race-state part) now runs when
+  the world is built. Without it the spinning effects of a target hit did not draw
+  their random numbers and the seed drifted (run15 step 529).
+* The draw count before step 0 can settle on a wrong value: run16 settles on 42 and
+  on 43 (the first frame's poll re-picked the music), both ending on the step-0 seed.
+  The ambient sound log (below) has the game's seed at the first frame's end; the build
+  must match it.
+
+The track's ambient sounds 0x442130 (once a frame after the drawing, argument the
+camera's road point) can draw from the race's random generator in some zones; the
+camera is presentation and is not replayed. With `Clock=1` the hook wraps that call
+(0x422cff) and adds three records to `open2h_clock.bin`: 0x80442130 camera road point,
+0x80442131 seed before, 0x80442132 seed after. `from-start` checks its seed against
+the game's at every frame's end and applies the call's draws (`sim.Ambient`). On
+Austria no call drew (run16: 14,374 calls).
+
+A per-call check for the replay (scratch tool, not in the repo): every call of the
+race and item routines and of the physics step is run by the original on the
+replay's state too and all written memory compared.
+
+run16 (items race: 4 cars, Austria, 3 laps, `Options=0x40`, `Items=1`, `Physics=0`,
+`Race=0`, `Clock=1`, 14,373 steps, 454 s): `from-start --menu --to-end` replays it
+bit-identically: 8999/8999 steps with every field, then positions equal to the physics
+log to the finish, the seed equal to the game's at all 14,373 frame ends. run15 (same
+set-up, recorded before the seed log) now matches to step 1542; there car 1's +0x400
+differs in the last bits while every routine and physics call around it matches the
+original on the replay's state: an input differs that the old recording cannot show.
+
 ## Next
 
-* Items on: the object pools after the item routine (effect objects 0x447210, track
-  objects 0x4461e0, ...), the computer drivers' item use 0x42c0f0, the item hand-out
-  0x44a1d0, the lock-on search of 0x447d00; a recording with items on to check them.
+* Items in C (engine/items.c) and the hook swap, then shadow and live races; the
+  player's lock-on search 0x447d9c (target_lock raises for the player).
 * The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
 * Race logic + AI swap in the game: done (shadow run12, live run13).

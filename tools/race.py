@@ -565,18 +565,176 @@ G_VIEW = 0x4af498                                       # car the camera follows
 KMH40 = 11.111111                                       # 0x4131c71c: 40 km/h in m/s
 
 
+def _snd_loop(m, c, a, sid, ch_off, fx):
+    """Looping item sound: louder for the camera car (0x452540), range 60 otherwise;
+    the channel goes to car +ch_off."""
+    if c == m.i32(G_VIEW):
+        ch = fx('sound_play', sid, 1, 0, 1.0)
+    else:
+        ch = fx('sound_play', sid, 1, 2, 1.0)
+        if ch >= 0:
+            fx('sound_volume', ch, 60.0)
+    m.put_u32(a + ch_off, ch & 0xffffffff)
+    return ch
+
+
+def _net_obj(m, a, sid, flag, off):
+    """0x44bf30: a network object for the item (0 offline) at car +off."""
+    if m.u32(G_NET_HOST):
+        raise NotImplementedError('network item object (0x44bf30) is not ported')
+    m.put_u32(a + off, 0)
+
+
+def _fail_sound(m, c, fx):
+    """0x442f37: the item cannot be used: a buzz for the camera car."""
+    if c == m.i32(G_VIEW):
+        fx('sound_play', 0x14, 0, 0, 1.0)
+
+
+# timed items: slot -> (sound, channel field, network field, timer field, count down)
+_ITEM_TIMED = {0: (7, 0x740, 0x75c, 0x4ec, False), 3: (7, 0x744, 0x760, 0x4ec, False),
+               4: (0xb, 0x748, 0x764, 0x4f0, True), 9: (0x13, 0x754, 0x770, 0x4fc, True),
+               10: (0x12, 0x750, 0x76c, 0x4f8, True), 11: (0x11, 0x74c, 0x768, 0x4f4, True)}
+# items on the target car: slot -> (timer field of the target, seconds)
+_ITEM_ON_TARGET = {13: (0x98, 15.0), 16: (0x500, 7.0), 17: (0x50c, 10.0), 18: (0x508, 15.0), 19: (0x504, 5.0)}
+G_FX_TARGET = 0x4c3190                                  # the player's locked-on car
+
+
+def _item_hit_target(m, a, c, t):
+    """Shared by the target items: two effect objects on the target (0x413690), grudges
+    me -> target +10, target -> me -7."""
+    import items_fxpool as P
+    ta = _car(t)
+    P.spawn_fx(m, ta)
+    P.spawn_fx(m, ta)
+    _w16(m, a + 0x4b4 + 2 * t, m.i16(a + 0x4b4 + 2 * t) + 10)
+    _w16(m, ta + 0x4b4 + 2 * c, m.i16(ta + 0x4b4 + 2 * c) - 7)
+    if m.u32(G_NET_HOST):
+        raise NotImplementedError('network item message (0x44c910) is not ported')
+
+
 def item_fire(m, c, fx=None):
-    """0x442b50: car c fires item slot +0x3da (state 0, count > 0; the slot then goes
-    in use and/or its count down). With items off every slot is empty and nothing
-    happens (driver_ai calls it with +0x3da = 9, the repair). Not ported yet: raises
-    when it would act."""
-    j = m.i16(_car(c) + 0x3da)
+    """0x442b50: car c fires item slot +0x3da (state 0 = ready, count > 0). Each slot
+    has its own action; at the end the slot may go in use (state 1) and/or its count
+    down. With items off every slot is empty and nothing happens (driver_ai calls it
+    with +0x3da = 9, the repair). Target: the player's lock-on 0x4c3190, else +0x4c8."""
+    fx = fx or no_fx
+    a = _car(c)
+    t = m.i32(G_FX_TARGET) if c == m.i32(G_PLAYER) else m.i16(a + 0x4c8)
+    j = m.i16(a + 0x3da)
     if j < 0:
         return
     s = DRV_SLOTS + 372 * c + 8 * j
     if m.i16(s) != 0 or m.i16(s + 2) <= 0:
         return
-    raise NotImplementedError('item fire 0x442b50 (slot %d) is not ported' % j)
+    in_use = count = False
+    if j in _ITEM_TIMED:
+        sid, ch_off, net_off, timer, count = _ITEM_TIMED[j]
+        if j == 9 and not (m.u32(a + FL) & 0x18000 and m.f32(a + 0x518) < 1.0):
+            _fail_sound(m, c, fx)
+            return
+        ch = _snd_loop(m, c, a, sid, ch_off, fx)
+        _net_obj(m, a, sid, 1, net_off)
+        if j == 4:
+            m.put_u32(a + timer, 0)
+        if ch >= 0:
+            fx('replay_stop', sid, ch, c)
+        m.put_u32(a + timer, 0)
+        in_use = True
+    elif j in _ITEM_ON_TARGET:
+        off, secs = _ITEM_ON_TARGET[j]
+        if t < 0 or (m.f32(_car(t) + off) != 0.0 and not m.u32(G_NET_HOST)):
+            _fail_sound(m, c, fx)
+            return
+        m.put_f32(_car(t) + off, secs)
+        _item_hit_target(m, a, c, t)
+        count = True
+    elif j == 15:                                       # kick: the target is thrown
+        if t < 0:
+            _fail_sound(m, c, fx)
+            return
+        ta = _car(t)
+        vy = f(m.f32(ta + 0x104) * -10.0 - m.f32(a + 0x118) * 0.3)
+        vz = f(m.f32(ta + 0x110) * -10.0 - m.f32(a + 0x11c) * 0.3)
+        vx = f(m.f32(ta + 0xf8) * -10.0 - m.f32(a + 0x114) * 0.3)
+        m.put_f32(ta + 0x118, vy)
+        m.put_f32(ta + 0x11c, vz)
+        m.put_f32(ta + 0x114, vx)
+        _item_hit_target(m, a, c, t)
+        count = True
+    elif j == 20:                                       # recall the own dropped object
+        if m.i16(a + 0x578) == 0:
+            _fail_sound(m, c, fx)
+            return
+        for i in range(16):
+            o = G_PICKUP + PICKUP_SIZE * i
+            if m.i16(o) >= 0 and m.i16(o + 6) == c:
+                break
+        else:
+            i = None
+        count = True
+        if i is not None:
+            prev = m.i16(o + 2)
+            _w16(m, o + 2, c)
+            _w16(m, o + 6, prev)
+            dx = f(m.f32(o + 0x10) - m.f32(a + 0xac))
+            dy = f(m.f32(o + 0x14) - m.f32(a + 0xb0))
+            dz = f(m.f32(o + 0x18) - m.f32(a + 0xb4))
+            d = f(_sqrt(dx * dx + dy * dy + dz * dz) / 16.0)
+            m.put_f32(o + 0x1c, f(dx / d + m.f32(o + 0x1c)))
+            m.put_f32(o + 0x20, f(dy / d + m.f32(o + 0x20)))
+            m.put_f32(o + 0x24, f(dz / d + m.f32(o + 0x24)))
+            if m.u32(G_NET_HOST):
+                raise NotImplementedError('network item message (0x44c910) is not ported')
+    elif j in (6, 7):
+        import items_pickups as P
+        x = f(m.f32(a + 0xac) - m.f32(a + 0xf4) * -6.0)
+        y = f(m.f32(a + 0xb0) - m.f32(a + 0x100) * -6.0)
+        z = f(m.f32(a + 0xb4) - m.f32(a + 0x10c) * -6.0)
+        count = True
+        if not P.pickup_spawn(m, x, y, z, m.f32(a + 0x114), m.f32(a + 0x118), m.f32(a + 0x11c),
+                              1 if j == 7 else 0, c, m.u32(a + 0xec), a + 0xf0, t):
+            return
+        _snd_once(m, c, 0xa, x, y, z, 60.0, fx)
+    elif j == 8:
+        import items_pool8 as P
+        x = f(m.f32(a + 0xac) - m.f32(a + 0xf4) * -6.0)
+        y = f(m.f32(a + 0xb0) - m.f32(a + 0x100) * -6.0)
+        z = f(m.f32(a + 0xb4) - m.f32(a + 0x10c) * -6.0)
+        count = True
+        if not P.pool8_spawn(m, a):
+            return
+        _snd_once(m, c, 0xf, x, y, z, 40.0, fx)
+    elif j == 5:
+        import items_pool5 as P
+        count = True
+        if not P.pool5_spawn(m, a, fx):
+            return
+        _snd_once(m, c, 5, m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4), 40.0, fx)
+    elif j in (1, 2):
+        import items_proj as P
+        r = P.proj_fire(m, c, fx)
+        if r is None:
+            return
+        in_use, count = r
+    if in_use:
+        _w16(m, s, 1)
+    if count:
+        _w16(m, s + 2, m.i16(s + 2) - 1)
+
+
+def _snd_once(m, c, sid, x, y, z, rng, fx):
+    """One-shot item sound at x, y, z (camera car: plain), network object, replay event."""
+    if c == m.i32(G_VIEW):
+        fx('sound_play', sid, 0, 0, 1.0)
+    else:
+        ch = fx('sound_play', sid, 0, 2, 1.0)
+        if ch >= 0:
+            fx('sound_volume', ch, rng)
+            fx('sound_pos', ch, x, y, z)
+    if m.u32(G_NET_HOST):
+        raise NotImplementedError('network item object (0x44bf30) is not ported')
+    fx('replay_sound', sid, x, y, z, 40.0, 1.0)
 
 
 G_ITEM_PICK, G_ITEM_LIST = 0x4af4a0, 0x4af4a8          # i16 count, i16 [] slot candidates
@@ -1958,7 +2116,7 @@ def give_items(m, d):
 def no_fx(name, *args):
     """Default for the presentation calls of the item code (sound 0x452xxx, replay
     events 0x43b610 / 0x43b6b0): nothing happens, no sound channel is free."""
-    return -1 if name == 'sound_start' else None
+    return -1 if name in ('sound_start', 'sound_play') else None
 
 
 def hud_message(m, text):
@@ -2258,27 +2416,55 @@ def spark_frame(m):
     m.put_u32(G_SPARK_COUNT, n)
 
 
-# Object pools the frame's tail moves after the items (0x421990..0x4219cc), by count:
-# their routines are not ported; all are empty in the recordings so far (track items
-# 0x4c47f4 are spawned by the physics step only with items on). 0x412a70 runs when
-# the setting 0x485724 is on (off in the recordings).
-_TAIL_AFTER = ((0x4c47f4, 0x413240), (G_FX_COUNT, 0x447210), (G_PICKUPS, 0x4461e0), (0x49930c, 0x413620),
-               (0x4c3194, 0x444ef0), (0x4c42a8, 0x4454d0), (0x4a3a80, 0x413840), (0x49ca8c, 0x413350),
-               (0x485724, 0x412a70))
+G_TAIL_SETTING = 0x485724      # when on, 0x412a70 runs too (off in all recordings)
 
 
 def frame_tail(m, fx=None):
-    """0x421990..0x4219cc (after the ranking, before the pit stops): dust (dust_frame)
-    and sparks (spark_frame), the items (item_frame), the other object pools, the
-    player's target lock (target_lock). A non-empty pool of the others raises: its
-    routine is not ported (effect objects 0x447210 come from item slots 0 and 3)."""
+    """0x421990..0x4219cc (after the ranking, before the pit stops), in the original's
+    order: dust (dust_frame), sparks (spark_frame), the item timers (item_frame), the
+    object pools of the items (items_proj, items_fxobj, items_pickups, items_fxpool's
+    boom/spinning/marker pools, items_pool5, items_pool8; each routine does nothing
+    while its pool is empty), the player's target lock (target_lock). 0x412a70 is not
+    ported: it raises when its setting is on."""
+    import items_fxobj, items_fxpool, items_pickups, items_pool5, items_pool8, items_proj
+    fx = fx or no_fx
     dust_frame(m)
     spark_frame(m)
     item_frame(m, fx)
-    for g, fn in _TAIL_AFTER:
-        if m.u32(g):
-            raise NotImplementedError('object pool %#x (%#x) is not ported' % (g, fn))
+    items_proj.proj_frame(m, fx)            # 0x413240
+    items_fxobj.fxobj_frame(m, fx)          # 0x447210
+    items_pickups.pickup_frame(m, fx)       # 0x4461e0
+    items_fxpool.boom_frame(m)              # 0x413620
+    items_pool5.pool5_frame(m, fx)          # 0x444ef0
+    items_pool8.pool8_frame(m, fx)          # 0x4454d0
+    items_fxpool.fx_frame(m, fx)            # 0x413840
+    items_fxpool.mark_frame(m)              # 0x413350
+    if m.u32(G_TAIL_SETTING):
+        raise NotImplementedError('0x412a70 (setting 0x485724) is not ported')
     target_lock(m)
+
+
+# object pools that the world unload 0x431460 marks free (i16 kind -1), with their counts
+_POOLS_FREED = ((0x4c3998, 0x48, 32), (0x4c47f8, 0x48, 32), (0x4c42b0, 0x54, 16), (0x49c788, 0x18, 32),
+                (0x4c3198, 0x40, 32), (0x4c50f8, 0x50, 32), (0x49ca90, 0x38, 8), (0x49c710, 0x14, 6))
+_POOL_COUNTS = (0x4c47f4, 0x4c47f0, 0x4c42a4, 0x4c42a8, 0x4a3a80, 0x49930c, 0x4c3194, 0x49ca8c)
+
+
+def world_reset(m):
+    """The race-state part of the world unload 0x431460 (0x43168a..0x43178a), which the
+    game runs before every level load, so a race starts with it done: the item and effect
+    pools all free (kind -1, counts 0), the 256 dust particles' kind 0 and their counts,
+    the lock-on target 0x4c3190 and 0x499154 / 0x485000 to -1. The asset frees and the
+    sound handles before it are not modelled."""
+    for a in (0x4a3a74, 0x49ca88, G_DUST_COUNT, 0x48d510, 0x48d50c) + _POOL_COUNTS:
+        m.put_u32(a, 0)
+    for a in (0x499154, 0x485000, G_FX_TARGET):
+        m.put_u32(a, 0xffffffff)
+    for i in range(256):
+        _w16(m, DUST + DUST_SIZE * i, 0)
+    for base, size, n in _POOLS_FREED:
+        for i in range(n):
+            _w16(m, base + size * i, -1)
 
 
 def session_start(m, hooks=None):
