@@ -288,7 +288,7 @@ static void unit_neg(double x, double y, double z, double o[3])
     o[2] = F(-(inv * z));
 }
 
-static void orthonormalize(double M[9])
+void n2_orthonormalize(double M[9])
 {
     double n[3], p[3], q[3];
     unit_neg(M[6] * M[4] - M[3] * M[7], M[0] * M[7] - M[6] * M[1], M[3] * M[1] - M[0] * M[4], n);
@@ -373,7 +373,7 @@ void n2_body_from_wheels(uint32_t car, n2_c *c, const n2_ctx *ctx)
     M[0] = X[0]; M[1] = Y[0]; M[2] = Z[0];
     M[3] = X[1]; M[4] = Y[1]; M[5] = Z[1];
     M[6] = X[2]; M[7] = Y[2]; M[8] = Z[2];
-    orthonormalize(M);
+    n2_orthonormalize(M);
     for (i = 0; i < 9; i++)
         SET(ROT + i, M[i]);
     zf = D(Z_FRONT);

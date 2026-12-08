@@ -670,7 +670,7 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
 
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--c', action='store_true', help='physics step, race logic and AI in the C port (engine/build/n2test.dll)')
+    ap.add_argument('--c', action='store_true', help='physics step, race logic, AI and items in the C port (engine/build/n2test.dll)')
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('check')
     c.add_argument('exe')
@@ -727,6 +727,7 @@ def main(argv):
         import cport
         C_PORT = cport.CPort()
         C_PORT.patch_race(R)                    # race logic + AI from the C port too
+        C_PORT.patch_items(R)                   # and the items
     if a.cmd == 'from-start':
         return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':

@@ -525,7 +525,7 @@ static void sparks(const double hit[3], double tx, double ty, double tz, double 
 }
 
 /* 0x439a30 */
-static void car_impulse(uint32_t car, double wx, double wy, double wz, double fx, double fy, double fz)
+void n2_car_impulse(uint32_t car, double wx, double wy, double wz, double fx, double fy, double fz)
 {
     int32_t ci = I4(0);
     double mag = F(sqrt(((fx * fx) + (fy * fy)) + (fz * fz))), Rm[9], k, n2, ln, t, px, py, pz, tx, ty, tz, a, b;
@@ -660,7 +660,7 @@ static double dent(double dist, double dd, double cut, double behind)
 }
 
 /* 0x427b80 */
-static void car_damage(uint32_t car, double wx, double wy, double wz, double fx, double fy, double fz)
+void n2_car_damage(uint32_t car, double wx, double wy, double wz, double fx, double fy, double fz)
 {
     double mag, k, Rm[9], ly, lz, lx, gy, gz, gx, cut, nly, ly2;
     int i, ti, w;
@@ -788,10 +788,10 @@ static void car_hit(uint32_t car, uint32_t o, const double H[3])
         i1[k] = F(dv1 * n[k]);
         i2[k] = F(dv2 * n[k]);
     }
-    car_impulse(car, rs[0], rs[1], rs[2], i1[0], i1[1], i1[2]);
-    car_impulse(o, ro[0], ro[1], ro[2], i2[0], i2[1], i2[2]);
-    car_damage(car, rs[0], rs[1], rs[2], i1[0], i1[1], i1[2]);
-    car_damage(o, ro[0], ro[1], ro[2], i2[0], i2[1], i2[2]);
+    n2_car_impulse(car, rs[0], rs[1], rs[2], i1[0], i1[1], i1[2]);
+    n2_car_impulse(o, ro[0], ro[1], ro[2], i2[0], i2[1], i2[2]);
+    n2_car_damage(car, rs[0], rs[1], rs[2], i1[0], i1[1], i1[2]);
+    n2_car_damage(o, ro[0], ro[1], ro[2], i2[0], i2[1], i2[2]);
     mag = F(fabs(dv1 - dv2));
     if (mag <= 7.0) {
         n2_fx_car_hit(car, o, dv1, dv2);
@@ -842,8 +842,8 @@ static void body_contact(uint32_t car, n2_c *c, const n2_ctx *ctx)
         wy = F(((px * Rm[3]) + (pz * Rm[5])) + (py * Rm[4]));
         wz = F(((px * Rm[6]) + (py * Rm[7])) + (pz * Rm[8]));
         Fv[0] = F(fr[0] * k); Fv[1] = F(k * fr[1]); Fv[2] = F(fr[2] * k);
-        car_impulse(car, wx, wy, wz, Fv[0], Fv[1], Fv[2]);
-        car_damage(car, wx, wy, wz, Fv[0], Fv[1], Fv[2]);
+        n2_car_impulse(car, wx, wy, wz, Fv[0], Fv[1], Fv[2]);
+        n2_car_damage(car, wx, wy, wz, Fv[0], Fv[1], Fv[2]);
     }
     if (c->n_contacts == 1) {
         double dt = ctx->dt;

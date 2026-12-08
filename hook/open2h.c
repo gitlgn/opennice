@@ -26,6 +26,7 @@
 #include "../engine/road.h"
 #include "../engine/physics.h"
 #include "../engine/race.h"
+#include "../engine/items_ai.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -592,9 +593,19 @@ static void *hook_entry(DWORD fn, const BYTE *expect, unsigned n, void *target)
  * cdecl functions both work. Muted during the C half of a shadow step. */
 static int g_fx_mute;
 
+static int g_swap_items;
+
 uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
 {
     uint32_t r;
+    if (g_swap_items == 1 && fn == 0x0042c0f0u) {     /* C race code -> C items */
+        n2_ai_items(a[0]);
+        return 0;
+    }
+    if (g_swap_items == 1 && fn == 0x00442b50u) {
+        n2_item_fire((int)a[0]);
+        return 0;
+    }
     if (g_fx_mute)
         return 0xFFFFFFFFu;
     __asm {
@@ -818,6 +829,64 @@ static void race_install(void)
         patch_call(race_site[k], race_orig[k], hook[k]);
 }
 
+/* [swap] Items: the item code (engine/items_*.c) at the original's call sites
+ * outside the item code: the frame tail's item timers and object pools
+ * (0x42199a..0x4219c2), item use 0x443ef0, item fire 0x442b50 (player controls,
+ * driver AI) and the computer drivers' item use 0x42c0f0; with Race=1 the C race
+ * code calls the C items through n2_fx. 1 = C port, 2 = shadow (like Physics=2,
+ * .data and the cars' meshes). Network races and replays keep the originals. */
+#define ITEM_N 12
+typedef struct { DWORD site, orig; int routine; } item_site;
+static const item_site g_item_site[] = {
+    {0x0042199au, 0x00443fa0u, 0}, {0x0042199fu, 0x00413240u, 1}, {0x004219a4u, 0x00447210u, 2},
+    {0x004219a9u, 0x004461e0u, 3}, {0x004219aeu, 0x00413620u, 4}, {0x004219b3u, 0x00444ef0u, 5},
+    {0x004219b8u, 0x004454d0u, 6}, {0x004219bdu, 0x00413840u, 7}, {0x004219c2u, 0x00413350u, 8},
+    {0x0041f182u, 0x00443ef0u, 9}, {0x00428b73u, 0x00443ef0u, 9}, {0x00428e21u, 0x00443ef0u, 9},
+    {0x00428e95u, 0x00443ef0u, 9}, {0x00428b53u, 0x00442b50u, 10}, {0x00429914u, 0x00442b50u, 10},
+    {0x0042ae81u, 0x0042c0f0u, 11},
+};
+static const DWORD item_orig[ITEM_N] = {0x00443fa0u, 0x00413240u, 0x00447210u, 0x004461e0u, 0x00413620u,
+                                        0x00444ef0u, 0x004454d0u, 0x00413840u, 0x00413350u, 0x00443ef0u,
+                                        0x00442b50u, 0x0042c0f0u};
+static sh_tab g_sh_item[ITEM_N] = {{"item_frame"}, {"proj_frame"}, {"fxobj_frame"}, {"pickup_frame"},
+                                   {"boom_frame"}, {"pool5_frame"}, {"pool8_frame"}, {"fx_frame"},
+                                   {"mark_frame"}, {"item_use"}, {"item_fire"}, {"ai_items"}};
+static unsigned g_item_orig_calls;
+
+static void __cdecl c_item_use(uint32_t c, float dt) { (void)dt; n2_item_use((int)c); }
+static void __cdecl c_item_fire(uint32_t c, float dt) { (void)dt; n2_item_fire((int)c); }
+
+static void item_run(int k, uint32_t arg)
+{
+    static const sh_fn c_fn[ITEM_N] = {(sh_fn)n2_item_frame, (sh_fn)n2_proj_frame, (sh_fn)n2_fxobj_frame,
+                                       (sh_fn)n2_pickup_frame, (sh_fn)n2_boom_frame, (sh_fn)n2_pool5_frame,
+                                       (sh_fn)n2_pool8_frame, (sh_fn)n2_fx_frame, (sh_fn)n2_mark_frame,
+                                       c_item_use, c_item_fire, (sh_fn)n2_ai_items};
+    sh_fn o_fn = (sh_fn)item_orig[k];
+    if (*(DWORD *)NET_MODE || *(DWORD *)REPLAY_MODE) {
+        g_item_orig_calls++;
+        o_fn(arg, 0.0f);
+    } else if (g_swap_items == 2)
+        shadow_call(&g_sh_item[k], c_fn[k], o_fn, arg, 0.0f, 1);
+    else
+        c_fn[k](arg, 0.0f);
+}
+
+#define ITEM_HOOK(k) static void __cdecl item_hook##k(uint32_t a) { item_run(k, a); }
+ITEM_HOOK(0) ITEM_HOOK(1) ITEM_HOOK(2) ITEM_HOOK(3) ITEM_HOOK(4) ITEM_HOOK(5)
+ITEM_HOOK(6) ITEM_HOOK(7) ITEM_HOOK(8) ITEM_HOOK(9) ITEM_HOOK(10) ITEM_HOOK(11)
+
+static void item_install(void)
+{
+    static void *const hook[ITEM_N] = {(void *)item_hook0, (void *)item_hook1, (void *)item_hook2,
+                                       (void *)item_hook3, (void *)item_hook4, (void *)item_hook5,
+                                       (void *)item_hook6, (void *)item_hook7, (void *)item_hook8,
+                                       (void *)item_hook9, (void *)item_hook10, (void *)item_hook11};
+    int i;
+    for (i = 0; i < (int)(sizeof g_item_site / sizeof g_item_site[0]); i++)
+        patch_call(g_item_site[i].site, g_item_site[i].orig, hook[g_item_site[i].routine]);
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -844,6 +913,13 @@ static void swap_setup(void)
         hlog("[swap] Race=%d (%s)", g_swap_race, g_swap_race == 2 ? "shadow" : "C port");
         race_install();
     }
+    g_swap_items = GetPrivateProfileIntA("swap", "Items", 0, ini);
+    if (g_swap_items < 0 || g_swap_items > 2)
+        g_swap_items = 0;
+    if (g_swap_items) {
+        hlog("[swap] Items=%d (%s)", g_swap_items, g_swap_items == 2 ? "shadow" : "C port");
+        item_install();
+    }
 }
 
 static void swap_report(void)
@@ -857,6 +933,12 @@ static void swap_report(void)
         hlog("swap race: %u calls kept the original (network or replay)", g_race_orig_calls);
         for (k = 0; g_swap_race == 2 && k < RACE_N; k++)
             sh_report(&g_sh_race[k]);
+    }
+    if (g_swap_items) {
+        int k;
+        hlog("swap items: %u calls kept the original (network or replay)", g_item_orig_calls);
+        for (k = 0; g_swap_items == 2 && k < ITEM_N; k++)
+            sh_report(&g_sh_item[k]);
     }
 }
 

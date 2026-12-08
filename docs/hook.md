@@ -725,11 +725,66 @@ set-up, recorded before the seed log) now matches to step 1542; there car 1's +0
 differs in the last bits while every routine and physics call around it matches the
 original on the replay's state: an input differs that the old recording cannot show.
 
+## Items in C (`engine/items_*.c`)
+
+| file | routines |
+| --- | --- |
+| `items_ai.c` | `n2_ai_items` 0x42c0f0, `n2_give_items` 0x44a1d0, `n2_item_frame` 0x443fa0, `n2_item_use` 0x443ef0, `n2_effect_spawn` 0x447050 |
+| `items_fire.c` | `n2_item_fire` 0x442b50, `n2_fxobj_frame` 0x447210 |
+| `items_fx.c` | `n2_spawn_fx` 0x413690, `n2_fx_frame` 0x413840, `n2_spawn_mark` 0x4133c0, `n2_mark_frame` 0x413350, `n2_spawn_boom` 0x4134e0, `n2_boom_frame` 0x413620, `n2_mesh_ray` 0x415c50 |
+| `items_proj.c` | `n2_proj_fire` (slots 1/2 of 0x442b50), `n2_proj_frame` 0x413240, `n2_pool5_spawn` 0x444c30, `n2_pool5_frame` 0x444ef0 |
+| `items_pick.c` | `n2_pickup_spawn` 0x446060, `n2_pickup_frame` 0x4461e0, `n2_pickup_steer` 0x446c50, `n2_pool8_spawn` 0x445300, `n2_pool8_frame` 0x4454d0, `n2_pool8_move` 0x445ee0 |
+
+All with the original's cdecl signatures. The impulse and damage of a hit
+(`n2_car_impulse` 0x439a30, `n2_car_damage` 0x427b80) and `n2_orthonormalize`
+0x4145e0 are shared with the physics step. Sound and replay
+calls and the network calls (0x44bf30 object, 0x44c910 / 0x44c060 / 0x44c410 /
+0x44bfb0 messages, only when 0x4c5b00 is set) go through `n2_fx` with the original's
+arguments; the HUD message is the two memory writes of 0x422f20. In the test build
+the network message words are logged as pseudo calls (0xfffff001.., 0xfffff010..)
+and local arrays whose address the code passes on live at 0x7eff8000..0x7f000000
+(`cport.SCRATCH_LO`). Where the Python port differed from the original (NaN timers
+in the slot 9 and target-timer tests, two network message words) the C code follows
+the original.
+
+Checks without the game (x86emu, original vs C on fuzzed states, all written memory
+and the presentation/network call logs compared): every routine at least 2000 trials
+(item fire 9000+, slots 1/2 with the real projectile code 2500, effect objects 2500),
+network mode included, 0 differ; each with deliberately broken copies, all caught.
+
+`tools/cport.py`: `CPort.patch_items(R)` runs race.py's item routines and the pool
+frame routines of the item modules in C; `n2t_items_c(1)` makes the C race code call
+the C items in place (0x44bf30 returns 0 as offline). `sim.py --c` uses it.
+
+`[swap] Items=1` patches the call sites outside the item code: the frame tail
+0x42199a..0x4219c2 (item timers, the seven pool frames), item use 0x443ef0 (0x41f182,
+0x428b73, 0x428e21, 0x428e95), item fire 0x442b50 (0x428b53 controls, 0x429914 driver
+AI) and the computer drivers' item use 0x42c0f0 (0x42ae81); with `Race=1` the C race
+code's calls of 0x42c0f0 / 0x442b50 go to the C items through `n2_fx`. Network races
+and replays keep the originals. `Items=2` is shadow mode (.data and the cars' meshes).
+
+* `sim.py --c` replays run16 (items race of the Python port) bit-identically: 8999/8999
+  steps, positions equal to the physics log to the finish (14,373 steps). run13
+  (items off) still to the finish.
+* Shadow race run17 (`Items=2`, physics and race original, 4 cars, Austria, 3 laps,
+  11,663 frames): effect objects, explosions, spinning effects, markers 0 differ;
+  item timers 634 of 11,663 calls, projectiles 13, track objects 179, mines 12, pool 8
+  76, item fire 3 of 3, AI item use 52 of 46,060. Their blocks are only what the muted
+  calls leave different: the sound voices (0x4e5000..0x4e5600), the replay recorder
+  (0x4b3340, 0x4c1440, 0x4bb580; written by no ported code), and the cars' item sound
+  channels and network handles +0x740..+0x770 (the muted calls return -1, the game's
+  a channel and 0).
+* Live race run18 (`Physics=1`, `Race=1`, `Items=1`: the whole race on the C port,
+  14,945 steps, 468.8 s): `sim.py from-start --menu --to-end` replays it bit-identically
+  with `--c` (8999/8999 steps, positions equal to the physics log to the finish)
+  and with the Python port.
+
 ## Next
 
-* Items in C (engine/items.c) and the hook swap, then shadow and live races; the
-  player's lock-on search 0x447d9c (target_lock raises for the player).
+* The player's lock-on search 0x447d9c (target_lock raises for the player); dust,
+  sparks and the target lock of the frame tail in C; 0x412a70.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
 * Race logic + AI swap in the game: done (shadow run12, live run13).
-* Swap: items/particles next, each batch checked the same way.
+* Items swap in the game: done (shadow run17, live run18).
+* Swap: particles next, each batch checked the same way.

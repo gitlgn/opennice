@@ -4,6 +4,7 @@
  * callback that the test sets; it hands out 4 KiB buffers it owns.
  */
 #include "n2mem.h"
+#include "items_ai.h"
 
 uint8_t *n2_page[1u << 20];
 typedef uint8_t *(*n2_miss_fn)(uint32_t page);
@@ -30,8 +31,22 @@ N2_API void n2t_fx_reset(uint32_t ret) { g_nfx = 0; g_fx_ret = ret; }
 N2_API int n2t_fx_count(void) { return g_nfx; }
 N2_API const uint32_t *n2t_fx_log(void) { return &g_fx[0][0]; }
 
+/* n2t_items_c(1): the race code's calls of the computer drivers' item use 0x42c0f0
+ * and of item fire 0x442b50 run the C port (engine/items_*.c) instead of being
+ * logged, as the hook does with [swap] Items=1 */
+static int g_items_c;
+N2_API void n2t_items_c(int on) { g_items_c = on; }
+
 uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
 {
+    if (g_items_c && fn == 0x42c0f0u) {
+        n2_ai_items(a[0]);
+        return 0;
+    }
+    if (g_items_c && fn == 0x442b50u) {
+        n2_item_fire((int)a[0]);
+        return 0;
+    }
     if (g_nfx < FX_MAX) {
         uint32_t *e = g_fx[g_nfx++];
         int i;
@@ -41,6 +56,8 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
         for (i = 0; i < n && i < 7; i++)
             e[2 + i] = a[i];
     }
+    if (g_items_c && fn == 0x44bf30u)    /* network item object: 0 offline, as in the game */
+        return 0;
     return g_fx_ret;
 }
 

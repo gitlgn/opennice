@@ -42,3 +42,8 @@ Steps=0
 ; 0x426ee0, ranking 0x427520, pit 0x4290f0, slipstream 0x43a060, road extents
 ; 0x428ee0); network races and replays keep the originals. 2 = shadow (.data only)
 ;Race=2
+; items (engine/items_*.c): item timers and object pools of the frame tail, item use
+; 0x443ef0, item fire 0x442b50, computer drivers' item use 0x42c0f0 at their call sites
+; (with Race=1 the C race code calls the C items); network races and replays keep the
+; originals. 2 = shadow (.data and the cars' meshes)
+;Items=2

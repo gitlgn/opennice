@@ -26,6 +26,11 @@ usage: cport.py <n2_arc.exe> <run_dir> fuzz [--cases N] [--seed S]
 """
 import argparse
 import ctypes
+
+# engine addresses 0x7eff8000..0x7f000000: the test build's stand-in for local arrays
+# whose engine address the item code passes on (hit points of 0x415c50 and the like);
+# fresh zero pages for every call, never written back
+SCRATCH_LO, SCRATCH_HI = 0x7eff8000, 0x7f000000
 import os
 import random
 import struct
@@ -93,6 +98,10 @@ class CPort:
 
     def _miss(self, page):
         a = page << 12
+        if SCRATCH_LO <= a < SCRATCH_HI:                 # the test build's local buffers
+            buf = ctypes.create_string_buffer(0x1000)
+            self.scratch[page] = buf
+            return ctypes.addressof(buf)
         try:
             data = bytes(self.mem.read(a, 0x1000))
         except Exception:
@@ -118,7 +127,8 @@ class CPort:
 
     def patch_race(self, R):
         """Race logic + AI of race.py (module R) from the C port (engine/race_ai.c).
-        The computer drivers' item use 0x42c0f0 raises like race.ai_items."""
+        The computer drivers' item use 0x42c0f0 runs race.ai_items after the C routine
+        (with patch_items the C race code runs the C item code in place instead)."""
         car = lambda c: ph.CARS + ph.CAR_SIZE * c
         items = R.ai_items
 
@@ -135,9 +145,39 @@ class CPort:
         R.slipstream = lambda m: call(m, 'n2_slipstream')
         R.road_extents = lambda m: call(m, 'n2_road_extents')
 
+    def patch_items(self, R):
+        """The items (engine/items_*.c) for race.py (module R) and its item modules: item
+        fire, the computer drivers' item use, hand-out, item timers, item use and the
+        object pools' frame routines; the C race code calls the C items directly
+        (n2t_items_c). Presentation calls return -1 like race.no_fx's sounds, the
+        network object 0x44bf30 returns 0 (offline)."""
+        import items_fxobj, items_fxpool, items_pickups, items_pool5, items_pool8, items_proj
+        self.lib.n2t_items_c(1)
+
+        def c(fn):
+            def call(m, *a, **kw):
+                self.lib.n2t_fx_reset(0xffffffff)
+                self.run(m, fn, *a)
+            return call
+        fire, ai, use, give = c('n2_item_fire'), c('n2_ai_items'), c('n2_item_use'), c('n2_give_items')
+        R.item_fire = lambda m, car, fx=None: fire(m, car)
+        R.ai_items = lambda m, a, fx=None: ai(m, a)
+        R.item_use = lambda m, car: use(m, car)
+        R.give_items = lambda m, d: give(m, d)
+        R.item_frame = lambda m, fx=None: c('n2_item_frame')(m)
+        for mod, name, fn in ((items_proj, 'proj_frame', 'n2_proj_frame'),
+                              (items_fxobj, 'fxobj_frame', 'n2_fxobj_frame'),
+                              (items_pickups, 'pickup_frame', 'n2_pickup_frame'),
+                              (items_fxpool, 'boom_frame', 'n2_boom_frame'),
+                              (items_pool5, 'pool5_frame', 'n2_pool5_frame'),
+                              (items_pool8, 'pool8_frame', 'n2_pool8_frame'),
+                              (items_fxpool, 'fx_frame', 'n2_fx_frame'),
+                              (items_fxpool, 'mark_frame', 'n2_mark_frame')):
+            setattr(mod, name, (lambda f: lambda m, fx=None: f(m))(c(fn)))
+
     def run(self, mem, fn, *args):
         """Call C routine `fn` on memory `mem` (physics.Mem); changes are written back."""
-        self.mem, self.pages, self.unmapped = mem, {}, set()
+        self.mem, self.pages, self.unmapped, self.scratch = mem, {}, set(), {}
         self.lib.n2t_reset()
         r = getattr(self.lib, fn)(*args)
         for page, (buf, old) in self.pages.items():
