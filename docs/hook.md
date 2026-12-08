@@ -873,7 +873,8 @@ and replaces the input poll at its call sites (0x41ed15, 0x41ed2c in the session
 0x41ef24 on the end screen, 0x42834b in the controls) by a scripted driver: steering
 towards the road point 4 ahead from the car's side axis (+0xf0, +0xfc, +0x108), full
 throttle (brakes when far off line at speed), item fire every 600 polls, next slot every
-900, back onto the road when stuck for 300 polls after the start. It uses only the race
+900, back onto the road when stuck for 300 polls after the start; called from the end
+screen (return address 0x41ef29, which waits for key 0x1 or 0x2) it taps key 0x1. It uses only the race
 state and its poll count and never reads the real keyboard (a test race in the
 background cannot pick up keys meant for another program). With `Clock=1` each poll is
 logged (0x80448e30 bits | changed << 16, 0x80448e31 steering, 0x80448e32 pedal);
@@ -896,6 +897,10 @@ access violation at 0x4121a1 after 17 s). It only adds quads to the draw list, s
   presentation calls, as with the items.
 * Live race run24 (`Controls=1`, the C port drives car 0): 3000 steps, replays
   3000/3000 through Python.
+* Live race run25 (`Controls=1`, `ExitAfterStep=0`, hidden): the whole race, 20,651
+  steps; the scripted player wins in 4 laps, the race ends 10 s later (session-end word)
+  and the end screen takes the tapped key. `from-start --menu --to-end` replays it to
+  the end, positions equal to the physics log.
 
 ## Next
 
@@ -904,5 +909,5 @@ access violation at 0x4121a1 after 17 s). It only adds quads to the draw list, s
 * Items swap in the game: done (shadow run17, live run18).
 * Frame tail swap in the game: done (shadow run19, live run20, both in rain).
 * Player controls swap in the game: done (shadow run23, live run24, scripted player).
-* Next: full player races (the end screen waits for key 0x1 / 0x2 at 0x41ef24), then
-  cameras / sound / replay recorder.
+* Full player races: done (run25).
+* Next: cameras / sound / replay recorder.

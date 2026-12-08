@@ -509,6 +509,11 @@ static void __cdecl player_poll(void)
     WORD keys = 0, old = *(WORD *)G_KEYS;
     float steer = 0.0f, pedal = 0.0f;
     g_polls++;
+    if ((DWORD)_ReturnAddress() == 0x0041ef29u) {
+        /* the end screen (0x41ef24) waits for key 0x1 or 0x2: tap 0x1 */
+        keys = g_polls % 20u < 10u ? 0x1 : 0;
+        pl = -1;
+    }
     if (pl >= 0 && pl < 8 && n > 0 && *(DWORD *)G_ROAD_PTS) {
         BYTE *a = (BYTE *)(CARS_BASE + CAR_STRIDE * (DWORD)pl);
         const float *r = (const float *)(*(DWORD *)G_ROAD_PTS + 0x68u * (DWORD)((*(int *)(a + 0xec) + 4) % n));
