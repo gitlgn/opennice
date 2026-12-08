@@ -848,11 +848,61 @@ race counts up to that call's logged seed and takes the logged draws from there.
   steps; `--c from-start --menu --to-end` replays it to the finish (positions equal to
   the physics log, all 30,425 rain calls applied), the Python path 3000/3000 steps.
 
+## Player controls and the scripted player
+
+0x428340 runs for the car whose index is 0x4ab8c0 (driver loop, call 0x41fc5d) instead
+of the computer driver 0x429570. Ported to Python (`tools/controls.py`,
+`player_controls(m, c, fx)`) and C (`engine/controls.c`, `n2_player_controls(car)`);
+each checked against the original in x86emu on fuzzed states (Python 9000 trials, C 4000,
+every instruction and branch, negative controls caught). The routine first calls the
+input poll 0x448e30 (DirectInput), whose outputs are all it reads from the devices:
+key bits u16 0x4d8164 and the bits that changed u16 0x4d8166 (bit k = binding entry k
+of the table at 0x4d5000, 0x26 bytes each), steering axis f32 0x4d8158 (to +0x174,
+scaled by the assist mode 0x4d4f60) and pedal axis f32 0x4d815c (negative throttle
++0x228, positive brake +0x22c; with option bit 0x10000, braking at a stand selects
+reverse). Key bits: 0x1 / 0x2 released gear up / down (0x1 held with entry 3 unbound:
+launch count-down +0x2b8), 0x4 held handbrake (+0x2c0), 0x8 held launch (+0x2b8),
+0x10 pressed item fire, released item use (slots 0 and 3), after 15 s of race time (8 s
+in mode 4), 0x20 / 0x40 pressed next / previous item slot, 0x80 pressed view mode
+0x4990c0, 0x100 back onto the road, 0x200 pressed horn. The call at 0x428c04 is the
+option-bit test 0x448070(0x10000, 0).
+
+Test races have no player: the session start sets 0x4ab8c0 to -1 while the record
+flag is on (0x41ed31). `[test] Player=1` keeps car 0 as the player (the jump at 0x41ed37)
+and replaces the input poll at its call sites (0x41ed15, 0x41ed2c in the session start,
+0x41ef24 on the end screen, 0x42834b in the controls) by a scripted driver: steering
+towards the road point 4 ahead from the car's side axis (+0xf0, +0xfc, +0x108), full
+throttle (brakes when far off line at speed), item fire every 600 polls, next slot every
+900, back onto the road when stuck for 300 polls after the start. It uses only the race
+state and its poll count and never reads the real keyboard (a test race in the
+background cannot pick up keys meant for another program). With `Clock=1` each poll is
+logged (0x80448e30 bits | changed << 16, 0x80448e31 steering, 0x80448e32 pedal);
+`sim.InputLog` applies them in the replay: the session start's two polls after
+`session_start` (which keeps the player with the hook's `keep_player`), then one before
+each call of the controls (`race.input_source`). `[swap] Controls=1|2` runs the C port
+at 0x41fc5d; its poll goes through n2_fx to the scripted driver (muted in the shadow's
+C run: the same values without counting the poll).
+
+Background runs by day: 0x411e60 (called at 0x40ccca when neither night nor fog) reads
+back pixels of a locked surface around the sun's screen position (lens flare); hidden
+or minimized the lock fails and it reads through a null pointer (run22 first attempts:
+access violation at 0x4121a1 after 17 s). It only adds quads to the draw list, so
+`Background=1` skips it.
+
+* Race run22 (day, 4 cars, `Player=1`, everything else `=1`, hidden, 3000 steps): the
+  scripted player leads; `from-start --menu` replays it 3000/3000 through Python and C.
+* Shadow race run23 (`Controls=2`): 3000 calls, 4 differ, each at an item fire press,
+  first at the replay recorder 0x4b334c or car +0x744 (item sound channel): the muted
+  presentation calls, as with the items.
+* Live race run24 (`Controls=1`, the C port drives car 0): 3000 steps, replays
+  3000/3000 through Python.
+
 ## Next
 
-* The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
 * Race logic + AI swap in the game: done (shadow run12, live run13).
 * Items swap in the game: done (shadow run17, live run18).
 * Frame tail swap in the game: done (shadow run19, live run20, both in rain).
-* Next: the player's controls, then cameras / sound / replay recorder.
+* Player controls swap in the game: done (shadow run23, live run24, scripted player).
+* Next: full player races (the end screen waits for key 0x1 / 0x2 at 0x41ef24), then
+  cameras / sound / replay recorder.

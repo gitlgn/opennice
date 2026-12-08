@@ -1877,13 +1877,22 @@ def wreck_smoke(m, c, fx=None):
             break
 
 
+input_source = None    # f(m): the player's input poll 0x448e30 (key bits, axes); None = keep them
+
+
+def player_controls(m, c, fx=None):
+    """0x428340, the player's car c: tools/controls.py."""
+    import controls
+    controls.player_controls(m, c, fx)
+
+
 def driver_loop(m, ai=None, fx=None):
     """0x41fbe5..0x41ff53, per car: the start flag 0x40000 goes off once the countdown
     is over (mode 5: only for the 0x4ab88c car, or after 15 s), then a wrecked car (flag
     0x20000) gets wreck_smoke instead of a driver, else the driver (computer
-    cars: driver_ai, or `ai` if given; the player's controls 0x428340 are not ported,
-    the player keeps the inputs set from outside), then the car-contact flag 0x4000
-    goes off."""
+    cars: driver_ai, or `ai` if given; the player's car: player_controls
+    0x428340, after `input_source(m)` if set, which stands for the routine's input poll
+    0x448e30 and writes its outputs), then the car-contact flag 0x4000 goes off."""
     ai = ai or driver_ai
     n, pl = m.i32(CAR_COUNT), m.i32(G_PLAYER)
     for c in range(n):
@@ -1895,7 +1904,11 @@ def driver_loop(m, ai=None, fx=None):
         fl = m.u32(a + FL)
         if fl & 0x20000:
             wreck_smoke(m, c, fx)
-        elif c != pl and not fl & 0x80000:
+        elif c == pl:
+            if input_source:
+                input_source(m)
+            player_controls(m, c, fx)
+        elif not fl & 0x80000:
             ai(m, c)
         m.put_u32(a + FL, m.u32(a + FL) & 0xffffbfff)    # 0x41ff3f: car contact flag 0x4000 off
 
@@ -2546,7 +2559,7 @@ def session_start(m, hooks=None):
     m.put_f32(G_MSG_TIME, 4.0)
     m.put_u32(0x4990d4, m.u32(0x4e1ca0))
     m.write(0x4d3e42, bytes(2))
-    if m.u32(G_REC_FLAG):
+    if m.u32(G_REC_FLAG) and not hooks.get('keep_player'):    # hook [test] Player=1 keeps it
         m.put_u32(G_PLAYER, 0xffffffff)
 
 

@@ -260,6 +260,38 @@ class PrecipLog:
         R.precip_frame = precip_frame
 
 
+class InputLog:
+    """The scripted player of a test race (hook [test] Player=1): each input poll 0x448e30
+    is logged with Clock=1 (0x80448e30 key bits | changed bits << 16, 0x80448e31 steering
+    axis, 0x80448e32 pedal axis, f32 bits). apply(m) writes the next poll's outputs
+    (0x4d8164, 0x4d8166, 0x4d8158, 0x4d815c); the session start polls twice (0x41ed15,
+    0x41ed2c), then the controls 0x428340 once a frame."""
+
+    def __init__(self, run_dir):
+        self.recs, self.i = [], 0
+        cpath = os.path.join(run_dir, 'open2h_clock.bin')
+        if not os.path.exists(cpath):
+            return
+        cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
+        rows = [(int(ra), int(v)) for _, ra, v in cl if 0x80448e30 <= ra <= 0x80448e32]
+        for j in range(0, len(rows) - 2, 3):
+            (a, keys), (b, steer), (c, pedal) = rows[j:j + 3]
+            assert (a, b, c) == (0x80448e30, 0x80448e31, 0x80448e32), rows[j:j + 3]
+            self.recs.append((keys, steer, pedal))
+
+    def reset(self):
+        self.i = 0
+
+    def apply(self, m):
+        if self.i >= len(self.recs):
+            raise SystemExit(f'input log: poll {self.i} is past its end')
+        keys, steer, pedal = self.recs[self.i]
+        self.i += 1
+        m.write(0x4d8164, keys.to_bytes(4, 'little'))      # u16 bits, u16 changed bits
+        m.put_u32(0x4d8158, steer)
+        m.put_u32(0x4d815c, pedal)
+
+
 def _car_body_syn(root_cars, name):
     import synlib
     for d in os.listdir(root_cars):
@@ -388,9 +420,12 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
 
     plog = PrecipLog(run_dir)
     plog.install(R)
+    ilog = InputLog(run_dir)
+    R.input_source = ilog.apply if ilog.recs else None
 
     def build(k):
         plog.reset()
+        ilog.reset()
         setup = Setup.from_memory(sm, ncars)
         if menu:                                   # race globals from the options block alone
             setup.race = {}
@@ -413,7 +448,10 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         race.clock = [t0, 0.0]
         race.reads = iter(clock_log)
         a = m.u32(SEED)
-        R.session_start(m, {'now': t0})
+        R.session_start(m, {'now': t0, 'keep_player': bool(ilog.recs)})
+        if ilog.recs:                              # its two input polls
+            ilog.apply(m)
+            ilog.apply(m)
         marks.append(('session start', a, m.u32(SEED)))
         a = m.u32(SEED)
         R.before_physics(m, 0.0)                   # frame 1: dt = 0, no physics step and
@@ -539,7 +577,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
     if amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
-    if getattr(amb, 'precip', None) is not None and amb.precip.recs:
+    if getattr(amb, 'precip', None) is not None and amb.precip.calls:
         print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
     if not to_end or bad or ok < len(keys) or steps:
         return ok == len(keys)
@@ -605,7 +643,7 @@ def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start, amb=None):
         print(f'step {bad[0]} car {bad[1]}: position {bad[2]}, recorded {bad[3]}')
     if amb and amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
-    if getattr(amb, 'precip', None) is not None and amb.precip.recs:
+    if getattr(amb, 'precip', None) is not None and amb.precip.calls:
         print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
     print(f'to the end: steps {k0}..{k - 1} with frame times from the clock log, positions equal to the '
           f'physics log{"" if not bad else " up to the first difference"}; session ended: {end}; '
@@ -797,6 +835,7 @@ def main(argv):
         C_PORT.patch_race(R)                    # race logic + AI from the C port too
         C_PORT.patch_items(R)                   # and the items
         C_PORT.patch_tail(R)                    # and the frame tail's effects + target lock
+        C_PORT.patch_controls(R)                # and the player's controls
     if a.cmd == 'from-start':
         return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':

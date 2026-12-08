@@ -25,6 +25,8 @@ ExitAfterStep=0
 
 ; 1 (default) = the test race keeps running while its window is not focused
 ;Background=1
+; 1 = car 0 is the player, driven by a scripted input (never the real keyboard); Clock=1 logs it
+;Player=1
 
 [probe]
 ; hardware breakpoints inside the engine (hex addresses, at most 4); records go to open2h_probe.bin
@@ -56,3 +58,5 @@ Steps=0
 ; rest of the frame tail (engine/tail_fx.c, tail_misc.c): dust 0x411460, sparks 0x411020,
 ; rain / snow particles 0x412a70, player's target lock 0x447d00; 2 = shadow (.data)
 ;Tail=2
+; player's controls 0x428340 (C port at 0x41fc5d), needs [test] Player=1 to run
+;Controls=2

@@ -29,6 +29,7 @@
 #include "../engine/items_ai.h"
 #include "../engine/tail_fx.h"
 #include "../engine/tail_misc.h"
+#include "../engine/controls.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -475,6 +476,92 @@ static void clock_setup(void)
 }
 
 /* ---- test mode: replaces the call to the front-end check ---- */
+/* ---- test mode: a scripted player ([test] Player=1) ----
+ * The record-lap race leaves no player (the session start 0x41ed31 sets 0x4ab8c0 to -1
+ * while the record flag is on); with Player=1 that jump is taken always, so car 0 is
+ * driven by the player's controls 0x428340. The input poll 0x448e30 (DirectInput) is
+ * replaced at all its call sites (session start 0x41ed15, 0x41ed2c, 0x41ef24; the
+ * controls 0x42834b) by a scripted driver that writes the poll's outputs: key bits
+ * 0x4d8164, changed bits 0x4d8166, steering axis 0x4d8158 (+0x174, clamped to 0.8) and
+ * pedal axis 0x4d815c (negative = throttle, positive = brake). It never reads the real
+ * keyboard, so a background test race cannot pick up keys meant for another program.
+ * The driver uses only the race state and the poll count (no random numbers of the
+ * game). With Clock=1 each poll is logged: 0x80448e30 bits | changed << 16,
+ * 0x80448e31 steering, 0x80448e32 pedal (f32 bits). Key bits (binding entry k at
+ * 0x4d5000 = bit k): 0x10 item fire on press, 0x20 next item slot, 0x100 back onto
+ * the road. */
+#define FN_POLL      0x00448e30u
+#define G_KEYS       0x004d8164u
+#define G_KEYS_CHG   0x004d8166u
+#define G_AX_STEER   0x004d8158u
+#define G_AX_PEDAL   0x004d815cu
+#define G_PLAYER_CAR 0x004ab8c0u
+#define G_ROAD_PTS   0x004b2fb0u
+#define G_ROAD_N     0x004b2e70u
+static const DWORD poll_site[4] = {0x0041ed15u, 0x0041ed2cu, 0x0041ef24u, 0x0042834bu};
+static unsigned g_polls, g_stuck_polls;
+static float g_steer_sign = 1.0f;
+static int g_player;
+
+static void __cdecl player_poll(void)
+{
+    int pl = *(int *)G_PLAYER_CAR, n = *(int *)G_ROAD_N;
+    WORD keys = 0, old = *(WORD *)G_KEYS;
+    float steer = 0.0f, pedal = 0.0f;
+    g_polls++;
+    if (pl >= 0 && pl < 8 && n > 0 && *(DWORD *)G_ROAD_PTS) {
+        BYTE *a = (BYTE *)(CARS_BASE + CAR_STRIDE * (DWORD)pl);
+        const float *r = (const float *)(*(DWORD *)G_ROAD_PTS + 0x68u * (DWORD)((*(int *)(a + 0xec) + 4) % n));
+        float dx = r[0] - *(float *)(a + 0xac), dy = r[1] - *(float *)(a + 0xb0), dz = r[2] - *(float *)(a + 0xb4);
+        float len = (float)sqrt(dx * dx + dy * dy + dz * dz);
+        float speed = *(float *)(a + 0x238);
+        if (len > 0.001f) {
+            /* side axis of the car's matrix (0xf0, 0xfc, 0x108) against the way ahead */
+            float side = (dx * *(float *)(a + 0xf0) + dy * *(float *)(a + 0xfc) + dz * *(float *)(a + 0x108)) / len;
+            steer = g_steer_sign * side * 3.0f;
+            if (steer > 1.0f) steer = 1.0f;
+            if (steer < -1.0f) steer = -1.0f;
+            pedal = (side > 0.6f || side < -0.6f) && speed > 20.0f ? 0.6f : -1.0f;
+        }
+        if ((g_polls / 300u) % 2u == 1u && g_polls % 300u < 4u)
+            keys |= 0x10;                       /* fire: pressed for 4 polls every 600 */
+        if (g_polls % 900u == 450u)
+            keys |= 0x20;                       /* next item slot */
+        /* stuck: slow for 300 polls once the start flag 0x40000 (countdown) is off */
+        g_stuck_polls = speed < 1.0f && speed > -1.0f && !(*(DWORD *)(a + 0xa8) & 0x40000u) ? g_stuck_polls + 1 : 0;
+        if (g_stuck_polls > 300u && g_stuck_polls < 306u)
+            keys |= 0x100;                      /* back onto the road */
+    }
+    *(WORD *)G_KEYS = keys;
+    *(WORD *)G_KEYS_CHG = (WORD)(keys ^ old);
+    *(float *)G_AX_STEER = steer;
+    *(float *)G_AX_PEDAL = pedal;
+    if (g_clk) {
+        DWORD rec[9];
+        rec[0] = g_steps; rec[1] = 0x80448e30u; rec[2] = keys | (DWORD)(WORD)(keys ^ old) << 16;
+        rec[3] = g_steps; rec[4] = 0x80448e31u; memcpy(&rec[5], &steer, 4);
+        rec[6] = g_steps; rec[7] = 0x80448e32u; memcpy(&rec[8], &pedal, 4);
+        fwrite(rec, 4, 9, g_clk);
+    }
+}
+
+static void __cdecl no_flare(void) {}
+
+static void player_setup(void)
+{
+    char s[16];
+    int k, ok;
+    if (!ini_int("Player", 0))
+        return;
+    ini_str("PlayerSteerSign", "1", s, sizeof s);
+    g_steer_sign = (float)atof(s);
+    ok = patch_byte(0x0041ed37u, 0x74, 0xEB);   /* keep the player slot in record-lap mode */
+    for (k = 0; k < 4; k++)
+        ok &= patch_call(poll_site[k], FN_POLL, (void *)player_poll);
+    g_player = ok;
+    hlog("scripted player in car 0 (steer sign %.0f): %s", g_steer_sign, ok ? "yes" : "patch failed");
+}
+
 static int __cdecl test_main(void)
 {
     char track[32], level[40], car[32], path[MAX_PATH];
@@ -651,6 +738,20 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
     }
     if (g_swap_items == 1 && fn == 0x00442b50u) {
         n2_item_fire((int)a[0]);
+        return 0;
+    }
+    if (g_player && fn == FN_POLL) {
+        /* the C controls' input poll: the scripted driver. In a shadow run (muted, the
+           original runs next and polls for real) the same values without counting
+           the poll or logging it */
+        if (g_fx_mute) {
+            unsigned p = g_polls, st = g_stuck_polls;
+            FILE *clk = g_clk;
+            g_clk = NULL;
+            player_poll();
+            g_polls = p, g_stuck_polls = st, g_clk = clk;
+        } else
+            player_poll();
         return 0;
     }
     if (g_fx_mute)
@@ -974,6 +1075,30 @@ static void tail_install(void)
         patch_call(tail_site[k], tail_orig[k], hook[k]);
 }
 
+/* [swap] Controls: the player's controls 0x428340 (engine/controls.c) at the driver
+ * loop's call 0x41fc5d. Its input poll goes through n2_fx (with [test] Player=1 the
+ * scripted driver; muted in the shadow's C run, the same values without counting the
+ * poll). 1 = C port, 2 = shadow (.data). Network races and replays keep the original. */
+#define CALL_CONTROLS 0x0041fc5du
+#define FN_CONTROLS   0x00428340u
+static int g_swap_ctl;
+static unsigned g_ctl_orig_calls;
+static sh_tab g_sh_ctl = {"player_controls"};
+
+static void __cdecl c_controls(uint32_t car, float dt) { (void)dt; n2_player_controls(car); }
+
+static void __cdecl ctl_hook(uint32_t car)
+{
+    sh_fn o_fn = (sh_fn)FN_CONTROLS;
+    if (*(DWORD *)NET_MODE || *(DWORD *)REPLAY_MODE) {
+        g_ctl_orig_calls++;
+        o_fn(car, 0.0f);
+    } else if (g_swap_ctl == 2)
+        shadow_call(&g_sh_ctl, c_controls, o_fn, car, 0.0f, 1);
+    else
+        n2_player_controls(car);
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -1014,6 +1139,13 @@ static void swap_setup(void)
         hlog("[swap] Tail=%d (%s)", g_swap_tail, g_swap_tail == 2 ? "shadow" : "C port");
         tail_install();
     }
+    g_swap_ctl = GetPrivateProfileIntA("swap", "Controls", 0, ini);
+    if (g_swap_ctl < 0 || g_swap_ctl > 2)
+        g_swap_ctl = 0;
+    if (g_swap_ctl) {
+        hlog("[swap] Controls=%d (%s)", g_swap_ctl, g_swap_ctl == 2 ? "shadow" : "C port");
+        patch_call(CALL_CONTROLS, FN_CONTROLS, (void *)ctl_hook);
+    }
 }
 
 static void swap_report(void)
@@ -1040,6 +1172,11 @@ static void swap_report(void)
         for (k = 0; g_swap_tail == 2 && k < TAIL_N; k++)
             sh_report(&g_sh_tail[k]);
     }
+    if (g_swap_ctl) {
+        hlog("swap controls: %u calls kept the original (network or replay)", g_ctl_orig_calls);
+        if (g_swap_ctl == 2)
+            sh_report(&g_sh_ctl);
+    }
 }
 
 static void install(void)
@@ -1064,6 +1201,7 @@ static void install(void)
         probe_setup();
         clock_setup();
         patch_call(CALL_MENU, FN_MENU_STUB, (void *)test_main);
+        player_setup();
         if (ini_int("Background", 1)) {
             /* WM_ACTIVATEAPP stores the focus state at 0x52afe4 (0x45531d); while it is
                0 the message loop parks in WaitMessage (tests at 0x4493bb, 0x449484), so
@@ -1074,6 +1212,11 @@ static void install(void)
                retry only (jne 0x40e497 -> 2 nops) */
             ok &= patch_byte(0x0040e4a6u, 0x75, 0x90) &
                   patch_byte(0x0040e4a7u, 0xEF, 0x90);
+            /* 0x411e60 (called at 0x40ccca by day without fog) reads back pixels of a
+               locked 16-bit surface around the sun's screen position (lens flare);
+               hidden or minimized, the lock fails and it reads through a null pointer
+               (run22: access violation at 0x4121a1). Drawing only: skipped */
+            ok &= patch_call(0x0040cccau, 0x00411e60u, (void *)no_flare);
             hlog("test race keeps running in the background: %s", ok ? "yes" : "patch failed");
         }
         patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)physics_hook);

@@ -145,6 +145,22 @@ class CPort:
         R.slipstream = lambda m: call(m, 'n2_slipstream')
         R.road_extents = lambda m: call(m, 'n2_road_extents')
 
+    def patch_controls(self, R):
+        """The player's controls 0x428340 (engine/controls.c) for race.py. Its input poll
+        is a logged no-op here (race.input_source writes the poll's outputs before the
+        call); item fire 0x442b50 runs race.item_fire after the routine unless the items
+        are in C too (patch_items)."""
+        fire = R.item_fire
+
+        def controls(m, c, fx=None):
+            self.lib.n2t_fx_reset(0xffffffff)
+            self.run(m, 'n2_player_controls', ph.CARS + ph.CAR_SIZE * c)
+            if not getattr(self, 'items_c', False):
+                for f_, args in self.fx_calls():
+                    if f_ == 0x442b50:
+                        fire(m, args[0], fx)
+        R.player_controls = controls
+
     def patch_items(self, R):
         """The items (engine/items_*.c) for race.py (module R) and its item modules: item
         fire, the computer drivers' item use, hand-out, item timers, item use and the
@@ -153,6 +169,7 @@ class CPort:
         network object 0x44bf30 returns 0 (offline)."""
         import items_fxobj, items_fxpool, items_pickups, items_pool5, items_pool8, items_proj
         self.lib.n2t_items_c(1)
+        self.items_c = True
 
         def c(fn):
             def call(m, *a, **kw):
