@@ -45,9 +45,11 @@ stores the focus state at 0x52afe4 (0x45531d), and while it is 0 the message loo
 in WaitMessage (tests at 0x4493bb and 0x449484); minimized, the frame's flip (surface
 vtable +0x2c, 0x40e48c) fails and is retried at 0x40e497 until it succeeds, each try
 waiting in the DirectDraw wrapper. The hook turns both tests into jumps and lets the
-flip be retried once only. Open: run20 (recorded minimized) differs from the replay
-before step 0 in time-based fields (car 0 +0x3e4, +0x4cc), run19 (window open, same
-set-up) does not; the pre-race frame timing of a minimized race is still to be checked. `[test] Weather=N` sets the race conditions (0 day, 1 night, 2 rain,
+flip be retried once only. Neither changes race state: run20 (recorded minimized)
+seemed to differ before step 0 (car 0 +0x3e4 random rev limit, +0x4cc `(rand & 31) *
+0.1` of the car set-up), but that was the replay's seed before the race (rewound 1280
+draws, the game's count is 1270: the first frame's rain call respawns by the camera, see
+"Replaying rain races"); from 1270 run20 replays steps 0 and 1. `[test] Weather=N` sets the race conditions (0 day, 1 night, 2 rain,
 3 snow, 4 fog, 5 evening, 6 morning).
 
 The physics call in the race loop (0x41ff9e → 0x431a80, `cdecl (float *car,
@@ -827,7 +829,8 @@ copies caught. `[test] Weather=N` sets the race conditions; `[swap] Tail=1/2` pa
   Austria, 24,364 steps): dust, sparks, rain particles and target lock 24,365 calls
   each, 0 differ.
 * Live race run20 (rain, everything above `=1`, recorded minimized): 29,342 steps,
-  ran to the end; not yet replayable (see the open points).
+  ran to the end; recorded before the rain seed log, so it replays steps 0 and 1 only
+  (pre-race seed 1270 draws back, see below).
 
 Replaying rain races: `world.level_conditions` now does the level load's condition
 switch (0x42ec97: night flag 0x4b2dbc, 0x485724, fog flag 0x485688 and density
