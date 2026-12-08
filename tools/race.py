@@ -2314,22 +2314,16 @@ G_LOCK, G_CROSSHAIR = 0x4c3190, 0x4c42ac              # player's locked target c
 _CROSSHAIR = {0: 1, 3: 1, 8: 1, 6: 3, 7: 3, 13: 2, 14: 2, 15: 2, 16: 2, 17: 2, 18: 2, 19: 2, 21: 2}
 
 
-def target_lock(m):
-    """0x447d00: the player's current item (slot +0x3da, not empty) sets the
-    crosshair kind (1 plain, 2 / 3 lock-on); no target is locked. The lock-on
-    search over the other cars (kinds 2 and 3 with 2+ cars) is not ported."""
-    m.put_u32(G_LOCK, 0xffffffff)
-    m.put_u32(G_CROSSHAIR, 0)
-    p = m.i32(G_PLAYER)
-    if p < 0:
-        return
-    j = m.i16(_car(p) + 0x3da)
-    if j < 0 or m.i16(DRV_SLOTS + 372 * p + 8 * j) < 0 or j > 21 or j not in _CROSSHAIR:
-        return
-    k = _CROSSHAIR[j]
-    m.put_u32(G_CROSSHAIR, k)
-    if k & 2 and m.i32(CAR_COUNT) >= 2:
-        raise NotImplementedError('player target lock-on (0x447d9c) is not ported')
+def precip_frame(m, fx=None):
+    """0x412a70: the rain / snow particles around the camera car (tools/tail_412a70.py)."""
+    import tail_412a70
+    tail_412a70.precip_frame(m, fx)
+
+
+def target_lock(m, fx=None):
+    """0x447d00: the player's crosshair and lock-on search (tools/tail_lock.py)."""
+    import tail_lock
+    tail_lock.target_lock(m, fx)
 
 
 DUST, DUST_SIZE, G_DUST_COUNT = 0x49cc50, 0x30, 0x4a3a7c        # 256 particles (physics.spawn_particle)
@@ -2416,7 +2410,7 @@ def spark_frame(m):
     m.put_u32(G_SPARK_COUNT, n)
 
 
-G_TAIL_SETTING = 0x485724      # when on, 0x412a70 runs too (off in all recordings)
+G_PRECIP = 0x485724            # rain 1 / snow 2 (level load); when set, 0x412a70 runs too
 
 
 def frame_tail(m, fx=None):
@@ -2425,7 +2419,7 @@ def frame_tail(m, fx=None):
     object pools of the items (items_proj, items_fxobj, items_pickups, items_fxpool's
     boom/spinning/marker pools, items_pool5, items_pool8; each routine does nothing
     while its pool is empty), the player's target lock (target_lock). 0x412a70 is not
-    ported: it raises when its setting is on."""
+    0x412a70 (rain / snow particles) runs only when 0x485724 is set."""
     import items_fxobj, items_fxpool, items_pickups, items_pool5, items_pool8, items_proj
     fx = fx or no_fx
     dust_frame(m)
@@ -2439,8 +2433,8 @@ def frame_tail(m, fx=None):
     items_pool8.pool8_frame(m, fx)          # 0x4454d0
     items_fxpool.fx_frame(m, fx)            # 0x413840
     items_fxpool.mark_frame(m)              # 0x413350
-    if m.u32(G_TAIL_SETTING):
-        raise NotImplementedError('0x412a70 (setting 0x485724) is not ported')
+    if m.u32(G_PRECIP):
+        precip_frame(m)                     # 0x412a70
     target_lock(m)
 
 

@@ -237,7 +237,7 @@ and `;` lines are skipped, a last line without CR is ignored). Each line is
 case) against the loaded texture list, missing values keep the defaults
 `0, 6, 2.2, 0, 1, 0`. Numbers use the engine's own parser 0x42ea30 (digits and one
 dot, f32 steps). The physics step reads v0 and v2 (0x437581) and v3..v5 as bump,
-grip addend and 0x6d addend (`physics.G_SURF` = 0x4d405c); with 0x485724 set every
+grip addend and 0x6d addend (`physics.G_SURF` = 0x4d405c); with 0x485724 (rain / snow) set every
 entry gets v0 = 0, v1 = 12, v2 = 0.
 
 ## `.TXI` / `.OBI`

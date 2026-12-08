@@ -27,6 +27,8 @@
 #include "../engine/physics.h"
 #include "../engine/race.h"
 #include "../engine/items_ai.h"
+#include "../engine/tail_fx.h"
+#include "../engine/tail_misc.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -92,6 +94,22 @@ static void ini_str(const char *key, const char *def, char *out, DWORD n)
     char ini[MAX_PATH];
     path_in_dir(ini, "open2h.ini");
     GetPrivateProfileStringA("test", key, def, out, n, ini);
+}
+
+/* Overwrite one byte after checking the old one. */
+static int patch_byte(DWORD at, BYTE expect, BYTE val)
+{
+    BYTE *p = (BYTE *)at;
+    DWORD old;
+    if (*p != expect) {
+        hlog("patch %08lx: byte %02x, expected %02x, skipped", at, *p, expect);
+        return 0;
+    }
+    VirtualProtect(p, 1, PAGE_EXECUTE_READWRITE, &old);
+    *p = val;
+    VirtualProtect(p, 1, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 1);
+    return 1;
 }
 
 /* Rewrite the target of an E8 call after checking the old target. */
@@ -491,6 +509,13 @@ static int __cdecl test_main(void)
         if (opt[0])
             *(DWORD *)OPT_WORD |= strtoul(opt, NULL, 0);
     }
+    {
+        /* race conditions of the options block (i16 +0x1c, 0x4d3e30): 0 day, 1 night,
+           2 rain, 3 snow, 4 fog, 5 evening, 6 morning; -1 = keep the registry's */
+        int w = ini_int("Weather", -1);
+        if (w >= 0 && w <= 6)
+            *(short *)0x004d3e30u = (short)w;
+    }
     if (ini_int("Items", 0)) {
         /* the front end hands items (0x44a1d0) to the player only; give them to every
            driver of the test race (needs the items option 0x40) */
@@ -887,6 +912,46 @@ static void item_install(void)
         patch_call(g_item_site[i].site, g_item_site[i].orig, hook[g_item_site[i].routine]);
 }
 
+/* [swap] Tail: the rest of the frame tail (engine/tail_fx.c, tail_misc.c) at its call
+ * sites: dust 0x411460 (0x421990), sparks 0x411020 (0x421995), rain / snow particles
+ * 0x412a70 (0x4219c7; its replay caller 0x43f593 keeps the original) and the player's
+ * target lock 0x447d00 (0x4219cc). 1 = C port, 2 = shadow (.data). Network races and
+ * replays keep the originals. */
+#define TAIL_N 4
+static int g_swap_tail;
+static unsigned g_tail_orig_calls;
+static const DWORD tail_site[TAIL_N] = {0x00421990u, 0x00421995u, 0x004219c7u, 0x004219ccu};
+static const DWORD tail_orig[TAIL_N] = {0x00411460u, 0x00411020u, 0x00412a70u, 0x00447d00u};
+static sh_tab g_sh_tail[TAIL_N] = {{"dust_frame"}, {"spark_frame"}, {"precip_frame"}, {"target_lock"}};
+
+static void tail_run(int k)
+{
+    static const sh_fn c_fn[TAIL_N] = {(sh_fn)n2_dust_frame, (sh_fn)n2_spark_frame, (sh_fn)n2_precip_frame,
+                                       (sh_fn)n2_target_lock};
+    sh_fn o_fn = (sh_fn)tail_orig[k];
+    if (*(DWORD *)NET_MODE || *(DWORD *)REPLAY_MODE) {
+        g_tail_orig_calls++;
+        o_fn(0, 0.0f);
+    } else if (g_swap_tail == 2)
+        shadow_call(&g_sh_tail[k], c_fn[k], o_fn, 0, 0.0f, 0);
+    else
+        c_fn[k](0, 0.0f);
+}
+
+static void __cdecl tail_hook0(void) { tail_run(0); }
+static void __cdecl tail_hook1(void) { tail_run(1); }
+static void __cdecl tail_hook2(void) { tail_run(2); }
+static void __cdecl tail_hook3(void) { tail_run(3); }
+
+static void tail_install(void)
+{
+    static void *const hook[TAIL_N] = {(void *)tail_hook0, (void *)tail_hook1, (void *)tail_hook2,
+                                       (void *)tail_hook3};
+    int k;
+    for (k = 0; k < TAIL_N; k++)
+        patch_call(tail_site[k], tail_orig[k], hook[k]);
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -920,6 +985,13 @@ static void swap_setup(void)
         hlog("[swap] Items=%d (%s)", g_swap_items, g_swap_items == 2 ? "shadow" : "C port");
         item_install();
     }
+    g_swap_tail = GetPrivateProfileIntA("swap", "Tail", 0, ini);
+    if (g_swap_tail < 0 || g_swap_tail > 2)
+        g_swap_tail = 0;
+    if (g_swap_tail) {
+        hlog("[swap] Tail=%d (%s)", g_swap_tail, g_swap_tail == 2 ? "shadow" : "C port");
+        tail_install();
+    }
 }
 
 static void swap_report(void)
@@ -939,6 +1011,12 @@ static void swap_report(void)
         hlog("swap items: %u calls kept the original (network or replay)", g_item_orig_calls);
         for (k = 0; g_swap_items == 2 && k < ITEM_N; k++)
             sh_report(&g_sh_item[k]);
+    }
+    if (g_swap_tail) {
+        int k;
+        hlog("swap tail: %u calls kept the original (network or replay)", g_tail_orig_calls);
+        for (k = 0; g_swap_tail == 2 && k < TAIL_N; k++)
+            sh_report(&g_sh_tail[k]);
     }
 }
 
@@ -964,6 +1042,18 @@ static void install(void)
         probe_setup();
         clock_setup();
         patch_call(CALL_MENU, FN_MENU_STUB, (void *)test_main);
+        if (ini_int("Background", 1)) {
+            /* WM_ACTIVATEAPP stores the focus state at 0x52afe4 (0x45531d); while it is
+               0 the message loop parks in WaitMessage (tests at 0x4493bb, 0x449484), so
+               an unfocused test race barely moves. jne -> jmp keeps it running. */
+            int ok = patch_byte(0x004493bbu, 0x75, 0xEB) & patch_byte(0x00449484u, 0x75, 0xEB);
+            /* the frame's flip (surface vtable +0x2c at 0x40e48c) is retried at 0x40e497
+               until it succeeds, which it does not while the window is minimized: one
+               retry only (jne 0x40e497 -> 2 nops) */
+            ok &= patch_byte(0x0040e4a6u, 0x75, 0x90) &
+                  patch_byte(0x0040e4a7u, 0xEF, 0x90);
+            hlog("test race keeps running in the background: %s", ok ? "yes" : "patch failed");
+        }
         patch_call(CALL_PHYSICS, FN_PHYSICS, (void *)physics_hook);
     } else {
         hlog("test mode off");

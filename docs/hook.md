@@ -39,6 +39,17 @@ normally sets would be 0 without it; the DLL sets them to 100 if they are 0
 (0x4d3e5a scales grip: `_DAT_004ab848 = value × 0.01`; 0x4d3e58 was already
 180 in the first run, so it is set elsewhere).
 
+A test race also runs while its window is in the background or minimized
+(`[test] Background=1`, the default). Unfocused, the game nearly stops: WM_ACTIVATEAPP
+stores the focus state at 0x52afe4 (0x45531d), and while it is 0 the message loop parks
+in WaitMessage (tests at 0x4493bb and 0x449484); minimized, the frame's flip (surface
+vtable +0x2c, 0x40e48c) fails and is retried at 0x40e497 until it succeeds, each try
+waiting in the DirectDraw wrapper. The hook turns both tests into jumps and lets the
+flip be retried once only. Open: run20 (recorded minimized) differs from the replay
+before step 0 in time-based fields (car 0 +0x3e4, +0x4cc), run19 (window open, same
+set-up) does not; the pre-race frame timing of a minimized race is still to be checked. `[test] Weather=N` sets the race conditions (0 day, 1 night, 2 rain,
+3 snow, 4 fog, 5 evening, 6 morning).
+
 The physics call in the race loop (0x41ff9e → 0x431a80, `cdecl (float *car,
 float dt)`) goes through a wrapper that runs the original and logs one CSV row
 per car and step to `open2h_physics.csv`:
@@ -403,7 +414,8 @@ The other pools are not ported: effect objects 0x4c47f0 (0x447210), track object
 (0x413240), 0x49930c (0x413620), 0x4a3a80 (0x413840), 0x49ca8c (0x413350), and 0x412a70
 with the setting 0x485724; `frame_tail` raises when one is in use (none is in the
 recordings), so a race where item slot 0 or 3 fires stops there. The lock-on search of
-0x447d00 (crosshair kinds 2 / 3 with 2+ cars) raises too.
+0x447d00 (crosshair kinds 2 / 3 with 2+ cars) raises too. (All ported since: see
+"Items" and "Frame tail" below.)
 
 Several cars: `[test] Cars=MARK6,LEMAN,PANTH` in `open2h.ini` adds AI drivers 1.. to the
 record-lap race (the hook writes their car codes and patches the mode's driver count,
@@ -779,12 +791,57 @@ and replays keep the originals. `Items=2` is shadow mode (.data and the cars' me
   with `--c` (8999/8999 steps, positions equal to the physics log to the finish)
   and with the Python port.
 
+## Frame tail: dust, sparks, rain / snow, target lock
+
+The rest of the frame tail 0x421990..0x4219cc, in Python (`race.dust_frame`,
+`race.spark_frame`, `tools/tail_412a70.py`, `tools/tail_lock.py`) and C
+(`engine/tail_fx.c`: `n2_dust_frame` 0x411460, `n2_spark_frame` 0x411020,
+`n2_target_lock` 0x447d00; `engine/tail_misc.c`: `n2_precip_frame` 0x412a70). None of
+them makes a presentation call.
+
+* 0x485724 is the precipitation kind (0 none, 1 rain, 2 snow; it was named
+  `G_NO_BUMPS`, now `G_PRECIP`): the level load 0x42ec60 clears it and sets it for the
+  race conditions rain / snow (via the table 0x430ca0), the world unload clears it. The
+  race conditions are i16 +0x1c of the options block (0x4d3e30, copied to 0x4b2fb4):
+  0 day, 1 night, 2 rain, 3 snow, 4 fog, 5 evening, 6 morning. The physics step reads
+  the same word for the wet-road grip.
+* 0x412a70 (only while 0x485724 is set; also called by the replay at 0x43f593) moves
+  256 particles (0x49fc50, 0x18 bytes: position, velocity) in a box around the camera
+  car 0x4af498, in the yaw part of the camera matrix (written to 0x4a3a50 for the draw
+  routines 0x412f20 rain / 0x413120 snow). When 0x499308 is 0 (session or replay
+  start) they are placed at random; each frame they move with their velocity plus 10
+  x the camera car's, wrap in x and z and respawn at the top with new random x / z.
+* The lock-on search of 0x447d00 (crosshair kinds 2 / 3, 2+ cars): every other car
+  whose item effect is not already running (slot 7 +0x510, 13 +0x98, 16 +0x500, 17
+  +0x50c, 18 +0x508, 19 +0x504 and i16 +0x270 != 0; NaN counts as 0) at a distance
+  ahead in (0, 1000) with side offset / distance below 0.2 (NaN passes); the nearest is
+  locked (0x4c3190) and the aim point 0x4c4298 set. The test races have no player car
+  (0x4ab8c0 = -1), so only the fuzz runs it.
+
+Checks without the game (x86emu, original vs Python and vs C, all written memory):
+dust + sparks + target lock 2400 trials, rain / snow 2200 trials, 0 differ; broken
+copies caught. `[test] Weather=N` sets the race conditions; `[swap] Tail=1/2` patches
+0x421990, 0x421995, 0x4219c7, 0x4219cc (`cport.patch_tail` for `sim.py --c`).
+
+* Shadow race run19 (rain, `Physics=1`, `Race=1`, `Items=1`, `Tail=2`, 4 cars,
+  Austria, 24,364 steps): dust, sparks, rain particles and target lock 24,365 calls
+  each, 0 differ.
+* Live race run20 (rain, everything above `=1`, recorded minimized): 29,342 steps,
+  ran to the end; not yet replayable (see the open points).
+
+Replaying rain races: `world.level_conditions` now does the level load's condition
+switch (0x42ec97: night flag 0x4b2dbc, 0x485724, fog flag 0x485688 and density
+0x4e1790, dusk flag 0x499158) and the surface table gets its wet values; with that
+run19 replays past the set-up and step 0. Open: the rain particles respawn depending on
+the camera (box frame from the camera matrix 0x485784), which is not replayed, so their
+random draws differ after step 1. Like the ambient sounds, the hook will have to log the
+seed around 0x4219c7 for `from-start` to apply.
+
 ## Next
 
-* The player's lock-on search 0x447d9c (target_lock raises for the player); dust,
-  sparks and the target lock of the frame tail in C; 0x412a70.
 * The player's controls 0x428340 (device input as an interface, control logic exact).
 * Physics swap in the game: done (shadow run10, live run11).
 * Race logic + AI swap in the game: done (shadow run12, live run13).
 * Items swap in the game: done (shadow run17, live run18).
-* Swap: particles next, each batch checked the same way.
+* Frame tail swap in the game: done (shadow run19, live run20, both in rain).
+* Next: the player's controls, then cameras / sound / replay recorder.

@@ -175,6 +175,19 @@ class CPort:
                               (items_fxpool, 'mark_frame', 'n2_mark_frame')):
             setattr(mod, name, (lambda f: lambda m, fx=None: f(m))(c(fn)))
 
+    def patch_tail(self, R):
+        """The frame tail's dust, sparks, target lock (engine/tail_fx.c) and rain / snow
+        particles (engine/tail_misc.c) for race.py."""
+        def c(fn):
+            def call(m, *a, **kw):
+                self.lib.n2t_fx_reset(0xffffffff)
+                self.run(m, fn)
+            return call
+        R.dust_frame = c('n2_dust_frame')
+        R.spark_frame = c('n2_spark_frame')
+        R.target_lock = c('n2_target_lock')
+        R.precip_frame = c('n2_precip_frame')
+
     def run(self, mem, fn, *args):
         """Call C routine `fn` on memory `mem` (physics.Mem); changes are written back."""
         self.mem, self.pages, self.unmapped, self.scratch = mem, {}, set(), {}

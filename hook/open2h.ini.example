@@ -20,6 +20,12 @@ ExitAfterStep=0
 ; hand items (0x44a1d0, needs Options=0x40) to every driver, not only the player
 ;Items=1
 
+; race conditions: 0 day, 1 night, 2 rain, 3 snow, 4 fog, 5 evening, 6 morning (unset: keep)
+;Weather=2
+
+; 1 (default) = the test race keeps running while its window is not focused
+;Background=1
+
 [probe]
 ; hardware breakpoints inside the engine (hex addresses, at most 4); records go to open2h_probe.bin
 ;Addr1=431a80
@@ -47,3 +53,6 @@ Steps=0
 ; (with Race=1 the C race code calls the C items); network races and replays keep the
 ; originals. 2 = shadow (.data and the cars' meshes)
 ;Items=2
+; rest of the frame tail (engine/tail_fx.c, tail_misc.c): dust 0x411460, sparks 0x411020,
+; rain / snow particles 0x412a70, player's target lock 0x447d00; 2 = shadow (.data)
+;Tail=2

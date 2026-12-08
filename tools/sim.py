@@ -45,7 +45,7 @@ INPUTS = [0x4, 0x8, 0xa, 0xc, 0x5d, 0x8a, 0x8b, 0xff, 0x100, 0x105, 0x106, 0x107
 
 SEED = 0x46e384
 G_PLAYER, G_SCALE, G_GRAV, G_ROLL = 0x4ab8c0, 0x4c5afc, 0x4ab8a8, 0x4ab848
-G_OPTIONS, G_PARTICLES, G_NO_BUMPS, G_OBJ_VBUF = 0x4d3e3c, 0x4e2cf8, 0x485724, 0x485710
+G_OPTIONS, G_PARTICLES, G_PRECIP, G_OBJ_VBUF = 0x4d3e3c, 0x4e2cf8, 0x485724, 0x485710
 
 
 class Setup:
@@ -53,14 +53,14 @@ class Setup:
     (0x4234e2 sets gravity 1.8 and roll 1.0; otherwise they are the config values at
     0x4d3e58 / 0x4d3e5a times 0.01)."""
 
-    def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, no_bumps=0,
+    def __init__(self, options=0, particles=1, player=-1, gravity=1.8, roll=1.0, precip=0,
                  drivers=None, seed=0, cam_mode=0, game_mode=0, race=None, opts=None, ndrivers=None):
         self.race = race or {}
         # the menu's race options (R.OPTS_SIZE bytes at R.G_OPTS): when given, race.race_setup
         # decides track, level, gravity, roll and the race globals (ndrivers = its eax)
         self.opts, self.ndrivers = opts, ndrivers              # address -> u32, race.RACE_SETUP values
         self.options, self.particles, self.player = options, particles, player
-        self.gravity, self.roll, self.no_bumps, self.seed = gravity, roll, no_bumps, seed
+        self.gravity, self.roll, self.precip, self.seed = gravity, roll, precip, seed
         self.cam_mode, self.game_mode = cam_mode, game_mode
         self.drivers = drivers or {}        # driver -> 372-byte record (at cars.DRIVERS)
 
@@ -68,7 +68,7 @@ class Setup:
     def from_memory(cls, m, ncars):
         """Values of a recorded race (ph.Mem over a snapshot)."""
         return cls(options=m.u32(G_OPTIONS), particles=m.u32(G_PARTICLES), player=m.i32(G_PLAYER),
-                   gravity=m.f32(G_GRAV), roll=m.f32(G_ROLL), no_bumps=m.u32(G_NO_BUMPS),
+                   gravity=m.f32(G_GRAV), roll=m.f32(G_ROLL), precip=m.u32(G_PRECIP),
                    drivers={c: bytes(m.read(CR.DRIVERS + CR.DRIVER_SIZE * c, CR.DRIVER_SIZE))
                             for c in range(ncars)},
                    seed=m.u32(SEED), cam_mode=m.i32(CR.G_CAM_MODE), game_mode=m.i32(CR.G_GAME_MODE),
@@ -104,7 +104,7 @@ class Race:
             m.put_u32(G_OPTIONS, setup.options)
         m.put_u32(G_PLAYER, setup.player & 0xffffffff)
         m.put_u32(G_PARTICLES, setup.particles)
-        m.put_u32(G_NO_BUMPS, setup.no_bumps)
+        m.put_u32(G_PRECIP, setup.precip)
         m.put_u32(SEED, setup.seed)
         m.put_u32(CR.G_CAM_MODE, setup.cam_mode & 0xffffffff)
         m.put_u32(CR.G_GAME_MODE, setup.game_mode & 0xffffffff)
@@ -135,7 +135,7 @@ class Race:
         m = self.w.m
         return ph.Env(scale=m.f32(G_SCALE), options=m.u32(G_OPTIONS), player=m.i32(G_PLAYER),
                       drv_auto=m.i16(0x4c5b88 + ph.DRIVER * car), drv_double=m.i16(0x4c5c1a + ph.DRIVER * car),
-                      g485724=m.u32(G_NO_BUMPS), seed=m.u32(SEED), mem=m)
+                      g485724=m.u32(G_PRECIP), seed=m.u32(SEED), mem=m)
 
     def step(self, car, dt, inputs=None):
         """One physics step of car; inputs: {field index: raw u32} written first."""
@@ -728,6 +728,7 @@ def main(argv):
         C_PORT = cport.CPort()
         C_PORT.patch_race(R)                    # race logic + AI from the C port too
         C_PORT.patch_items(R)                   # and the items
+        C_PORT.patch_tail(R)                    # and the frame tail's effects + target lock
     if a.cmd == 'from-start':
         return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':

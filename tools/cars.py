@@ -23,7 +23,7 @@ G_ROLL = 0x4ab848
 G_CAR_PAINT = 0x499170
 G_OPTIONS = 0x4d3e3c
 G_CAM_MODE, G_GAME_MODE = 0x4c5b04, 0x4ab894
-G_NO_BUMPS = 0x485724
+G_PRECIP = 0x485724            # precipitation: 0 none, 1 rain, 2 snow (wet grip)
 SEED = 0x46e384
 OPT_HIGH_DETAIL, OPT_REFU_ALT = 0x20, 0x80000
 TUNE = tuple(float(np.float32(x)) for x in             # f32 table 0x46d8d0
@@ -321,7 +321,7 @@ def _car_constants(w, car):
         k = f(f(f(f(float(m.i16(T + 0x1fc))) * 0.01)) * k)
     k = f(m.f32(T + 0x124) * k)
     r.f32[0x184] = k
-    if (m.u32(G_NO_BUMPS) != 0) != (m.i16(D + 0x5c) != 0):
+    if (m.u32(G_PRECIP) != 0) != (m.i16(D + 0x5c) != 0):
         r.f32[0x184] = f(k * 0.7)
     r.f32[0x404] = f(math.sqrt(r.f32[0x184]))
     w.mem.write(C, r.b.tobytes())

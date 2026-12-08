@@ -292,10 +292,10 @@ def text_lines(text):
     return out
 
 
-def load_surfaces(w, text, no_bumps=False):
+def load_surfaces(w, text, wet=False):
     """0x430071: defaults (0, 6, 2.2, 0, 1, 0) for 64 handles, then TXExtra.txt lines
     'name,v0..v5' (';' comments, '"' dropped); a missing value keeps the default.
-    With 0x485724 set, every entry gets v0 = 0, v1 = 12, v2 = 0."""
+    With rain or snow (0x485724 set), every entry gets v0 = 0, v1 = 12, v2 = 0."""
     dflt = struct.pack('<6f', 0.0, 6.0, f32(2.2), 0.0, 1.0, 0.0)
     for t in range(64):
         w.mem.write(G_SURF + 24 * t, dflt)
@@ -308,7 +308,7 @@ def load_surfaces(w, text, no_bumps=False):
             if t == '' and k == len(tok) - 2:     # 0x42e9a0: empty token at the line end
                 break
             w.m.put_f32(G_SURF + 24 * h + 4 * k, parse_float(t))
-    if no_bumps:
+    if wet:
         for t in range(64):
             w.mem.write(G_SURF + 24 * t, struct.pack('<3f', 0.0, 12.0, 0.0))
 
@@ -552,6 +552,33 @@ def load_tunnels(w, text):
         i += 1
 
 
+G_CONDITIONS = 0x4b2fb4         # race conditions (options block +0x1c, copied by the set-up)
+G_PRECIP = 0x485724             # 1 rain, 2 snow
+G_FOG_DENSITY = 0x4e1790        # f32
+# 0x42ec97..0x42ed29, per condition 0 day .. 6 morning: (0x4b2dbc, 0x485724, 0x485688, 0x499158, fog bits)
+_CONDITIONS = ((0, 0, 0, 0, None), (1, 0, 0, 0, None), (0, 1, 1, 0, 0x391d4952), (0, 2, 1, 0, 0x39d1b717),
+               (0, 0, 1, 0, 0x3a51b717), (0, 0, 0, 1, None), (0, 0, 1, 1, 0x3951b717))
+
+
+def level_conditions(m):
+    """0x42ec83..0x42ed29 of the level load: the night / precipitation / fog / dusk flags
+    (0x4b2dbc, 0x485724, 0x485688, 0x499158) cleared, then set for the race conditions
+    (0 day, 1 night, 2 rain, 3 snow, 4 fog, 5 evening, 6 morning) with the fog density
+    0x4e1790 where the original sets it (out of range: nothing set)."""
+    for g in (0x4b2dbc, 0x485688, G_PRECIP, 0x499158):
+        m.put_u32(g, 0)
+    c = m.u32(G_CONDITIONS)
+    if c > 6:
+        return
+    night, precip, fog, dusk, density = _CONDITIONS[c]
+    m.put_u32(0x4b2dbc, night) if night else None
+    m.put_u32(G_PRECIP, precip) if precip else None
+    m.put_u32(0x485688, fog) if fog else None
+    m.put_u32(0x499158, dusk) if dusk else None
+    if density is not None:
+        m.put_u32(G_FOG_DENSITY, density)
+
+
 def build_track(exe, root, track, level, w=None):
     """Engine track memory for <root>/<track>/<track>.SYN, level e.g. 'austria1'
     (into w if given, e.g. after the race set-up)."""
@@ -560,13 +587,14 @@ def build_track(exe, root, track, level, w=None):
     syn = synlib.SynFile(os.path.join(root, track, track + '.SYN'))
     txi = lvl.parse_names(syn.get(level + '.TXI'))
     set_textures(w, txi)
+    level_conditions(w.m)
     L = load_level(w, syn, level)
     names = {e.name.upper(): e.name for e in syn.entries}
     if (level + '.TXT').upper() in names:
         text = syn.get(names[(level + '.TXT').upper()]).decode('latin1')
         load_pits(w, text)
         load_tunnels(w, text)
-    load_surfaces(w, syn.get('TXExtra.txt').decode('latin1'))
+    load_surfaces(w, syn.get('TXExtra.txt').decode('latin1'), wet=w.m.u32(G_PRECIP) != 0)
     shared = {'REIFEN'}                 # loaded from Div, not from the track (see docs/formats.md)
     load_textures_8bit(w, synlib.SynFile(os.path.join(root, track, 'Textures', '256col', '256col.SYN')),
                        txi, {n.upper() for n in txi} - shared)
