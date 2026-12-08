@@ -427,6 +427,24 @@ static void __cdecl ambient_hook(int road)
         fwrite(r, 4, 9, g_clk);
 }
 
+/* The rain / snow particles (0x412a70, frame tail at 0x4219c7, only with 0x485724 set)
+ * respawn the particles that leave a box around the camera with new random positions
+ * from the same generator, so their draws follow the camera too. With Clock=1 the call
+ * (whatever it calls by then: the original or the [swap] Tail wrapper) is wrapped and
+ * the clock log gets 0x80412a70 the seed before and 0x80412a71 the seed after. */
+#define CALL_PRECIP 0x004219c7u
+static DWORD g_precip_next;
+
+static void __cdecl precip_log_hook(void)
+{
+    DWORD r[6];
+    r[0] = g_steps; r[1] = 0x80412a70u; r[2] = *(DWORD *)RACE_SEED;
+    ((void (__cdecl *)(void))g_precip_next)();
+    r[3] = g_steps; r[4] = 0x80412a71u; r[5] = *(DWORD *)RACE_SEED;
+    if (g_clk)
+        fwrite(r, 4, 6, g_clk);
+}
+
 static void clock_setup(void)
 {
     char path[MAX_PATH], ini[MAX_PATH];
@@ -450,6 +468,10 @@ static void clock_setup(void)
         hlog("clock: GetTickCount calls logged to open2h_clock.bin");
     }
     patch_call(CALL_AMBIENT, FN_AMBIENT, (void *)ambient_hook);
+    if (*(BYTE *)CALL_PRECIP == 0xE8) {
+        g_precip_next = CALL_PRECIP + 5 + *(DWORD *)(CALL_PRECIP + 1);
+        patch_call(CALL_PRECIP, g_precip_next, (void *)precip_log_hook);
+    }
 }
 
 /* ---- test mode: replaces the call to the front-end check ---- */

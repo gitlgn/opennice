@@ -832,10 +832,18 @@ copies caught. `[test] Weather=N` sets the race conditions; `[swap] Tail=1/2` pa
 Replaying rain races: `world.level_conditions` now does the level load's condition
 switch (0x42ec97: night flag 0x4b2dbc, 0x485724, fog flag 0x485688 and density
 0x4e1790, dusk flag 0x499158) and the surface table gets its wet values; with that
-run19 replays past the set-up and step 0. Open: the rain particles respawn depending on
-the camera (box frame from the camera matrix 0x485784), which is not replayed, so their
-random draws differ after step 1. Like the ambient sounds, the hook will have to log the
-seed around 0x4219c7 for `from-start` to apply.
+run19 replays past the set-up and step 0. The rain particles respawn depending on the
+camera (box frame from the camera matrix 0x485784), which is not replayed, so their
+random draws follow the camera. Like the ambient sounds, `Clock=1` wraps the call at
+0x4219c7 (whatever it calls by then, the original or the Tail swap) and logs the seed
+before (0x80412a70) and after (0x80412a71); `sim.PrecipLog` lets the routine run, checks
+the seed before against the log and sets the one after. The first frame's call seeds
+the 256 particles and respawns by the camera too, so the search for the seed before the
+race counts up to that call's logged seed and takes the logged draws from there.
+
+* Live race run21 (rain, everything `=1`, window open but in the background): 30,424
+  steps; `--c from-start --menu --to-end` replays it to the finish (positions equal to
+  the physics log, all 30,425 rain calls applied), the Python path 3000/3000 steps.
 
 ## Next
 

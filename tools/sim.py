@@ -193,7 +193,10 @@ class Ambient:
             self.i += 1
 
     def apply(self, m, s):
-        """-> None, or a description of the first seed that differs from the log."""
+        """-> None, or a description of the first seed that differs from the log (also
+        the rain / snow log's first difference, when one is attached as `precip`)."""
+        if getattr(self, 'precip', None) is not None and self.precip.err:
+            return self.precip.err
         while self.i < len(self.recs) and self.recs[self.i][0] <= s:
             st, road, before, after = self.recs[self.i]
             if m.u32(R.SEED) != before:
@@ -204,6 +207,57 @@ class Ambient:
             self.draws += before != after
             self.i += 1
         return None
+
+
+class PrecipLog:
+    """The rain / snow particles 0x412a70 (frame tail, with 0x485724 set) respawn the
+    particles that leave a box around the camera with random positions from the race's
+    generator, so their draw count follows the camera, which is not replayed. The hook
+    (Clock=1) logs the seed around each call (0x80412a70 before, 0x80412a71 after).
+    install(R) wraps race.precip_frame: the routine still runs (its particle array is
+    presentation), then the seed is set to the logged one after the call, provided the
+    seed before it equals the log's; the first call that does not is kept in `err`
+    (`reset` before each build; `first` is the seed before the build's first call, which
+    the search for the seed before the race uses). Logs without the records: nothing
+    changes."""
+
+    def __init__(self, run_dir):
+        self.recs, self.i, self.err, self.calls, self.first = [], 0, None, 0, None
+        cpath = os.path.join(run_dir, 'open2h_clock.bin')
+        if not os.path.exists(cpath):
+            return
+        cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
+        rows = [(int(st), int(ra), int(v)) for st, ra, v in cl if ra in (0x80412a70, 0x80412a71)]
+        for j in range(0, len(rows) - 1, 2):
+            (st, a, before), (_, b, after) = rows[j:j + 2]
+            assert (a, b) == (0x80412a70, 0x80412a71), rows[j:j + 2]
+            self.recs.append((st, before, after))
+
+    def reset(self):
+        self.i, self.err, self.calls, self.first = 0, None, 0, None
+
+    def install(self, R):
+        if not self.recs:
+            return
+        inner = R.precip_frame
+
+        def precip_frame(m, fx=None):
+            before = m.u32(R.SEED)
+            if self.first is None:
+                self.first = before
+            inner(m, fx)
+            if self.i >= len(self.recs):
+                self.err = self.err or f'rain / snow call {self.i}: past the end of the clock log'
+                return
+            st, b, a = self.recs[self.i]
+            if before == b:
+                m.put_u32(R.SEED, a)
+                self.calls += 1
+            else:
+                self.err = self.err or (f'rain / snow call {self.i} (step count {st}): seed {before:08x}, '
+                                        f'the game had {b:08x}')
+            self.i += 1
+        R.precip_frame = precip_frame
 
 
 def _car_body_syn(root_cars, name):
@@ -332,7 +386,11 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     sound[0x71c // 4:0x730 // 4] = sound[0x734 // 4:0x758 // 4] = True
     inv = pow(0xcba9, -1, 1 << 32)
 
+    plog = PrecipLog(run_dir)
+    plog.install(R)
+
     def build(k):
+        plog.reset()
         setup = Setup.from_memory(sm, ncars)
         if menu:                                   # race globals from the options block alone
             setup.race = {}
@@ -417,6 +475,11 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         for _ in range(8):
             race, m = build(rewind)
             n = sum(d for _, d in race.draws)
+            if plog.recs and plog.first is not None:
+                # rain / snow: the first frame's call respawns particles by the camera,
+                # so its draw count is the logged one: the draws up to that call, then
+                # the logged seed before it on to the step-0 seed
+                n = _lcg_steps(race.marks[0][1], plog.first) + _lcg_steps(plog.recs[0][1], sm.u32(SEED))
             if n == rewind:
                 break
             rewind = n
@@ -431,7 +494,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
 
         def fits(race, m):
             ff = dict((name, y) for name, _, y in race.marks)['first frame']
-            return m.u32(SEED) == sm.u32(SEED) and (not pre or ff == pre[0][2])
+            return m.u32(SEED) == sm.u32(SEED) and (not pre or ff == pre[0][2]) and plog.err is None
         if not fits(race, m):
             for k in sorted(range(max(0, rewind - 16), rewind + 17), key=lambda k: abs(k - rewind)):
                 race, m = build(k)
@@ -445,6 +508,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     race, m = build(rewind)
     ok, t0, bad = 0, time.time(), False
     amb = Ambient(run_dir)
+    amb.precip = plog
     for k in keys:
         frame_start(race, m, groups[(k, 0)]['dt'])
         stepping = m.f32(R.G_DT) > 0.0
@@ -475,6 +539,8 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
     if amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
+    if getattr(amb, 'precip', None) is not None and amb.precip.recs:
+        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
     if not to_end or bad or ok < len(keys) or steps:
         return ok == len(keys)
     return ok == len(keys) and _to_end(race, m, run_dir, pick0, keys[-1] + 1, ncars, frame_start, amb)
@@ -539,6 +605,8 @@ def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start, amb=None):
         print(f'step {bad[0]} car {bad[1]}: position {bad[2]}, recorded {bad[3]}')
     if amb and amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
+    if getattr(amb, 'precip', None) is not None and amb.precip.recs:
+        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
     print(f'to the end: steps {k0}..{k - 1} with frame times from the clock log, positions equal to the '
           f'physics log{"" if not bad else " up to the first difference"}; session ended: {end}; '
           f'log has {len(dts)} frames, {min(len(p) for p in pos)} steps per car, {time.time() - t0:.0f}s')
