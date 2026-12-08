@@ -30,6 +30,7 @@
 #include "../engine/tail_fx.h"
 #include "../engine/tail_misc.h"
 #include "../engine/controls.h"
+#include "../engine/recorder.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -1104,6 +1105,35 @@ static void __cdecl ctl_hook(uint32_t car)
         n2_player_controls(car);
 }
 
+/* [swap] Recorder: the replay recorder (engine/recorder.c). 1 = the C port at the
+ * entries of the frame routine 0x43a260 and the event routines 0x43b610 (sound) and
+ * 0x43b6b0 (looped channel) - a jmp, so every caller (game and C code) gets it; the
+ * port does the original's mode checks itself. 2 = shadow of the frame routine at its
+ * call 0x421ced (.data), the events stay original. Its file writes (fwrite 0x45c270)
+ * go through n2_fx (muted in the shadow's C run). */
+#define CALL_RECORD 0x00421cedu
+#define FN_RECORD   0x0043a260u
+static int g_swap_rec;
+static sh_tab g_sh_rec = {"record_frame"};
+
+static void __cdecl c_record(uint32_t car, float dt) { (void)car; (void)dt; n2_record_frame(); }
+static void __cdecl o_record(uint32_t car, float dt) { (void)car; (void)dt; ((void (__cdecl *)(void))FN_RECORD)(); }
+static void __cdecl rec_hook(void) { shadow_call(&g_sh_rec, c_record, o_record, 0, 0.0f, 0); }
+
+static int patch_jmp(DWORD fn, void *target)
+{
+    BYTE *p = (BYTE *)fn;
+    DWORD old;
+    if (!VirtualProtect(p, 5, PAGE_EXECUTE_READWRITE, &old))
+        return 0;
+    p[0] = 0xE9;
+    *(DWORD *)(p + 1) = (DWORD)target - (fn + 5);
+    VirtualProtect(p, 5, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 5);
+    hlog("jmp %08lx -> %p", fn, target);
+    return 1;
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -1151,6 +1181,16 @@ static void swap_setup(void)
         hlog("[swap] Controls=%d (%s)", g_swap_ctl, g_swap_ctl == 2 ? "shadow" : "C port");
         patch_call(CALL_CONTROLS, FN_CONTROLS, (void *)ctl_hook);
     }
+    g_swap_rec = GetPrivateProfileIntA("swap", "Recorder", 0, ini);
+    if (g_swap_rec == 1) {
+        hlog("[swap] Recorder=1 (C port)");
+        patch_jmp(FN_RECORD, (void *)n2_record_frame);
+        patch_jmp(0x0043b610u, (void *)n2_record_sound);
+        patch_jmp(0x0043b6b0u, (void *)n2_record_channel);
+    } else if (g_swap_rec == 2) {
+        hlog("[swap] Recorder=2 (shadow of the frame routine)");
+        patch_call(CALL_RECORD, FN_RECORD, (void *)rec_hook);
+    }
 }
 
 static void swap_report(void)
@@ -1177,6 +1217,8 @@ static void swap_report(void)
         for (k = 0; g_swap_tail == 2 && k < TAIL_N; k++)
             sh_report(&g_sh_tail[k]);
     }
+    if (g_swap_rec == 2)
+        sh_report(&g_sh_rec);
     if (g_swap_ctl) {
         hlog("swap controls: %u calls kept the original (network or replay)", g_ctl_orig_calls);
         if (g_swap_ctl == 2)

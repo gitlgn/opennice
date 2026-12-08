@@ -902,6 +902,38 @@ access violation at 0x4121a1 after 17 s). It only adds quads to the draw list, s
   and the end screen takes the tapped key. `from-start --menu --to-end` replays it to
   the end, positions equal to the physics log.
 
+## Replay recorder
+
+0x43a260 records the race once a frame (race loop call 0x421ced; skipped in replay mode
+2 while car 0's lap is 0, then the loop zeroes the clock 0x4b3378). 0x43b610 adds a
+positional sound event (type 0, 24 bytes), 0x43b6b0 a looped-channel event (type 1, 12
+bytes, sound -1 = stop). Ported to Python (`tools/recorder.py`: `record_frame`,
+`record_sound`, `record_channel`) and C (`engine/recorder.c`: `n2_record_frame`,
+`n2_record_sound`, `n2_record_channel`), each checked against the original in x86emu
+(Python 3597 trials, C 3600, every instruction and branch, negative controls caught;
+x86emu gives +inf for 0/0 where the x87 gives NaN, which the harnesses model for the
+blend weight at 0x43a6ec). The state, five streams with FILE*, buffer and write
+pointer (frames 'NIAM' 0x4b3340 / 0x4b335c / 0x4bbd80, skids 'RUPS' 0x4c15d8, clouds
+'KLOW' 0x4c01cc, 'TATS' 0x4c01c8, sounds '!DNS' 0x4b3354), is in the header of
+`recorder.c`. The recording clock 0x4b3378 (f64) sums the frame dts; frames go out at
+15 per second, blended between the previous and the current snapshot of the cars, the
+object pools and the camera (two sets, toggled by 0x4bbd94). Frames flush to the file
+at 0x8000 bytes, events at 0x2000 (fwrite 0x45c270 through n2_fx / fx('fwrite', ...)).
+On run22's snapshots the clock and frame count equal the game's, the first frame is
+rebuilt byte for byte, and frames 2..69 match the physics log. The recorder does not
+feed back into race state, so the replay (`sim.py`) does not run it.
+
+`[swap] Recorder=1` puts a jmp to the C port at the entries of all three routines (every
+caller, game and C code); `=2` shadows the frame routine at 0x421ced.
+
+* Shadow race run26 (`Recorder=2`, 3000 steps): 20 of about 3000 calls differ, each
+  first at 0x46ff28 / 0x46ff48 / 0x46ff68, the CRT FILE structures of the recorder's
+  files (the frame FILE* 0x4b3340 holds 0x46ff28): the muted fwrite of a buffer flush.
+* Live race run27 (`Recorder=1`, 3000 steps): runs; its `Replays/new.rpy` does not parse,
+  nor does the original's (control run28): a game ended by `ExitAfterStep` never
+  finalizes the file.
+* Live race run29 (`Recorder=1`, whole race): 8612 steps, 269.7 s; the game's own `Replays/new.rpy`, written by the C recorder, parses with `tools/rpy.py`: 4046 frames, 269.7 s of footage, all five chunks (NIAM, RUPS, KLOW, TATS, !DNS), 5271 skid quads, 12235 clouds, 238 sounds.
+
 ## Next
 
 * Physics swap in the game: done (shadow run10, live run11).
@@ -910,4 +942,5 @@ access violation at 0x4121a1 after 17 s). It only adds quads to the draw list, s
 * Frame tail swap in the game: done (shadow run19, live run20, both in rain).
 * Player controls swap in the game: done (shadow run23, live run24, scripted player).
 * Full player races: done (run25).
-* Next: cameras / sound / replay recorder.
+* Replay recorder: done (shadow run26, live run27 / run29).
+* Next: cameras / sound / replay playback 0x43f8f0.

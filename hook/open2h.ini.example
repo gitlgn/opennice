@@ -60,3 +60,5 @@ Steps=0
 ;Tail=2
 ; player's controls 0x428340 (C port at 0x41fc5d), needs [test] Player=1 to run
 ;Controls=2
+; replay recorder 0x43a260 + events 0x43b610 / 0x43b6b0 (1 = C at their entries, 2 = shadow of the frame routine)
+;Recorder=2
