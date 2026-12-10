@@ -934,6 +934,45 @@ caller, game and C code); `=2` shadows the frame routine at 0x421ced.
   finalizes the file.
 * Live race run29 (`Recorder=1`, whole race): 8612 steps, 269.7 s; the game's own `Replays/new.rpy`, written by the C recorder, parses with `tools/rpy.py`: 4046 frames, 269.7 s of footage, all five chunks (NIAM, RUPS, KLOW, TATS, !DNS), 5271 skid quads, 12235 clouds, 238 sounds.
 
+## Camera
+
+The race loop 0x41e710 computes the camera inline, once a frame between the cars' race logic and
+the frame's tail: 0x4201a4..0x42041f plays the camera car's sounds (not ported), then with the
+network flags 0x4d465c, 0x4da410 and 0x4c5b00 all set it runs the network / attract camera
+0x420443..0x42115f (not ported), else the normal camera 0x421164..0x421982:
+
+* the mouse read 0x4492c0 (DirectInput GetDeviceState of the mouse 0x4d4acc: deltas 0x4d4adc /
+  0x4d4ad8, cursor 0x4d4f58 / 0x4d4f54, buttons 0x4d4f5c, changed buttons 0x4d82b4; on
+  DIERR_INPUTLOST it re-acquires and changes nothing);
+* the view mode 0x4990c0: 0 fixed to the car (offset +0x88 / +0x8c), 1 chase camera (distance
+  +0x78, height +0x7c, chase point +0x408.., up vector from the road points), 2 fixed to the car
+  and tilted by its +0x78 / +0x80; other values keep the last camera. With mouse look (race
+  local 0x5c) the mouse moves the mode's two offsets, also kept in the driver profile
+  0x4cbfe4 + 0x200 x i16 +0x5c;
+* the view offset 0x4d82c0 (option bit 0x2000000 clear) and the rear-view mirror camera
+  0x485698..0x4856c4 (option bit 0x10).
+
+It writes 0x485770..0x4857a7 (field of view, position 0x485778, matrix 0x485784) and race-function
+locals up to esp+0x107, none of them live afterwards; it reads only local 0x5c. Readers: drawing
+0x40bef0, rain / snow 0x412a70, the recorder 0x43a260, the ambient sounds 0x442130. Other writers
+(not ported): the reset 0x40ece0, the mouse-orbit block 0x41f7cf..0x41f9e2, replay playback.
+
+Ports: `tools/camera.py` (`camera_frame(m, loc, fx)`, fx 'mouse_state' / 'mouse_acquire') and
+`engine/camera.c` (`n2_camera_frame(n2_cam_loc *)`, mouse through n2_fx at the two device-call
+addresses 0x4492d2 / 0x4492e4). Both equal the original in x86emu on fuzzed states (3600 and 4000
+trials, all 603 instructions and branches; NaN-sign-only and x86emu 0/0 cases counted apart).
+
+`[swap] Camera=1` jumps from 0x421164 to the C block and back to 0x421982 (ebx / ebp are kept,
+esi / edi are dead there); `Camera=2` lets the original run, then at 0x421982 runs the C block on
+the state saved at 0x421164 with the original's mouse read, compares .data and the locals, and
+puts the original's result back. The mouse device call at 0x4492d2 is wrapped (with Camera or
+Clock=1): with Clock=1 each read goes to `open2h_clock.bin` (0x804492c0 HRESULT, 0x804492c1..c4
+dx, dy, dz, buttons). `sim.py --camera` computes the camera each frame (mouse from that log, none
+= no movement); the rain / snow log is then a check of the computed draws instead of their source.
+
+* Shadow run30 (`Camera=2`, 3000 steps, day): 3001 calls, 0 differ (.data and locals).
+* Live run31 (`Camera=1`, rain, whole race, 16,223 steps): `sim.py --camera from-start --to-end` replays it to the end with the camera computed, all 16,224 rain calls drawing what the game drew (no longer taken from the log), mouse reads from the clock log; with `--c` 3000/3000. Run21 (rain, before the mouse log) likewise: 30,425 of 30,425 rain calls.
+
 ## Next
 
 * Physics swap in the game: done (shadow run10, live run11).
@@ -943,4 +982,5 @@ caller, game and C code); `=2` shadows the frame routine at 0x421ced.
 * Player controls swap in the game: done (shadow run23, live run24, scripted player).
 * Full player races: done (run25).
 * Replay recorder: done (shadow run26, live run27 / run29).
-* Next: cameras / sound / replay playback 0x43f8f0.
+* Camera: done (shadow run30, live run31).
+* Next: sound (camera car 0x4201a4.., ambient 0x442130) / replay playback 0x43f8f0.

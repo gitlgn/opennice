@@ -236,6 +236,8 @@ class PrecipLog:
     def reset(self):
         self.i, self.err, self.calls, self.first = 0, None, 0, None
 
+    check = False     # True: the camera is computed (--camera): compare the seed after each call, do not set it
+
     def install(self, R):
         if not self.recs:
             return
@@ -250,7 +252,13 @@ class PrecipLog:
                 self.err = self.err or f'rain / snow call {self.i}: past the end of the clock log'
                 return
             st, b, a = self.recs[self.i]
-            if before == b:
+            if before == b and self.check:
+                if m.u32(R.SEED) == a:
+                    self.calls += 1
+                else:
+                    self.err = self.err or (f'rain / snow call {self.i} (step count {st}): seed after '
+                                            f'{m.u32(R.SEED):08x}, the game had {a:08x}')
+            elif before == b:
                 m.put_u32(R.SEED, a)
                 self.calls += 1
             else:
@@ -258,6 +266,44 @@ class PrecipLog:
                                         f'the game had {b:08x}')
             self.i += 1
         R.precip_frame = precip_frame
+
+
+class MouseLog:
+    """The mouse reads of the camera block (DirectInput state, hook wrapper at 0x4492d2):
+    logged with Clock=1 as 0x804492c0 HRESULT, 0x804492c1..c4 dx, dy, dz, buttons.
+    fx(name) answers camera.py's presentation calls: 'mouse_state' -> the next logged
+    read (None for DIERR_INPUTLOST), (0, 0, 0, 0) when the log has none (runs before the
+    wrapper; hidden test races read no movement)."""
+
+    def __init__(self, run_dir):
+        self.recs, self.i = [], 0
+        cpath = os.path.join(run_dir, 'open2h_clock.bin')
+        if not os.path.exists(cpath):
+            return
+        cl = np.fromfile(cpath, '<u4').reshape(-1, 3)
+        rows = [(int(ra), int(v)) for _, ra, v in cl if 0x804492c0 <= ra <= 0x804492c4]
+        for j in range(0, len(rows) - 4, 5):
+            assert [r[0] for r in rows[j:j + 5]] == list(range(0x804492c0, 0x804492c5)), rows[j:j + 5]
+            self.recs.append(tuple(r[1] for r in rows[j:j + 5]))
+
+    def reset(self):
+        self.i = 0
+
+    def fx(self, name, *args):
+        if name == 'mouse_acquire':
+            return 0
+        if name != 'mouse_state':
+            return None
+        if not self.recs:
+            return (0, 0, 0, 0)
+        if self.i >= len(self.recs):
+            raise SystemExit('the mouse log ends before the race does')
+        hr, dx, dy, dz, btn = self.recs[self.i]
+        self.i += 1
+        if hr == 0x8007001e:
+            return None
+        s32 = lambda v: v - (1 << 32) if v & 0x80000000 else v
+        return (s32(dx), s32(dy), s32(dz), btn)
 
 
 class InputLog:
@@ -392,6 +438,9 @@ def _lcg_steps(a, b, limit=100000):
     raise ValueError('seed not reached')
 
 
+CAMERA = False
+
+
 def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False,
                to_end=False):
     """A recorded race from before its start, everything built from the files: car set-up
@@ -422,10 +471,18 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     plog.install(R)
     ilog = InputLog(run_dir)
     R.input_source = ilog.apply if ilog.recs else None
+    mlog = MouseLog(run_dir)
+    if CAMERA:
+        import camera
+        plog.check = True
+        loc = {}
+        R.camera_hook = lambda m, fx=None: camera.camera_frame(m, loc, mlog.fx)
+        print(f'camera computed (tools/camera.py), {len(mlog.recs)} logged mouse reads')
 
     def build(k):
         plog.reset()
         ilog.reset()
+        mlog.reset()
         setup = Setup.from_memory(sm, ncars)
         if menu:                                   # race globals from the options block alone
             setup.race = {}
@@ -578,7 +635,8 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     if amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
     if getattr(amb, 'precip', None) is not None and amb.precip.calls:
-        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
+        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls',
+              'equal to the computed ones' if amb.precip.check else 'applied')
     if not to_end or bad or ok < len(keys) or steps:
         return ok == len(keys)
     return ok == len(keys) and _to_end(race, m, run_dir, pick0, keys[-1] + 1, ncars, frame_start, amb)
@@ -644,7 +702,8 @@ def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start, amb=None):
     if amb and amb.recs:
         print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
     if getattr(amb, 'precip', None) is not None and amb.precip.calls:
-        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls applied')
+        print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls',
+              'equal to the computed ones' if amb.precip.check else 'applied')
     print(f'to the end: steps {k0}..{k - 1} with frame times from the clock log, positions equal to the '
           f'physics log{"" if not bad else " up to the first difference"}; session ended: {end}; '
           f'log has {len(dts)} frames, {min(len(p) for p in pos)} steps per car, {time.time() - t0:.0f}s')
@@ -777,6 +836,7 @@ def start(exe, root, out, steps, dt, cars=('MARK5',), throttle=None, track='Aust
 def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--c', action='store_true', help='physics step, race logic, AI and items in the C port (engine/build/n2test.dll)')
+    ap.add_argument('--camera', action='store_true', help='compute the camera (tools/camera.py); the rain / snow log is then a check')
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('check')
     c.add_argument('exe')
@@ -828,6 +888,9 @@ def main(argv):
     dr.add_argument('--level', default='austria1')
     dr.add_argument('--car', default='MARK5')
     a = ap.parse_args(argv)
+    if a.camera:
+        global CAMERA
+        CAMERA = True
     if a.c:
         global C_PORT
         import cport

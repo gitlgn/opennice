@@ -5,6 +5,12 @@
  */
 #include "n2mem.h"
 #include "items_ai.h"
+#include "camera.h"
+
+/* mouse state the test hands to the mouse device call (camera.c) */
+static uint8_t g_mouse[16];
+static uint32_t g_mouse_hr;
+N2_API void n2t_set_mouse(const uint8_t *st, uint32_t hr) { memcpy(g_mouse, st, 16); g_mouse_hr = hr; }
 
 uint8_t *n2_page[1u << 20];
 typedef uint8_t *(*n2_miss_fn)(uint32_t page);
@@ -56,6 +62,12 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
         for (i = 0; i < n && i < 7; i++)
             e[2 + i] = a[i];
     }
+    if (fn == N2_FX_MOUSE_STATE) {       /* writes the DIMOUSESTATE, returns the HRESULT */
+        n2_wr(a[1], g_mouse, 16);
+        return g_mouse_hr;
+    }
+    if (fn == N2_FX_MOUSE_ACQUIRE)
+        return 0;
     if (g_items_c && fn == 0x44bf30u)    /* network item object: 0 offline, as in the game */
         return 0;
     return g_fx_ret;

@@ -62,3 +62,5 @@ Steps=0
 ;Controls=2
 ; replay recorder 0x43a260 + events 0x43b610 / 0x43b6b0 (1 = C at their entries, 2 = shadow of the frame routine)
 ;Recorder=2
+; in-race camera block 0x421164..0x421982 of the race loop (1 = C port, 2 = shadow); mouse reads go to the clock log
+;Camera=2

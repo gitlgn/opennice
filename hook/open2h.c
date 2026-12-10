@@ -31,6 +31,7 @@
 #include "../engine/tail_misc.h"
 #include "../engine/controls.h"
 #include "../engine/recorder.h"
+#include "../engine/camera.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -162,6 +163,7 @@ typedef struct {
 #pragma pack(pop)
 
 static FILE *g_prb;
+static void swap_report(void);
 static FILE *g_clk;                   /* wall clock log (clock_setup) */
 static DWORD g_probe_addr[4];
 static int g_probe_n;
@@ -365,6 +367,7 @@ static void __cdecl physics_hook(float *car, float dt)
     g_cur_car = NULL;
     if (g_exit_after && (int)g_steps >= g_exit_after && idx == 0) {
         hlog("ExitAfterStep %d reached, %.2f s simulated, ending the game", g_exit_after, g_time);
+        swap_report();
         if (g_prb) fclose(g_prb);
         if (g_clk) fclose(g_clk);
         if (g_csv) fclose(g_csv);
@@ -735,9 +738,16 @@ static int g_fx_mute;
 
 static int g_swap_items;
 
+static uint32_t cam_mouse_fx(uint32_t *buf);
+static uint32_t cam_acquire_fx(void);
+
 uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
 {
     uint32_t r;
+    if (fn == N2_FX_MOUSE_STATE)                          /* the C camera's mouse read */
+        return cam_mouse_fx((uint32_t *)a[1]);
+    if (fn == N2_FX_MOUSE_ACQUIRE)
+        return cam_acquire_fx();
     if (g_swap_items == 1 && fn == 0x0042c0f0u) {     /* C race code -> C items */
         n2_ai_items(a[0]);
         return 0;
@@ -1134,6 +1144,202 @@ static int patch_jmp(DWORD fn, void *target)
     return 1;
 }
 
+/* [swap] Camera: the race loop's inline camera block 0x421164..0x421982 (engine/camera.c,
+ * locals of the race function by esp offset). The mouse read inside it (DirectInput
+ * GetDeviceState at 0x4492d2) goes through cam_mouse_get, which keeps the last state for
+ * the shadow and logs it with Clock=1 (0x804492c0 hr, 0x804492c1..c4 dx, dy, dz, buttons).
+ * 1 = jmp at 0x421164 to the C block, back at 0x421982.
+ * 2 = shadow: the original block runs; at its end the C block runs on the state saved at
+ * its start (mouse = the original's read), .data and the locals are compared, then the
+ * original's result is put back. */
+#define CAM_START   0x00421164u
+#define CAM_END     0x00421982u
+#define CAM_LOC     0x110u
+static int g_swap_cam;
+static sh_tab g_sh_cam = {"camera"};
+static BYTE *g_cam_a, *g_cam_b;
+static BYTE g_cam_la[CAM_LOC], g_cam_lb[CAM_LOC];
+static DWORD g_cam_hr = 0xFFFFFFFFu, g_cam_ms[4];
+static unsigned g_cam_loc_bad;
+
+static HRESULT __stdcall cam_mouse_get(void *dev, DWORD size, void *buf)
+{
+    typedef HRESULT (__stdcall *gds_fn)(void *, DWORD, void *);
+    gds_fn f = (gds_fn)(*(void ***)dev)[9];
+    HRESULT hr = f(dev, size, buf);
+    g_cam_hr = (DWORD)hr;
+    memcpy(g_cam_ms, buf, size < 16 ? size : 16);
+    if (g_clk) {
+        DWORD rec[15];
+        int k;
+        rec[0] = g_steps; rec[1] = 0x804492c0u; rec[2] = (DWORD)hr;
+        for (k = 0; k < 4; k++) {
+            rec[3 + 3 * k] = g_steps; rec[4 + 3 * k] = 0x804492c1u + (DWORD)k; rec[5 + 3 * k] = g_cam_ms[k];
+        }
+        fwrite(rec, 4, 15, g_clk);
+    }
+    return hr;
+}
+
+/* the C block's mouse read (n2_fx FN_MOUSE_DEV): the device call itself, or in the shadow
+   the state the original block just read */
+static uint32_t cam_mouse_fx(uint32_t *buf)
+{
+    if (g_fx_mute) {
+        memcpy(buf, g_cam_ms, 16);
+        return g_cam_hr;
+    }
+    return (uint32_t)cam_mouse_get(*(void **)0x004d4accu, 16, buf);
+}
+
+static uint32_t cam_acquire_fx(void)
+{
+    typedef HRESULT (__stdcall *acq_fn)(void *);
+    void *dev = *(void **)0x004d4accu;
+    if (g_fx_mute)
+        return 0;
+    return (uint32_t)((acq_fn)(*(void ***)dev)[7])(dev);
+}
+
+static void __cdecl cam_save(BYTE *esp)
+{
+    if (!g_cam_a)
+        g_cam_a = (BYTE *)malloc(DATA_HI - DATA_LO), g_cam_b = (BYTE *)malloc(DATA_HI - DATA_LO);
+    if (!g_cam_a || !g_cam_b)
+        return;
+    memcpy(g_cam_a, (void *)DATA_LO, DATA_HI - DATA_LO);
+    memcpy(g_cam_la, esp, CAM_LOC);
+}
+
+static void __cdecl cam_check(BYTE *esp)
+{
+    DWORD b;
+    int bad = 0;
+    if (!g_cam_a || !g_cam_b)
+        return;
+    memcpy(g_cam_b, (void *)DATA_LO, DATA_HI - DATA_LO);       /* the original's result */
+    memcpy(g_cam_lb, esp, CAM_LOC);
+    memcpy((void *)DATA_LO, g_cam_a, DATA_HI - DATA_LO);       /* back to the start */
+    memcpy(esp, g_cam_la, CAM_LOC);
+    g_fx_mute = 1;
+    n2_camera_frame((n2_cam_loc *)esp);
+    g_fx_mute = 0;
+    g_sh_cam.calls++;
+    for (b = 0; b < DATA_HI - DATA_LO; b += 64) {
+        DWORD k = DATA_HI - DATA_LO - b < 64 ? DATA_HI - DATA_LO - b : 64;
+        if (memcmp(g_cam_b + b, (BYTE *)DATA_LO + b, k) != 0) {
+            sh_count(&g_sh_cam, DATA_LO + b);
+            if (!bad && g_sh_cam.logged < 20) {
+                DWORD x;
+                for (x = 0; x < k && g_cam_b[b + x] == ((BYTE *)DATA_LO)[b + x]; x++)
+                    ;
+                hlog("swap camera differs: call %u, first at %08lx", g_sh_cam.calls, DATA_LO + b + x);
+                g_sh_cam.logged++;
+            }
+            bad = 1;
+        }
+    }
+    if (memcmp(g_cam_lb, esp, CAM_LOC) != 0) {
+        DWORD x;
+        for (x = 0; g_cam_lb[x] == esp[x]; x++)
+            ;
+        if (g_cam_loc_bad++ < 20)
+            hlog("swap camera locals differ: call %u, first at esp+%02lx", g_sh_cam.calls, x);
+        bad = 1;
+    }
+    if (bad)
+        g_sh_cam.bad++;
+    memcpy((void *)DATA_LO, g_cam_b, DATA_HI - DATA_LO);       /* the game goes on with the original */
+    memcpy(esp, g_cam_lb, CAM_LOC);
+}
+
+/* live: the block in C, then on at 0x421982 (ebx / ebp are not changed by the block,
+   esi / edi are dead after it) */
+static __declspec(naked) void cam_live_stub(void)
+{
+    __asm {
+        mov eax, esp
+        push eax
+        call n2_camera_frame
+        add esp, 4
+        mov eax, CAM_END
+        jmp eax
+    }
+}
+
+/* shadow: save at the start (then the displaced mov eax, [ebp+4]; mov esi, [ebp+8]) */
+static __declspec(naked) void cam_pre_stub(void)
+{
+    __asm {
+        pushad
+        lea eax, [esp + 32]
+        push eax
+        call cam_save
+        add esp, 4
+        popad
+        mov eax, [ebp + 4]
+        mov esi, [ebp + 8]
+        push 0x0042116a
+        ret
+    }
+}
+
+/* shadow: compare at the end (then the displaced mov eax, [ebx+0x30]; mov ecx, [ebp+0x44]) */
+static __declspec(naked) void cam_post_stub(void)
+{
+    __asm {
+        pushad
+        lea eax, [esp + 32]
+        push eax
+        call cam_check
+        add esp, 4
+        popad
+        mov eax, [ebx + 0x30]
+        mov ecx, [ebp + 0x44]
+        push 0x00421988
+        ret
+    }
+}
+
+static int g_cam_mouse_on;
+
+static int cam_mouse_install(void)
+{
+    /* 0x4492cc: mov ecx,[eax]; push edx; push 0x10; push eax; call [ecx+0x24]
+       -> push edx; push 0x10; push eax; call cam_mouse_get */
+    static const BYTE want[9] = {0x8B, 0x08, 0x52, 0x6A, 0x10, 0x50, 0xFF, 0x51, 0x24};
+    BYTE *p = (BYTE *)0x004492ccu;
+    DWORD old;
+    if (g_cam_mouse_on)
+        return 1;
+    if (memcmp(p, want, 9) != 0 || !VirtualProtect(p, 9, PAGE_EXECUTE_READWRITE, &old)) {
+        hlog("mouse read site 0x4492cc does not match, not wrapped");
+        return 0;
+    }
+    p[0] = 0x52; p[1] = 0x6A; p[2] = 0x10; p[3] = 0x50; p[4] = 0xE8;
+    *(DWORD *)(p + 5) = (DWORD)cam_mouse_get - (0x004492ccu + 9);
+    VirtualProtect(p, 9, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 9);
+    g_cam_mouse_on = 1;
+    hlog("mouse read 0x4492d2 wrapped");
+    return 1;
+}
+
+static void cam_install(void)
+{
+    if (!cam_mouse_install()) {
+        hlog("[swap] Camera off");
+        g_swap_cam = 0;
+        return;
+    }
+    if (g_swap_cam == 1)
+        patch_jmp(CAM_START, (void *)cam_live_stub);
+    else {
+        patch_jmp(CAM_START, (void *)cam_pre_stub);
+        patch_jmp(CAM_END, (void *)cam_post_stub);
+    }
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -1191,6 +1397,13 @@ static void swap_setup(void)
         hlog("[swap] Recorder=2 (shadow of the frame routine)");
         patch_call(CALL_RECORD, FN_RECORD, (void *)rec_hook);
     }
+    g_swap_cam = GetPrivateProfileIntA("swap", "Camera", 0, ini);
+    if (g_swap_cam < 0 || g_swap_cam > 2)
+        g_swap_cam = 0;
+    if (g_swap_cam) {
+        hlog("[swap] Camera=%d (%s)", g_swap_cam, g_swap_cam == 2 ? "shadow" : "C port");
+        cam_install();
+    }
 }
 
 static void swap_report(void)
@@ -1219,6 +1432,10 @@ static void swap_report(void)
     }
     if (g_swap_rec == 2)
         sh_report(&g_sh_rec);
+    if (g_swap_cam == 2) {
+        sh_report(&g_sh_cam);
+        hlog("swap camera: locals differ in %u calls", g_cam_loc_bad);
+    }
     if (g_swap_ctl) {
         hlog("swap controls: %u calls kept the original (network or replay)", g_ctl_orig_calls);
         if (g_swap_ctl == 2)
@@ -1247,6 +1464,8 @@ static void install(void)
         AddVectoredExceptionHandler(1, probe_veh);
         probe_setup();
         clock_setup();
+        if (g_clk)
+            cam_mouse_install();       /* the mouse state goes to the clock log */
         patch_call(CALL_MENU, FN_MENU_STUB, (void *)test_main);
         player_setup();
         if (ini_int("Background", 1)) {

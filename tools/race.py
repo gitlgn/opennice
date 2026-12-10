@@ -1718,6 +1718,9 @@ def _pedals(m, a, dt):
 
 
 # ---------------------------------------------------------------- frame order
+camera_hook = None    # set to f(m, fx) to run the camera (tools/camera.py) before the frame's tail
+
+
 def after_physics(m, fx=None):
     """0x41ffc2..0x42019f and 0x421990..0x4219d1: after every car's physics step: wrecked-car
     count, road point +0xec, offset across the road +0x414, laps and timers, positions, the
@@ -1733,6 +1736,8 @@ def after_physics(m, fx=None):
         m.put_f32(a + 0x414, f(road_offset(m, x, y, z, r)))
         lap_update(m, c)
     ranking(m)
+    if camera_hook is not None:      # 0x4201a4..0x421982: the camera car's sounds and the camera
+        camera_hook(m, fx)
     frame_tail(m, fx)
     if m.i32(G_MODE) != 4:
         for c in range(n):
