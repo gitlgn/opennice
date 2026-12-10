@@ -34,6 +34,10 @@ static int g_nfx;
 static uint32_t g_fx_ret;
 
 N2_API void n2t_fx_reset(uint32_t ret) { g_nfx = 0; g_fx_ret = ret; }
+/* sound fuzz: the k-th logged call returns g_q[k] (k < g_nq), else g_fx_ret */
+static uint32_t g_q[FX_MAX];
+static int g_nq;
+N2_API void n2t_fx_queue(const uint32_t *v, int n) { memcpy(g_q, v, 4 * (size_t)n); g_nq = n; }
 N2_API int n2t_fx_count(void) { return g_nfx; }
 N2_API const uint32_t *n2t_fx_log(void) { return &g_fx[0][0]; }
 
@@ -62,6 +66,8 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
         for (i = 0; i < n && i < 7; i++)
             e[2 + i] = a[i];
     }
+    if (g_nfx - 1 < g_nq)
+        return g_q[g_nfx - 1];
     if (fn == N2_FX_MOUSE_STATE) {       /* writes the DIMOUSESTATE, returns the HRESULT */
         n2_wr(a[1], g_mouse, 16);
         return g_mouse_hr;

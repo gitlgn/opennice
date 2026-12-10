@@ -32,6 +32,7 @@
 #include "../engine/controls.h"
 #include "../engine/recorder.h"
 #include "../engine/camera.h"
+#include "../engine/sound.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -421,12 +422,17 @@ static DWORD WINAPI gtc_hook(void)
 #define FN_AMBIENT   0x00442130u
 #define RACE_SEED    0x0046e384u
 
+static void (__cdecl *g_amb_shadow)(int road);    /* [swap] Sound=2: the shadow call */
+
 static void __cdecl ambient_hook(int road)
 {
     DWORD r[9];
     r[0] = g_steps; r[1] = 0x80442130u; r[2] = (DWORD)road;
     r[3] = g_steps; r[4] = 0x80442131u; r[5] = *(DWORD *)RACE_SEED;
-    ((void (__cdecl *)(int))FN_AMBIENT)(road);
+    if (g_amb_shadow)
+        g_amb_shadow(road);
+    else
+        ((void (__cdecl *)(int))FN_AMBIENT)(road);
     r[6] = g_steps; r[7] = 0x80442132u; r[8] = *(DWORD *)RACE_SEED;
     if (g_clk)
         fwrite(r, 4, 9, g_clk);
@@ -1340,6 +1346,44 @@ static void cam_install(void)
     }
 }
 
+/* [swap] Sound: the race frame's sound logic (engine/sound.c).
+ * 1 = the C port: jmp at the ambient sounds' entry 0x442130 (n2_ambient_frame; the
+ *     Clock=1 wrapper at 0x422cff still logs around it) and at the camera car's sound
+ *     block 0x4201a4..0x42041f (inline, race locals; after it the original has ebx = the
+ *     camera car, ebp = its body, esi = 0, edi = 1).
+ * 2 = shadow of the ambient sounds (needs [probe] Clock=1, whose wrapper makes the
+ *     call): the C routine muted first, then the original, .data compared. Muted
+ *     sound-library calls return -1 (no channel), so the channel fields the original
+ *     fills from the device differ by design (zone / point channels 0x4c1f10.., 0x4c171a..,
+ *     0x4c16f4); everything else must be equal. The sound library 0x452xxx stays the
+ *     game's (n2_fx). */
+#define CS_START 0x004201a4u
+#define CS_END   0x0042041fu
+static int g_swap_snd;
+static sh_tab g_sh_amb = {"ambient_sounds"};
+
+static void __cdecl c_amb(uint32_t road, float dt) { (void)dt; n2_ambient_frame(road); }
+static void __cdecl o_amb(uint32_t road, float dt) { (void)dt; ((void (__cdecl *)(int))FN_AMBIENT)((int)road); }
+static void __cdecl amb_shadow(int road) { shadow_call(&g_sh_amb, c_amb, o_amb, (uint32_t)road, 0.0f, 0); }
+
+static __declspec(naked) void cs_live_stub(void)
+{
+    __asm {
+        mov eax, esp
+        push eax
+        call n2_car_sounds
+        add esp, 4
+        mov eax, dword ptr ds:[0x004af498]
+        imul eax, eax, 0x778
+        lea ebx, [eax + 0x004ab8d8]
+        lea ebp, [ebx + 0xa8]
+        xor esi, esi
+        mov edi, 1
+        mov eax, CS_END
+        jmp eax
+    }
+}
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -1397,6 +1441,15 @@ static void swap_setup(void)
         hlog("[swap] Recorder=2 (shadow of the frame routine)");
         patch_call(CALL_RECORD, FN_RECORD, (void *)rec_hook);
     }
+    g_swap_snd = GetPrivateProfileIntA("swap", "Sound", 0, ini);
+    if (g_swap_snd == 1) {
+        hlog("[swap] Sound=1 (C port)");
+        patch_jmp(FN_AMBIENT, (void *)n2_ambient_frame);
+        patch_jmp(CS_START, (void *)cs_live_stub);
+    } else if (g_swap_snd == 2) {
+        hlog("[swap] Sound=2 (shadow of the ambient sounds, through the Clock=1 wrapper)");
+        g_amb_shadow = amb_shadow;
+    }
     g_swap_cam = GetPrivateProfileIntA("swap", "Camera", 0, ini);
     if (g_swap_cam < 0 || g_swap_cam > 2)
         g_swap_cam = 0;
@@ -1432,6 +1485,8 @@ static void swap_report(void)
     }
     if (g_swap_rec == 2)
         sh_report(&g_sh_rec);
+    if (g_swap_snd == 2)
+        sh_report(&g_sh_amb);
     if (g_swap_cam == 2) {
         sh_report(&g_sh_cam);
         hlog("swap camera: locals differ in %u calls", g_cam_loc_bad);

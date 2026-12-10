@@ -192,6 +192,8 @@ class Ambient:
         while not keep_step0 and self.i < len(self.recs) and self.recs[self.i][0] == 0:   # before the step-0 snapshot
             self.i += 1
 
+    compute = False    # True (--sound): the call runs (tools/sound.py); the log only checks it
+
     def apply(self, m, s):
         """-> None, or a description of the first seed that differs from the log (also
         the rain / snow log's first difference, when one is attached as `precip`)."""
@@ -202,11 +204,27 @@ class Ambient:
             if m.u32(R.SEED) != before:
                 return (f'ambient sound call {self.i} (step count {st}, camera road point {road}): '
                         f'seed {m.u32(R.SEED):08x}, the game had {before:08x}')
-            m.put_u32(R.SEED, after)
+            if self.compute:
+                mine = ambient_road(m)
+                if mine != road:
+                    return f'ambient sound call {self.i} (step count {st}): road point {mine}, the game had {road}'
+                import sound
+                sound.ambient_frame(m, road)
+                if m.u32(R.SEED) != after:
+                    return (f'ambient sound call {self.i} (step count {st}, road point {road}): seed after '
+                            f'{m.u32(R.SEED):08x}, the game had {after:08x}')
+            else:
+                m.put_u32(R.SEED, after)
             self.calls += 1
             self.draws += before != after
             self.i += 1
         return None
+
+
+def ambient_road(m):
+    """The ambient sounds' argument: the camera car's road point (+0xec), which the race
+    loop keeps in a local after the camera block (0x42198c)."""
+    return m.u32(R._car(m.i32(R.G_VIEW)) + 0xec)
 
 
 class PrecipLog:
@@ -439,6 +457,7 @@ def _lcg_steps(a, b, limit=100000):
 
 
 CAMERA = False
+SOUND = False
 
 
 def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1', rewind=None, menu=False,
@@ -492,6 +511,15 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         setup.seed = s0
         race = Race(exe, root, track, level, [(None, None)] * ncars, setup)
         m = race.w.m
+        if SOUND:
+            # the level load's last step (0x42ec60): the ambient sound tables
+            # (tools/sound_load.py); the sound-on flag is the machine's (registry +
+            # DirectSound start), the sample count before it 31 general + 2 per car
+            import sound_load
+            m.put_u32(0x46f5dc, sm.u32(0x46f5dc))
+            m.put_u32(0x4e2df8, 31 + 2 * ncars)
+            if not sound_load.load_ambient(m, root, level, track=track):
+                raise SystemExit(f'ambient sound tables of {track}/{level}: the level load would fail')
         marks = [('car set-up', s0, m.u32(SEED))]
         m.put_u32(R.G_REC_FLAG, sm.u32(R.G_REC_FLAG))
         m.put_u32(R.G_MUSIC_ON, sm.u32(R.G_MUSIC_ON))
@@ -513,6 +541,9 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         a = m.u32(SEED)
         R.before_physics(m, 0.0)                   # frame 1: dt = 0, no physics step and
         R.after_physics(m)                         # no frame before it to end (no music poll)
+        if SOUND:                                  # its end: the ambient sounds (0x422cff)
+            import sound
+            sound.ambient_frame(m, ambient_road(m))
         marks.append(('first frame', a, m.u32(SEED)))
         a = m.u32(SEED)
         R.music_poll(m, clock(race))               # frame 1's end: the poll (before step 0)
@@ -603,6 +634,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
     race, m = build(rewind)
     ok, t0, bad = 0, time.time(), False
     amb = Ambient(run_dir)
+    amb.compute = SOUND
     amb.precip = plog
     for k in keys:
         frame_start(race, m, groups[(k, 0)]['dt'])
@@ -633,7 +665,7 @@ def from_start(exe, root, run_dir, steps=None, track='Austria', level='austria1'
         ok += 1
     print(f'{ok}/{len(keys)} steps identical from the race start ({ncars} cars), all from the files, {time.time() - t0:.0f}s')
     if amb.recs:
-        print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
+        print(f'ambient sounds: {amb.calls} calls', 'computed, equal to the clock log' if amb.compute else 'applied from the clock log', f'{amb.draws} with random draws')
     if getattr(amb, 'precip', None) is not None and amb.precip.calls:
         print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls',
               'equal to the computed ones' if amb.precip.check else 'applied')
@@ -700,7 +732,7 @@ def _to_end(race, m, run_dir, pick0, k0, ncars, frame_start, amb=None):
     elif bad:
         print(f'step {bad[0]} car {bad[1]}: position {bad[2]}, recorded {bad[3]}')
     if amb and amb.recs:
-        print(f'ambient sounds: {amb.calls} calls applied from the clock log, {amb.draws} with random draws')
+        print(f'ambient sounds: {amb.calls} calls', 'computed, equal to the clock log' if amb.compute else 'applied from the clock log', f'{amb.draws} with random draws')
     if getattr(amb, 'precip', None) is not None and amb.precip.calls:
         print(f'rain / snow: {amb.precip.calls} of {len(amb.precip.recs)} logged calls',
               'equal to the computed ones' if amb.precip.check else 'applied')
@@ -837,6 +869,7 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--c', action='store_true', help='physics step, race logic, AI and items in the C port (engine/build/n2test.dll)')
     ap.add_argument('--camera', action='store_true', help='compute the camera (tools/camera.py); the rain / snow log is then a check')
+    ap.add_argument('--sound', action='store_true', help='compute the ambient sounds (tools/sound.py); their seed log is then a check')
     sub = ap.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('check')
     c.add_argument('exe')
@@ -877,6 +910,8 @@ def main(argv):
     for x in ('exe', 'root', 'run_dir'):
         fs.add_argument(x)
     fs.add_argument('--steps', type=int)
+    fs.add_argument('--track', default='Austria')
+    fs.add_argument('--level', default='austria1')
     fs.add_argument('--menu', action='store_true', help='race globals from the options block (race.race_setup)')
     fs.add_argument('--to-end', action='store_true', help='then on to the finish: frame times from the clock log, positions vs the physics CSV')
     dr = sub.add_parser('drive')
@@ -891,6 +926,9 @@ def main(argv):
     if a.camera:
         global CAMERA
         CAMERA = True
+    if a.sound:
+        global SOUND
+        SOUND = True
     if a.c:
         global C_PORT
         import cport
@@ -900,7 +938,7 @@ def main(argv):
         C_PORT.patch_tail(R)                    # and the frame tail's effects + target lock
         C_PORT.patch_controls(R)                # and the player's controls
     if a.cmd == 'from-start':
-        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, menu=a.menu, to_end=a.to_end) else 1
+        return 0 if from_start(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, menu=a.menu, to_end=a.to_end) else 1
     if a.cmd == 'drive':
         sys.exit(0 if drive(a.exe, a.root, a.run_dir, a.steps, a.track, a.level, a.car) else 1)
     if a.cmd == 'start':

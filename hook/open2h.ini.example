@@ -64,3 +64,5 @@ Steps=0
 ;Recorder=2
 ; in-race camera block 0x421164..0x421982 of the race loop (1 = C port, 2 = shadow); mouse reads go to the clock log
 ;Camera=2
+; sound logic: camera car's sounds 0x4201a4.. + ambient sounds 0x442130 (1 = C port, 2 = shadow of 0x442130, needs [probe] Clock=1)
+;Sound=2

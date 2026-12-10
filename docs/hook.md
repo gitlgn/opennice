@@ -973,6 +973,54 @@ dx, dy, dz, buttons). `sim.py --camera` computes the camera each frame (mouse fr
 * Shadow run30 (`Camera=2`, 3000 steps, day): 3001 calls, 0 differ (.data and locals).
 * Live run31 (`Camera=1`, rain, whole race, 16,223 steps): `sim.py --camera from-start --to-end` replays it to the end with the camera computed, all 16,224 rain calls drawing what the game drew (no longer taken from the log), mouse reads from the clock log; with `--c` 3000/3000. Run21 (rain, before the mouse log) likewise: 30,425 of 30,425 rain calls.
 
+## Sound logic
+
+Two pieces of the race frame decide what is heard and, on some tracks, draw from the race's
+random generator:
+
+* the camera car's sounds, inline 0x4201a4..0x42041f before the camera (engine, skid, horn,
+  announcer timers car +0x4e4 / +0x4e8; 0x4ab828 / 0x4ab830 / 0x4ab860 are a stopwatch only the
+  debug display reads); after it the original has ebx = the camera car, ebp = its body, esi = 0,
+  edi = 1;
+* the track's ambient sounds 0x442130(road point), called at the frame's end (0x422cff) with the
+  camera car's road point (+0xec, kept in a race local at 0x42198c). Range zones (0x4c1f00, 0x18
+  bytes, at most 64) play a sound while the road point is inside their range; a one-shot zone
+  draws its first delay and each repeat interval from the race generator (min + rand % (max -
+  min), Sounds.txt columns in 0.1 s). Point sounds (0x4c1700, 0x20 bytes) are positioned around
+  the camera 0x485778. With sound off (0x46f5dc = 0) it returns before any draw.
+
+The tables are filled at level load (last step of 0x42ec60, code 0x4305ca..0x430c89) from
+`Sounds.txt` (definitions, 0x4c2500, 0x30 bytes) and `<level>.SND` (points and ranges); a
+sample handle is the running sample count 0x4e2df8 (31 general sounds, 2 per car, then the
+ambient samples), so it follows from the files; a sample that does not load fails the level load.
+Tracks with drawing zones: Arizona 1-3, Korsika 1 / 3, Australien 2, Aegypten 1, Hawaii 2 and
+their reversed layouts; Austria, AustKang, Belgien, Deutschl, Germany, Italien, Kanada never draw.
+
+The sound library 0x452xxx (start 0x452540 / 0x452580, stop, volume, pan, pitch, 3D mode,
+listener, channel position, per-frame commit, mixer echo flag 0x4522f0) and the network channels
+0x44c000 stay the game's. Only the two start calls return something the logic keeps (a channel
+or -1, device-dependent); it only steers later sound calls and the channel fields, never a draw
+or game state, so replays need no extra log.
+
+Ports: `tools/sound.py` (`ambient_frame(m, road, fx)`, `car_sounds(m, loc, fx)`),
+`tools/sound_load.py` (`load_ambient(m, root, level, fx, track)`, the tables), `engine/sound.c`
+(`n2_ambient_frame`, `n2_car_sounds(n2_cam_loc *)`). Fuzz vs x86emu: Python 4000 trials (887/887
+instructions, 204/204 branch outcomes), C 10000 trials, loader all 61 levels with a .SND plus
+3000 fuzzed, all 0 mismatches; the Python and C routines also equal the original on the logged
+calls of run21, run25 and run31 and on the real Arizona / Korsika tables.
+
+`[swap] Sound=1` jumps from 0x442130 to the C routine (the Clock=1 wrapper still logs around it)
+and from 0x4201a4 to the C block (back at 0x42041f with the registers above). `Sound=2` shadows
+the ambient routine inside the Clock=1 wrapper: the muted C run gets -1 from every start call, so
+the channel fields and the sound library's own memory differ by design. `sim.py --sound` loads
+the tables from the files, runs the ambient routine at every frame's end (and the first frame's),
+and checks the road point and the seed after each call against the clock log.
+`sim.py from-start` now takes `--track` / `--level`.
+
+* Shadow run32 (`Sound=2`, Arizona 1, 6000 steps): 6001 calls; the differing blocks are the
+  channel fields 0x4c1800 / 0x4c1f40 and the mixer memory 0x4e2d.. / 0x525.. (8 calls drew).
+* Live run33 (`Sound=1`, `Camera=1`, Arizona 1, whole race, 23,379 steps, 11 calls drew): `sim.py --camera --sound from-start --track Arizona --level arizona1 --to-end` replays it to the end with the tables loaded from the files and all 23,379 ambient calls computed equal to the log, the 11 draws included; with `--c` 3000/3000. Run32 (draws by the original): 6000/6000, 8 draws computed equal.
+
 ## Next
 
 * Physics swap in the game: done (shadow run10, live run11).
@@ -983,4 +1031,5 @@ dx, dy, dz, buttons). `sim.py --camera` computes the camera each frame (mouse fr
 * Full player races: done (run25).
 * Replay recorder: done (shadow run26, live run27 / run29).
 * Camera: done (shadow run30, live run31).
-* Next: sound (camera car 0x4201a4.., ambient 0x442130) / replay playback 0x43f8f0.
+* Sound logic: done (shadow run32, live run33, Arizona).
+* Next: replay playback 0x43f8f0.
