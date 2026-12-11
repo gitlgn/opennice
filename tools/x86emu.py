@@ -10,10 +10,27 @@ from memory that was never loaded (so missing inputs show up at once).
 x87 values are Python floats (IEEE double): the game runs the FPU at 53-bit
 precision (control word 0x27F), so results match except for the wider
 exponent range of the real registers. A few C runtime math helpers are
-replaced by Python (fabs, sqrt, fmod, _ftol).
+replaced by Python (fabs, sqrt, fmod, _ftol, sin, cos).
+
+Special values follow the real x87 with all exceptions masked (checked
+against the FPU with tk_emu/x87t.exe, 80k cases): invalid operations (0/0,
+inf/inf, 0*inf, inf-inf, sqrt(<0), fsin/fcos(inf), fprem by 0) give the real
+indefinite (negative quiet NaN 0xFFF8000000000000, f32 0xFFC00000); a NaN
+operand is returned quieted; with two NaNs a quiet one beats a signalling one,
+else the larger significand wins, else the positive one; loading a signalling
+NaN quiets it; fist/fistp of NaN, inf or an out-of-range value store the
+integer indefinite (0x8000, 0x80000000, 0x8000000000000000); compares with a
+NaN set C0 = C2 = C3 = 1. fldcw is kept: its rounding control applies to
+fist/fistp/frndint (precision control and arithmetic rounding stay 53-bit
+nearest). Not modelled: values outside the double exponent range inside a
+register (e.g. 1e300 * 1e300 / 1e300 is 1e300 on the x87, inf here), double
+rounding of subnormal results, the 64-bit mantissa of fsin/fcos/fpatan
+results, C1, the exception flags, partial fprem/fprem1 (exponent gap >= 64:
+raises).
 
 Uses capstone (pip install capstone) and pefile.
 """
+import fractions
 import math
 import struct
 
@@ -94,6 +111,7 @@ class CPU:
         self.cf = self.zf = self.sf = self.of = self.pf = False
         self.st = []                     # x87 stack, st[0] = ST(0)
         self.c0 = self.c2 = self.c3 = False
+        self.cw = 0x27F                  # x87 control word (rounding control used by fist/frndint)
         self.stubs = {}                  # address -> python function(cpu)
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
         self.md.detail = True
@@ -162,20 +180,30 @@ class CPU:
 
     # ---- x87 ----
     def fload(self, op):
+        """Operand value; a signalling NaN from memory stays signalling (fld quiets it)."""
         if op.type == X.X86_OP_REG:
             return self.st[op.reg - X.X86_REG_ST0]
         raw = self.mem.read(self.ea(op.mem), op.size)
-        return struct.unpack({4: '<f', 8: '<d'}[op.size], raw)[0]
+        if op.size == 4:
+            u = int.from_bytes(raw, 'little')
+            if u & 0x7F800000 == 0x7F800000 and u & 0x7FFFFF:      # f32 NaN: widen the payload by hand
+                return _f64((u >> 31) << 63 | 0x7FF << 52 | (u & 0x7FFFFF) << 29)
+            return struct.unpack('<f', raw)[0]
+        return struct.unpack('<d', raw)[0]
 
     def fstore(self, op, v):
         if op.type == X.X86_OP_REG:
             self.st[op.reg - X.X86_REG_ST0] = v
             return
         if op.size == 4:
-            try:
-                raw = struct.pack('<f', v)
-            except OverflowError:
-                raw = struct.pack('<f', math.copysign(math.inf, v))
+            if v != v:                   # NaN: sign and top payload bits, quiet
+                u = _u64(v)
+                raw = ((u >> 63) << 31 | 0x7FC00000 | (u >> 29) & 0x7FFFFF).to_bytes(4, 'little')
+            else:
+                try:
+                    raw = struct.pack('<f', v)
+                except OverflowError:
+                    raw = struct.pack('<f', math.copysign(math.inf, v))
         else:
             raw = struct.pack('<d', v)
         self.mem.write(self.ea(op.mem), raw)
@@ -348,6 +376,9 @@ class CPU:
             self.push(self.get(ops[0]))
         elif m == 'pop':
             self.put(ops[0], self.pop())
+        elif m == 'leave':
+            r['esp'] = r['ebp']
+            r['ebp'] = self.pop()
         elif m == 'call':
             t = self.get(ops[0])
             self.push(nxt)
@@ -426,7 +457,7 @@ class CPU:
     def fstep(self, i, m, ops):
         st = self.st
         if m == 'fld':
-            self.fpush(self.fload(ops[0]))
+            self.fpush(_quiet(self.fload(ops[0])))
         elif m == 'fild':
             raw = self.mem.read(self.ea(ops[0].mem), ops[0].size)
             self.fpush(int.from_bytes(raw, 'little', signed=True))
@@ -434,10 +465,12 @@ class CPU:
             self.fstore(ops[0], st[0])
             if m == 'fstp':
                 self.fpop()
-        elif m == 'fistp':
-            v = int(round(st[0]))   # round-to-nearest-even is the default mode
-            self.mem.write(self.ea(ops[0].mem), (v & ((1 << (8 * ops[0].size)) - 1)).to_bytes(ops[0].size, 'little'))
-            self.fpop()
+        elif m in ('fist', 'fistp'):
+            n = ops[0].size
+            v = _to_int(st[0], 8 * n, self.cw >> 10 & 3)
+            self.mem.write(self.ea(ops[0].mem), (v & ((1 << (8 * n)) - 1)).to_bytes(n, 'little'))
+            if m == 'fistp':
+                self.fpop()
         elif m == 'fld1':
             self.fpush(1.0)
         elif m == 'fldz':
@@ -451,8 +484,26 @@ class CPU:
             st[0] = abs(st[0])
         elif m == 'fsqrt':                      # negative: the indefinite NaN
             st[0] = _sqrt87(st[0])
+        elif m in ('fsin', 'fcos'):
+            x = st[0]
+            self.c2 = False
+            if x != x:
+                pass
+            elif math.isinf(x):
+                st[0] = NAN_IND
+            elif abs(x) >= 2.0 ** 63:           # out of range: operand kept, C2 = 1
+                self.c2 = True
+            else:
+                st[0] = math.sin(x) if m == 'fsin' else math.cos(x)
+        elif m == 'frndint':
+            x = st[0]
+            if x == x and not math.isinf(x) and abs(x) < 2.0 ** 52:
+                st[0] = math.copysign(float(_round_rc(x, self.cw >> 10 & 3)), x)
+        elif m in ('fprem', 'fprem1'):
+            st[0] = self.fprem(st[0], st[1], m == 'fprem1')
         elif m == 'fpatan':                     # st(1) = atan(st(1) / st(0)), pop
-            st[1] = math.atan2(st[1], st[0])
+            y, x = st[1], st[0]
+            st[1] = _nan2(y, x) if x != x or y != y else math.atan2(y, x)
             st.pop(0)
         elif m in ('fadd', 'fsub', 'fsubr', 'fmul', 'fdiv', 'fdivr',
                    'faddp', 'fsubp', 'fsubrp', 'fmulp', 'fdivp', 'fdivrp',
@@ -475,22 +526,9 @@ class CPU:
                 di, src = 0, self.fload(ops[0])
             else:                          # faddp etc. without operands: st(1) op st(0)
                 di, src = 1, st[0]
-            d = st[di]
-            if base == 'fadd':
-                v = d + src
-            elif base == 'fsub':
-                v = d - src
-            elif base == 'fsubr':
-                v = src - d
-            elif base == 'fmul':
-                v = d * src
-            elif base == 'fdiv':
-                v = d / src if src else math.copysign(math.inf, d) * math.copysign(1, src)
-            elif base == 'fdivr':
-                v = src / d if d else math.copysign(math.inf, src) * math.copysign(1, d)
-            else:
+            if base not in _ARITH:
                 raise EmuError(m)
-            st[di] = v
+            st[di] = _arith87(base, st[di], src)
             if pop:
                 self.fpop()
         elif m in ('fcom', 'fcomp', 'fcompp', 'fucom', 'fucomp', 'fucompp'):
@@ -506,11 +544,99 @@ class CPU:
         elif m in ('fnstsw', 'fstsw'):
             self.put(ops[0], self.fsw())
         elif m in ('fnstcw', 'fstcw'):
-            self.put(ops[0], 0x27F)
+            self.put(ops[0], self.cw)
         elif m == 'fldcw':
-            pass
+            self.cw = self.get(ops[0]) & 0xFFFF
         else:
             raise EmuError(f'unhandled {m} {i.op_str} at {self.eip:#x}')
+
+    def fprem(self, x, y, ieee):
+        """fprem (remainder of the truncated quotient) / fprem1 (nearest quotient); sets C0 C3 C2."""
+        self.c2 = False
+        if x != x or y != y:
+            return _nan2(x, y)
+        if y == 0 or math.isinf(x):
+            return NAN_IND
+        if math.isinf(y) or x == 0:
+            self.c0 = self.c3 = False
+            return x
+        if math.frexp(x)[1] - math.frexp(y)[1] >= 64:
+            raise EmuError('partial fprem (exponent gap >= 64) not modelled')
+        q = fractions.Fraction(x) / fractions.Fraction(y)
+        q = round(q) if ieee else int(q)
+        r = math.remainder(x, y) if ieee else math.fmod(x, y)
+        if r == 0:
+            r = math.copysign(0.0, x)
+        q = abs(q)
+        self.c0, self.c3 = bool(q & 4), bool(q & 2)
+        return r
+
+
+_ARITH = ('fadd', 'fsub', 'fsubr', 'fmul', 'fdiv', 'fdivr')
+
+
+def _f64(u):
+    return struct.unpack('<d', u.to_bytes(8, 'little'))[0]
+
+
+def _u64(x):
+    return int.from_bytes(struct.pack('<d', x), 'little')
+
+
+NAN_IND = _f64(0xFFF8000000000000)      # x87 'real indefinite': result of an invalid operation
+_QBIT = 1 << 51                         # quiet bit of a double NaN
+
+
+def _quiet(x):
+    """A signalling NaN becomes quiet (x87 loads and arithmetic); anything else is unchanged."""
+    return _f64(_u64(x) | _QBIT) if x != x else x
+
+
+def _nan2(a, b):
+    """x87 result of an operation with a NaN operand (a, b in any order)."""
+    if b == b:
+        return _quiet(a)
+    if a == a:
+        return _quiet(b)
+    ua, ub = _u64(a), _u64(b)
+    if (ua ^ ub) & _QBIT:                       # quiet beats signalling
+        return a if ua & _QBIT else b
+    fa, fb = ua & ((1 << 63) - 1), ub & ((1 << 63) - 1)
+    if fa != fb:                                # larger significand
+        return _quiet(a if fa > fb else b)
+    return _quiet(a if ua < ub else b)          # same significand: the positive one
+
+
+def _arith87(op, d, s):
+    """d op s as the x87 computes it (53-bit precision, round to nearest, exceptions masked)."""
+    if d != d or s != s:
+        return _nan2(d, s)
+    if op == 'fsubr' or op == 'fdivr':
+        op, d, s = op[:-1], s, d
+    if op == 'fadd':
+        return NAN_IND if math.isinf(d) and math.isinf(s) and d != s else d + s
+    if op == 'fsub':
+        return NAN_IND if math.isinf(d) and math.isinf(s) and d == s else d - s
+    if op == 'fmul':
+        return NAN_IND if (d == 0 and math.isinf(s)) or (s == 0 and math.isinf(d)) else d * s
+    if (d == 0 and s == 0) or (math.isinf(d) and math.isinf(s)):
+        return NAN_IND
+    if s == 0:
+        return math.copysign(math.inf, d) * math.copysign(1.0, s)
+    return d / s
+
+
+def _round_rc(x, rc):
+    """x rounded to an integer by x87 rounding control rc (0 nearest even, 1 down, 2 up, 3 toward 0)."""
+    return (round, math.floor, math.ceil, math.trunc)[rc](x)
+
+
+def _to_int(x, bits, rc):
+    """fist/fistp: NaN, inf and out-of-range values give the integer indefinite (-2**(bits-1))."""
+    if x != x or math.isinf(x):
+        return -1 << (bits - 1)
+    v = _round_rc(x, rc)
+    return v if -(1 << (bits - 1)) <= v < 1 << (bits - 1) else -1 << (bits - 1)
 
 
 # ---- C runtime helpers of n2_arc (German 1.0.4) ----
@@ -529,33 +655,55 @@ def stub_sqrt(cpu):
 
 
 def stub_fmod(cpu):
-    cpu.fpush(math.fmod(cpu.arg_f64(0), cpu.arg_f64(1)))
+    # x87 fprem rules for the special cases (x or y NaN, y = 0, x = inf); the CRT's own
+    # special-case dispatcher (0x45eda4) was not traced
+    x, y = cpu.arg_f64(0), cpu.arg_f64(1)
+    if x != x or y != y:
+        v = _nan2(x, y)
+    elif y == 0 or math.isinf(x):
+        v = NAN_IND
+    else:
+        v = math.fmod(x, y)
+    cpu.fpush(v)
     _ret(cpu)
 
 
 def stub_ftol(cpu):
-    v = int(cpu.fpop())               # truncation toward zero
-    v &= 0xFFFFFFFFFFFFFFFF
+    # fistp qword with rounding control 'toward zero'; NaN, inf and |x| >= 2**63 give
+    # the integer indefinite 0x80000000_00000000
+    v = _to_int(cpu.fpop(), 64, 3) & 0xFFFFFFFFFFFFFFFF
     cpu.r['eax'], cpu.r['edx'] = v & 0xFFFFFFFF, v >> 32
     _ret(cpu)
+
+
+def _sincos(x, f):
+    # CRT 0x45c6f4 / 0x45c644: a NaN comes back quieted (sign kept), +-inf gives the
+    # indefinite (domain error); |x| >= 2**63 is reduced with fprem1 by the CRT, here exactly
+    if x != x:
+        return _quiet(x)
+    if math.isinf(x):
+        return NAN_IND
+    return f(x)
 
 
 def stub_cos(cpu):
     # x87 fcos returns a 64-bit-mantissa value; math.cos is the double nearest to it in
     # all but rare cases (checked against recordings, see docs/hook.md)
-    cpu.fpush(math.cos(cpu.arg_f64(0)))
+    cpu.fpush(_sincos(cpu.arg_f64(0), math.cos))
     _ret(cpu)
 
 
 def stub_sin(cpu):
-    cpu.fpush(math.sin(cpu.arg_f64(0)))
+    cpu.fpush(_sincos(cpu.arg_f64(0), math.sin))
     _ret(cpu)
 
 
 def _sqrt87(x):
-    """fsqrt: a negative operand gives the x87 indefinite (negative quiet NaN)."""
+    """fsqrt: a negative operand (not -0) gives the x87 indefinite, a NaN comes back quieted."""
+    if x != x:
+        return _quiet(x)
     if x < 0:
-        return struct.unpack('<d', (0xfff8000000000000).to_bytes(8, 'little'))[0]
+        return NAN_IND
     return math.sqrt(x)
 
 

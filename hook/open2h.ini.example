@@ -7,6 +7,8 @@ Level=austria1
 Car=MARK5
 ; extra AI drivers (car codes, comma-separated), up to 7
 Cars=
+; play a replay file (path relative to the game folder) in the game's viewer instead of a race; ends at the file's end
+;Replay=Div\bench.rpy
 ; log every Nth physics step of car 0 (1 = all)
 LogEvery=1
 ; percent values the menu normally sets (0 without it)
@@ -66,3 +68,5 @@ Steps=0
 ;Camera=2
 ; sound logic: camera car's sounds 0x4201a4.. + ambient sounds 0x442130 (1 = C port, 2 = shadow of 0x442130, needs [probe] Clock=1)
 ;Sound=2
+; replay playback 0x43f8f0 + event players 0x4412c0 / 0x4413b0 / 0x441610 / 0x4410c0 + lap ghost 0x43bf40 (1 = C port, 2 = shadow of the frame)
+;Playback=2

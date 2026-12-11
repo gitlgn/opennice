@@ -1021,6 +1021,32 @@ and checks the road point and the seed after each call against the clock log.
   channel fields 0x4c1800 / 0x4c1f40 and the mixer memory 0x4e2d.. / 0x525.. (8 calls drew).
 * Live run33 (`Sound=1`, `Camera=1`, Arizona 1, whole race, 23,379 steps, 11 calls drew): `sim.py --camera --sound from-start --track Arizona --level arizona1 --to-end` replays it to the end with the tables loaded from the files and all 23,379 ambient calls computed equal to the log, the 11 draws included; with `--c` 3000/3000. Run32 (draws by the original): 6000/6000, 8 draws computed equal.
 
+## Replay playback
+
+`tools/playback.py` / `engine/playback.c`. The playback frame 0x43f8f0 sets the cars, object pools
+and event streams (skids 0x4412c0, clouds 0x4413b0, objects 0x441610, sounds 0x4410c0) from a replay
+file that sits whole in memory (no refill). Mode 0x4ba188: 0 = replay viewer (all cars), 1 = race
+ghost, 2 = lap ghost (car index + 1 only; the race loop calls the frame at 0x421d49 when 0x4c01d8 is
+0). The file is opened by 0x43cd20(path, kind), which also loads the level (0x42ec60) and runs the
+viewer loop 0x43d570; ghosts come from 0x43c9c0 / the best lap kept by 0x43bf40. The viewer has 8
+camera shot types (jump table 0x43f8d0, cuts 0x4bbdc8); only type 7, the replay's own camera, is
+ported. The STUC record's third i16 is the camera car index.
+
+Hook: `[test] Replay=<file>` (relative to the game folder) plays the file in the game's viewer
+instead of a test race (0x43cd20(path, 1), as main does for Div\bench.rpy) and ends the game when
+the file has played to its end (0x4c01d0 = 1) or after ExitAfterStep viewer frames. The viewer's
+clock runs on real time, so frame times differ between runs. `[swap] Playback=1` jumps the playback
+frame, the four event players and the lap ghost to C; `=2` shadows the frame (at 0x43e452 in the
+viewer, at 0x421d49 in a race). The C half's muted calls: the car-constant routine 0x4253c0 is pure
+and runs for real; muted sound calls leave the channel table 0x4bb5b0.. and the sound voices
+0x4e5000..0x4e5640 different by design.
+
+Checks: Python and C each 3 x 1000 fuzz trials with 0 mismatches (2249/2249 instructions, the one
+missing branch outcome is the no-road-points exit), real-data runs of the run33 replay (2000 frames,
+start path byte-equal) and of both ghost modes, negative controls caught. In the game: viewer shadow
+19,216 frames, cars and pools equal in every frame (only the sound fields above differ), and a live
+run with the C port to the end of the file.
+
 ## Next
 
 * Physics swap in the game: done (shadow run10, live run11).
@@ -1032,4 +1058,5 @@ and checks the road point and the seed after each call against the clock log.
 * Replay recorder: done (shadow run26, live run27 / run29).
 * Camera: done (shadow run30, live run31).
 * Sound logic: done (shadow run32, live run33, Arizona).
-* Next: replay playback 0x43f8f0.
+* Replay playback: done (viewer shadow + live run35, Arizona replay of run33).
+* Next: see the roadmap in the notes (renderer, front end, network reboot).

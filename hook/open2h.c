@@ -33,6 +33,7 @@
 #include "../engine/recorder.h"
 #include "../engine/camera.h"
 #include "../engine/sound.h"
+#include "../engine/playback.h"
 
 /* ---- engine addresses (n2_arc.exe, German 1.0.4) ---- */
 #define CALL_MENU        0x0044a053u  /* call 0x40ecd0 (stub, returns 1) before the front end */
@@ -577,9 +578,46 @@ static void player_setup(void)
     hlog("scripted player in car 0 (steer sign %.0f): %s", g_steer_sign, ok ? "yes" : "patch failed");
 }
 
+/* [test] Replay=<file> (relative to the game folder): instead of a test race the
+ * game's own replay viewer plays the file (0x43cd20(path, 1), as the game does for
+ * Div\bench.rpy; it loads the level and runs the viewer loop 0x43d570). Its playback
+ * call 0x43e452 is wrapped: the frame goes through the [swap] Playback setting (2 =
+ * shadow), and once the file has played to its end (0x4c01d0 = 1, the viewer would
+ * wait for ESC) or after ExitAfterStep viewer frames the game ends. The viewer's
+ * clock runs on real time, so frame times differ between runs. */
+static unsigned g_view_frames;
+static void __cdecl play_hook(void);
+static int g_swap_play_any;
+
+static void __cdecl replay_frame_hook(void)
+{
+    if (g_swap_play_any == 2)
+        play_hook();
+    else
+        ((void (__cdecl *)(void))0x0043f8f0u)();
+    g_view_frames++;
+    if (*(int *)0x004c01d0u == 1 || (g_exit_after && (int)g_view_frames >= g_exit_after)) {
+        hlog("replay viewer: %u frames, playback frame %d, at end %d, ending the game", g_view_frames,
+             *(int *)0x004bbd90u, *(int *)0x004c01d0u);
+        swap_report();
+        if (g_log) fclose(g_log);
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+}
+
 static int __cdecl test_main(void)
 {
     char track[32], level[40], car[32], path[MAX_PATH];
+    char replay[MAX_PATH];
+    ini_str("Replay", "", replay, sizeof replay);
+    if (replay[0]) {
+        static char rpath[MAX_PATH];
+        g_exit_after = ini_int("ExitAfterStep", 0);
+        lstrcpynA(rpath, replay, MAX_PATH);
+        patch_call(0x0043e452u, 0x0043f8f0u, (void *)replay_frame_hook);
+        hlog("test replay: %s", rpath);
+        return ((int (__cdecl *)(const char *, int))0x0043cd20u)(rpath, 1);
+    }
     ini_str("Track", "Austria", track, sizeof track);
     ini_str("Level", "austria1", level, sizeof level);
     ini_str("Car", "MARK5", car, sizeof car);
@@ -776,7 +814,9 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
             player_poll();
         return 0;
     }
-    if (g_fx_mute)
+    /* pure game routines (no output, only memory the shadow restores) run for real
+       even when muted: 0x4253c0 = car constants (option test 0x448070 + sqrt) */
+    if (g_fx_mute && fn != 0x004253c0u)
         return 0xFFFFFFFFu;
     __asm {
         mov esi, esp
@@ -1384,6 +1424,20 @@ static __declspec(naked) void cs_live_stub(void)
     }
 }
 
+/* [swap] Playback: replay playback (engine/playback.c). 1 = jmp at the entries of the
+ * playback frame 0x43f8f0, its event players 0x4412c0 (skids), 0x4413b0 (clouds),
+ * 0x441610 (objects), 0x4410c0 (sounds) and the lap ghost 0x43bf40 to the C port;
+ * 2 = shadow of the playback frame at its race-loop call 0x421d49 (.data; muted sound
+ * calls make the channel fields differ). Only runs when the playback mode 0x4ba188 is
+ * set (viewer / ghosts), never in a plain test race. */
+#define CALL_PLAYBACK 0x00421d49u
+#define FN_PLAYBACK   0x0043f8f0u
+static int g_swap_play;
+static sh_tab g_sh_play = {"playback_frame"};
+static void __cdecl c_play(uint32_t car, float dt) { (void)car; (void)dt; n2_playback_frame(); }
+static void __cdecl o_play(uint32_t car, float dt) { (void)car; (void)dt; ((void (__cdecl *)(void))FN_PLAYBACK)(); }
+static void __cdecl play_hook(void) { shadow_call(&g_sh_play, c_play, o_play, 0, 0.0f, 0); }
+
 static void swap_setup(void)
 {
     /* mov ecx, [esp+0x10]; mov eax, [road table] */
@@ -1441,6 +1495,20 @@ static void swap_setup(void)
         hlog("[swap] Recorder=2 (shadow of the frame routine)");
         patch_call(CALL_RECORD, FN_RECORD, (void *)rec_hook);
     }
+    g_swap_play = GetPrivateProfileIntA("swap", "Playback", 0, ini);
+    g_swap_play_any = g_swap_play;
+    if (g_swap_play == 1) {
+        hlog("[swap] Playback=1 (C port)");
+        patch_jmp(FN_PLAYBACK, (void *)n2_playback_frame);
+        patch_jmp(0x004412c0u, (void *)n2_playback_skids);
+        patch_jmp(0x004413b0u, (void *)n2_playback_clouds);
+        patch_jmp(0x00441610u, (void *)n2_playback_objects);
+        patch_jmp(0x004410c0u, (void *)n2_playback_sounds);
+        patch_jmp(0x0043bf40u, (void *)n2_playback_lap_ghost);
+    } else if (g_swap_play == 2) {
+        hlog("[swap] Playback=2 (shadow of the playback frame)");
+        patch_call(CALL_PLAYBACK, FN_PLAYBACK, (void *)play_hook);
+    }
     g_swap_snd = GetPrivateProfileIntA("swap", "Sound", 0, ini);
     if (g_swap_snd == 1) {
         hlog("[swap] Sound=1 (C port)");
@@ -1487,6 +1555,8 @@ static void swap_report(void)
         sh_report(&g_sh_rec);
     if (g_swap_snd == 2)
         sh_report(&g_sh_amb);
+    if (g_swap_play == 2)
+        sh_report(&g_sh_play);
     if (g_swap_cam == 2) {
         sh_report(&g_sh_cam);
         hlog("swap camera: locals differ in %u calls", g_cam_loc_bad);
