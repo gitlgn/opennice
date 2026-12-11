@@ -156,11 +156,35 @@ give-items found in std; the physics step (std 0x4273a0, stack frame 0x33c inste
 AI, lap, session start and race function differ, so n2_std is a different compile of the race
 code. The ports are verified against n2_arc only **[v]**.
 
-**Front end**: n2_std's menus are data-driven: a "DLE-Project v4" file (`nice_2.dat`, 678 KB,
-compressed; `loader.dat` for the loading screen) holds dialogs, scenes with hotspots, labels, edit
-fields, tables bound to databases (AutoDB, FahrerDB, StreckenDB, EddiDB), effects with scripts,
-FLI/one-bit animations, videos and a language table; C++ handlers per dialog react to it **[v]**
-strings, file format **open** (not decoded). Text is drawn with GDI TrueType (`CreateFontA`, `TextOutA`).
+**Race code, second look** (whole-function match by float constants, immediates and call counts;
+arc -> std): physics step 0x431a80 -> 0x4273a0, AI 0x429570 -> 0x41f770, lap 0x426ee0 -> 0x41d4e0,
+ranking 0x427520 -> 0x41dac0, pit 0x4290f0 -> 0x41f380, speed plan 0x42ba30 -> 0x4217d0, controls
+0x428340 -> 0x41e780, race set-up 0x423080 -> 0x4198c0, car set-up 0x424c50 -> 0x41b3a0, level
+loader 0x42ec60 -> 0x4246f0, road_segment 0x4169d0 -> 0x40de70, slipstream 0x43a060 -> 0x42e850.
+Findings: (1) car set-up and pit have identical constants, immediates and call counts; race set-up
+has the same floats but other offsets (std keeps the race state in a heap object, `[0x658ae0]`,
+options word at +0x99ac, gravity +0x99c8, grip +0x99ca, set from n2game.opt by 0x45f720).
+(2) std's compiler turns divisions by constants into multiplications by the reciprocal (/4096,
+/256, /255, /3.6, /900, /2400, /3500, /3700, /150, /128, /320, /25.775 in physics, ranking,
+controls, level loader): not bit-identical in general, so arc and std drift apart in the last bits
+even with the same logic. (3) Layout: level loader record stride 0x138 in arc vs 0x134 in std
+(51 uses), physics frame 0x354 vs 0x33c, road_segment locals 156/148 vs 140/132. (4) Constants only
+in std **[i]**: ranking 15000 (default race distance in metres), 70, 100, +-10; AI +-40, -30, 15,
+200; controls an analog-axis scale (~1/32768, 0x43cb10), 8, 15, 0.9; physics 0.9, -0.3, 0.2, 100 in
+the step itself. So std adds at least the distance race and analog input, and maybe AI changes;
+the rest looks like the same algorithms recompiled.
+Equivalence check (later): run std's routine in `tools/x86emu.py` on the state recorded for arc
+with fuzzkit, after translating the state between the two layouts (car struct offsets checked first
+with the car set-up pair, which is known identical); compare per field, counting last-bit
+differences from the reciprocal multiplications apart from real ones; start with lap / pit / car
+set-up (small, near-identical), then ranking, AI and the physics step.
+
+**Front end**: n2_std's menus are data-driven: a "DLE-Project v4" file (`nice_2.dat`, LZW
+compressed; `loader.dat` for the loading screen) holds 78 dialogs with scenes, hotspot masks,
+labels, edit fields, sub-dialog bindings to database tables, one-bit animations, videos, and 29
+embedded tables including the language table; one C++ handler per dialog (`LH_*`) reacts to hotspot
+clicks and opens the next dialog **[v]**. Format in [formats.md](formats.md#nice_2dat-n2_std-front-end-project),
+reader `tools/std_menus.py`, tree in section 7. Text is drawn with GDI TrueType (`CreateFontA`, `TextOutA`).
 
 **Video/audio (n2_std)**: AVIs played through DirectShow multimedia streaming (`CoCreateInstance`,
 IAMMultiMediaStream / IGraphBuilder error strings) **[v]**. Files: `DivAVIs` (MS Video 1, 320x240,
@@ -181,18 +205,14 @@ CARTUNE, CARKIT, ABSTIMMUNG, FABSTIMMUNG, ZSABSTIMMUNG), just-for-fun race (AUSW
 JUSTFORFUNRACE), training (TRAINING, OPTTRAINING: ghost laps), option pages (SPIELOPTIONEN,
 TECHOPTIONEN, OPTIONENRENNEN, OPTRENNEN2..4, RVRENNOPTIONEN, STATOPTIONEN, TABELLENOPTIONEN,
 VERLAUFOPTIONEN), REKORDTABELLE, SUPPORT, multiplayer (MSHAUPTMENUE, MSANMELDUNG, MSMVERBINDUNG,
-MSSPIELMODUS, SESSIONAUSWAHL, SESSIONMITFAHRER). Extra stored data: `n2game.opt` (game options,
-opponent-strength ranges per class), `*.n2u` update requests **[v]** names, contents open.
+MSSPIELMODUS, SESSIONAUSWAHL, SESSIONMITFAHRER). Extra stored data: `n2game.opt` (all game and
+race options, 0x70 bytes, layout in [formats.md](formats.md#n2gameopt-n2_std-game-options)) **[v]**,
+`*.n2u` update requests **[v]** name, contents open.
 **Only in n2_arc**: arcade game with levels and Hall of Fame, time attack best race / best lap screen.
 **Both**: track choice (scenario, variant, mirror/reverse), car choice, options switches, controls,
 replay archive, multiplayer lobby, results.
 
-**Proposed merged tree** **[i]**:
-```
-Start: Career (std championship, save slots) | Arcade (arc levels) | Quick race (arc single /
-std just-for-fun) | Time attack & training (ghosts) | Multiplayer | Replays & records |
-Settings (graphics + sound + view distance: new, from Setup/registry; race options; controls) | Quit
-```
+The merged-menu proposal is in section 8.
 
 ## 6. Usability observations
 
@@ -210,5 +230,100 @@ original backgrounds letterboxed at 4:3; settings page that covers the registry-
 confirmation for delete and quit; grouped options with short help; reuse arcade.txt and the std
 language table for German/English.
 
-Open: decoding `nice_2.dat` (std dialog contents, option labels), the AutoSave field meanings, the
-`+0x1c` naming conflict, the multiplayer flow in detail.
+Open: the AutoSave field meanings, the `+0x1c` naming conflict, the multiplayer flow in detail,
+n2_std transitions driven by code rather than hotspots (after a race, requesters; listed by the
+scanner without a hotspot), n2_std event codes other than 8 (hotspot click) and 18.
+
+## 7. n2_std menu tree (from nice_2.dat)
+
+`tools/std_menus.py <game dir> --exe` prints the tree (dialog -> components with rectangle, text,
+hotspot, bindings, media -> actions); `--json` for tools, `--check` for the consistency checks.
+Size: 25 groups, 78 dialogs (72 with a handler, 74 handlers in the exe), 6204 components,
+76 scenes with a hotspot mask, 1186 hotspots, 184 dialog-open actions found by the scan
+(51 distinct targets, all resolve). Navigation is by hotspot: the scene mask gives the index, the
+handler compares it and opens a dialog by its tree name. Side menus (158x480: main menu, race
+options 1..4, statistics/table options) sit next to a 640x480 content dialog. Hotspot numbers below
+are the mask values; "code" = transition without a hotspot compare (after a race, timers, requesters).
+
+```
+STARTDIALOG (Spielstart)                       title screen with text links
+ ├ 1 single player ─> SPIELMODI                ├ 4 intro videos ─> SPIELINTROS (Eddi, Synetic, thanks: 5..7)
+ ├ 2 multiplayer ─> MSMVERBINDUNG              ├ 9 spectator mode   ├ 10 car editor ─> FAHRZEUGEDIT
+ ├ 11 replay archive ─> REPLAYARCHIV           ├ 13 record tables ─> REKORDTABELLE (14 highscore)
+ └ 15 game options ─> SPIELOPTIONEN
+SPIELMODI: 1 championship (5 new game ─> ANMELDUNG ─> AUSWAHLMS (league) ─> career,
+           6 load game ─> SPIELSTANDMENU), 7 just-for-fun race ─> AUSWRENNMODUS,
+           3 training / time attack ─> TRAINING, 4 nickname entry, 10 back
+AUSWRENNMODUS (race mode): standard race, fox hunting, shoot-out fox hunting, death match
+   ─> FZZULASSUNG (class race, type race, all-class) ─> FKLASSENAUSWAHL (Premium, Classic, Bonsai,
+   Special racer, Shoot-out racer) ─> AUSWAHLJFFRACE (opponents count, strength, grid position;
+   1 track ─> STRECKENAUSWAHL: 4 scenarios x 4 variants, mirrored/reversed) ─> JUSTFORFUNRACE
+   (car choice, 12 ─> MS3DVIEWER) ─> LOADSCREEN ─> race ─> RENNTABLE / AFTERTABLE (code)
+TRAINING (ghost lap / time attack) + side menu OPTTRAINING (transparent ghost, direction, mirror,
+   time of day / weather 8..14); 14 track ─> STRECKENAUSWAHL
+Career main menu HAUPTMENU (side menu): 1 race planning ─> RENNCALC (calendar, 1..8 ─> RENNPLAN
+   ─> RENNWOCHE race weekend ─> RENNSESSION/LOADSCREEN), 7 training, 2 buy car ─> FAHRZEUGKAUF
+   (KAUFOPTIONEN, FAHRZEUGZAHLUNG, FAHRZEUGDATEN, 3DVIEWER), 3 tune-up shop ─> CARTUNE / CARKIT
+   (+FLC variants, ZSABSTIMMUNG extras set-up), 4 set-up ─> FABSTIMMUNG / ABSTIMMUNG, 6 repair
+   ─> FPARKREPARATUR, 5 sell ─> FPVERKAUF, 11 season ─> SAISONSTATISTIK (5 ─> SAISONVERLAUF,
+   6 ─> GEGNERPROFIL), 13 statistics ─> REKORDTABELLE, 14 sponsoring ─> SPONSORING
+   (SPONSORVERTRAG, FIRMENPROFIL), 8 account ─> KONTOAUSZUG, 10 opponents ─> KLASSENGEGNER
+   ─> GEGNERPROFIL, 16 replays, 17 options ─> SPIELOPTIONEN, 18 game menu ─> SPIELSTANDMENU
+   (save/load), 19 car editor, 21 next race (shown when the calendar has one)
+   side menus of race planning: RENNOPT, OPTIONENRENNEN ─ OPTRENNEN2 ─ OPTRENNEN3 ─ OPTRENNEN4
+Multiplayer: MSMVERBINDUNG (6 DirectPlay services) ─> MSANMELDUNG ─> SESSIONAUSWAHL ─> MSSPIELMODUS
+   ─> AUSWRENNMODUS / SESSIONMITFAHRER ─> AUSWAHLSONST ─> STRECKENAUSWAHL ─> race; MSHAUPTMENUE
+   is the multiplayer career side menu (RENNSESSION, RVRENNOPTIONEN)
+Options group (640x480, cross-linked by 32..35, 64 = back to STARTDIALOG): SPIELOPTIONEN,
+   TECHOPTIONEN, SPIELSTEUERUNG, SUPPORT
+Requesters: RTYPSICHER (are you sure), RTYPFRAGE, RTYPFEHLER, EDDIHILFE (Eddi help video),
+   texts from the Requester table; LOG / ERROR windows without handler
+```
+
+**Options in n2_std** (all stored in `n2game.opt`; offsets and the race bit each one feeds in
+formats.md):
+
+| Page | Options (hotspot) |
+|---|---|
+| Game options (SPIELOPTIONEN) | difficulty fixed (1) with percentage (5) or dynamic (2); per-class difficulty for Premium / Classic / Bonsai with league status (3/4) |
+| Tech options (TECHOPTIONEN) | Eddi full-screen animations (8), Eddi game help (9), mouse tooltips (10), sound effects (11), CD music (12) with tracks 1..4 by genre (13..16), restore record table (17) |
+| Controls (SPIELSTEUERUNG) | device: joystick (18), wheel (19), keyboard (20); 15 binding slots (10..24 text `|:SpS_SlotN|`), scroll arrows (1/2, 8/9) |
+| Race options 1 | race length in laps (1/2) or metres (3/4); warm-up (5), time trial (6), nitro booster (7); allowed time of day / weather: morning, day, evening, night, rain, fog, snow (8..14) |
+| Race options 2 | camera outside / bonnet / driver (16..18); full HUD (19), track map (20), rear mirror (21), driver names (22), arrows (23), km/h or mph (24) |
+| Race options 3 | keyboard or joystick/wheel (27), forward/reverse gear keys (28), manual or automatic (29), realistic (30) or arcade (31), gravity (32/33), grip % (34/35), high detail (36), paint effects (37) |
+| Race options 4 | track sounds (40), CD music (41), radio with Eddi (48), tree collision (42), opponents wait (43), replay recording (44), skid marks (45), dust clouds (46) |
+| Training options | transparent ghost (16), reverse direction (17), mirrored (18), conditions (8..14) |
+
+Race options 1..4 plus the training page cover all of n2_arc's 24 switches and 3 numbers;
+n2_std adds the camera default, race length in metres, allowed weather sets, difficulty
+modes, Eddi/tooltip/CD-track choices. There is **no** graphics, resolution or volume page in either
+exe (both use `N2_Setup.exe` / registry); n2_std's "audio/video" extras are the video player
+(intros, Eddi clips, sponsor/tuning AVIs) and the CD-track choice.
+
+## 8. Merged front end proposal (arc + std)
+
+Marks: **A** = only in n2_arc, **S** = only in n2_std, **B** = both (possibly in different form),
+**N** = new.
+
+```
+Start
+├ Career (S: championship league, calendar, race weekend, economy: buy/sell/repair/tune/set-up,
+│   sponsors, opponents, season statistics, account; save slots)
+├ Arcade (A: levels Rookie..Master, plan of races, new cars, Hall of Fame)
+├ Quick race (B: arc single race = std just-for-fun; std adds race modes standard / fox hunting /
+│   shoot-out / death match, class / type / all-class races, opponent count and strength, grid slot)
+├ Time attack & training (B: arc best race / best lap screen + std training options)
+├ Multiplayer (B: arc lobby, std session / co-driver / career-session screens; network rework N)
+├ Replays & records (B: replay archive; S: record tables and highscore; A: Hall of Fame)
+├ Extras (S: intro / Eddi / Synetic videos, car editor, support/credits)
+└ Settings
+   ├ Race (B: arc's 24 switches + laps/strength/gravity = std race options 1..4; S: metres, camera,
+   │   weather sets, difficulty modes)
+   ├ Controls (B: arc 14 bindings, std 15 slots + device choice)
+   ├ Sound & music (S: effects, CD tracks; N: volumes from the registry)
+   ├ Graphics (N: resolution, renderer, view distance from Setup/registry)
+   └ Help (S: Eddi, tooltips)
+```
+Data for the career part comes from nice_2.dat's tables (cars, drivers, tracks, sponsors, tuning
+parts) at run time; the opeNice front end reads them with `std_menus.py`'s `Project` class instead
+of shipping them.

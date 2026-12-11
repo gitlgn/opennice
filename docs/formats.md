@@ -489,6 +489,138 @@ CD filler or copy-protection padding from the original release.
 **To confirm:** log file opens while a race loads (a CreateFile hook in
 the community-patch DLL, or Process Monitor), user-driven.
 
+## `nice_2.dat` (n2_std front-end project)
+
+The career front end of `n2_std.exe` is data-driven. `nice_2.dat` (and the small `loader.dat`
+for the loading screen) is a "DLE-Project" written by Synetic's dialog editor. Reader:
+`tools/std_menus.py` (`--check` re-does the consistency checks below). Addresses are for the
+German GOG `n2_std.exe` 1.0.4.
+
+**Outer layer.** `u8 n` + n characters `DLE-Project v4`; everything after it is one LZW stream
+(reader object 0x4923a0, read method 0x492460): codes are read MSB first from a 32-bit bit buffer
+that is refilled byte by byte, 9 bits wide at the start, at most 14 bits; code 256 resets the
+dictionary (back to 9 bits, next free code 258), 257 ends the stream, the code after a reset is a
+literal; the width grows by one when the next free code reaches the current maximum (2^w - 1).
+A read past the end of the file feeds 0xff bytes. Version tags v2 and v3 are read without the
+LZW layer (0x4612dc..0x46141e); in v4 the decompressed data starts again with `DLE-Project v3`.
+
+**Decompressed layout** (little endian; read by 0x460e70):
+
+| Field | Notes |
+|---|---|
+| u8 n + `DLE-Project v3` | inner tag |
+| u32 | 0x214b (build or format number) |
+| u32 | 0x18a4, stored at project +0xac (meaning open) |
+| u32 name count, u32 string count, u32 record bytes | 132, 16556, 1791210 in the GOG file |
+| names[] | u16 length + Latin-1 bytes (no NUL): property keys such as `VisComp.m_nX` |
+| strings[] | same encoding: every value in the file, deduplicated |
+| record stream | 6-byte records: u16 name index, u32 string index |
+| blobs | one per `(blob)` pair of the table section: u32 size + bytes, nothing after the last |
+
+The record stream is a flat list of key = value pairs (all values are text). Special keys:
+`::Object` = class name, starts an object; `::CLevel` = tree depth (1 project, 2 group, 3 dialog,
+4 component); `::EOP` ends the objects. The editor writes every property of every class into each
+object, so a Label also carries `Picture.*`, `EditField.*` ... with defaults; only the class's own
+keys mean something. Classes in the GOG file: Project 1, Group 25, CoreDialogObj (dialog) 78,
+Scene 76, Label 2711, Picture 1252, SubDialog 868, OneBitAnim 809, Shape 443, EditField 30,
+Video 11, FLI_Anim 4.
+
+Common component keys: `VisComp.m_nID` (unique id), `m_nX/Y/W/H` (640x480 coordinates),
+`m_sTitle` (text), `m_bVisible`, `m_bActivOnStart`, `m_nPOrder1/2` (draw order),
+`m_nAlignmentCode`, shade offset/colour, `m_SoundName`; `DC.*` colours (COLORREF, -1 = none) and
+`m_FontSelectionInfo` (a `[Fonts]` name of `NICE_2.ini`, e.g. "TrueType Crill 10p");
+`Spec.m_NameInTree` (the name code and other objects refer to). Dialog keys: `Dialog.m_Name`,
+`m_sHandlerName` (`LH_*`, the C++ handler), `m_sTable` (database table the dialog shows),
+`m_nTransColor`, `Grid.*` (editor grid). Scene: `m_sScenePicture` (background), `m_sMaskPicture`
+(hotspot mask), `m_sHotSpotID` (key into the hotspot tooltip table). SubDialog: `m_sTable`,
+`m_sGuard` (condition), `m_sComps` (`(1=name),(2=name)...`: components shown or hidden together,
+`m_hideOnNull` when the table is empty). Media keys: `Picture.m_sPicture`, `Video.m_sName`,
+`FLIAnim.m_FLINAME`, `OneBitAnim.*` (frame grid of a strip picture).
+
+Text in titles: `|n|` = row n of the language table; `|Field.Table|` = a field of the current
+record of a database table; `|:Name|` = a program variable set by the handler; `@@a & b` =
+concatenation. The language table is named in `Project.m_ProjektParam`
+(`(lang_table=GERMAN)(lang_index=Index)(lang_text=AusgabeText)...`).
+
+**Table section** (after `::EOP`): `base.m_nTable` (29), `base.m_nHSize`, then per table
+`tbl.*` (Name, m_nProperties, m_nRecords, m_nRecordSize, m_nCursorPos, ...), two `(blob)` pairs
+(name, size) for `tbl.m_Image` (records x record size bytes) and `tbl.m_Image2`, and one
+`prop.*` group per field (m_sName, m_OffsetInImage, m_nMaxSize, m_eType: 10 = NUL-terminated
+text, 2/3/7 = integers of m_nMaxSize bytes), separated by `::seq_end`. Tables in the GOG file
+include the language table (2013 rows), `AutoDB`, `FahrerDB`, `StreckenDB`, `Tuningteile`,
+`Sponsoren`, `EddiDB`, `EreignisMedien` (media per dialog and action), `Requester`,
+`Rekorde` and `{intern:hotspots}` (Key = scene hotspot id, Index, MainText/SubText tooltips with
+fonts and colours); the others are empty templates the game fills at run time.
+
+**Hotspots and actions** (engine, not in the file). A Scene's mask picture is an 8-bit colour-
+mapped TGA (inside `<folder>\<folder>.SYN`) at a quarter of the scene size (40x120 for a 158x480
+side menu); the pixel value under the mouse is the hotspot index (0 = none). A click posts event
+8 with the hotspot index at event +0x10 to the dialog's handler. Handlers are found through the
+table at 0x582e68 ({char *LH name, handler object}, 74 entries); the handler's vtable slot 5 is its
+event function. A handler opens another dialog with 0x474280 (dialog tree name, source file,
+line; looks up `Spec.m_NameInTree`) and posts message 0x11 with it (0x4b6be0). So the links
+between dialogs are code: `std_menus.py --exe` recovers them by scanning the event functions
+(compare of event +8 / +0x10, then the dialog name pushed for 0x474280). **[v]** for the hotspot
+mapping (every main-menu hotspot opens the dialog its label names); the scan is heuristic
+(linear order of compares), shared handlers report the union of their dialogs' actions.
+
+**Checks** (`--check`): name/string/record counts consumed exactly as the loader's three loops
+read them; the blobs end exactly at the end of the data; 78 dialogs, levels 1/25/78/6204;
+every table image = records x record size; all 76 named masks found; 72 of the 74 handler names
+are used by dialogs and all have an event function; all 51 dialog names the scan recovers resolve (4 opens pass the name in a register)
+to a dialog `Spec.m_NameInTree`.
+
+## `n2game.opt` (n2_std game options)
+
+The `N2GameOptions` object at 0x65c350 (`N2Logik\N2GameOptions.cpp`), written whole: 0x70 bytes
+(save around 0x47e9d9, load near 0x47e8ee). Defaults 0x47df40. Offsets, with the option page and
+hotspot that sets them and the options-word bit 0x45f720 derives for the race (same bits as
+n2_arc's options word, see menus.md):
+
+| Off | Type | Default | Set by (page, hotspot) | Race use |
+|---|---|---|---|---|
+| +0x00 | u32 | 0x2412 | | magic / version |
+| +0x04 | u8 | 1 | race options 1: laps (1) / distance (3) | race length mode |
+| +0x08 | u32 | 3 | laps field (2) | laps |
+| +0x0c | u32 | 15000 | metres field (4) | distance |
+| +0x10 | u8 | 1 | game options: fixed (1) / dynamic (2) difficulty | |
+| +0x14 | u32 | 100 | fixed difficulty % (5) | |
+| +0x18..+0x24 | u32 x 4 | 66, 64, 62, 66 | | **[i]** per-class values |
+| +0x28 | u8 | 0 | race options 1: warm-up (5) | 0x1000000 (0x800000 always) |
+| +0x29 | u8 | 0 | time trial (6) **[i]** | |
+| +0x2a | u8 | 1 | nitro booster (7) | read elsewhere (0x45eb86) |
+| +0x2b..+0x30 | u8 x 6 | 1 | morning, day, evening, night, rain, fog (8..13) | allowed conditions **[i]** |
+| +0x31 | u8 | 1 | snow (14) **[i]** | |
+| +0x34 | u32 | 2 | | -> race block +0x99c2 **[i]** |
+| +0x35..+0x37 | | | race options 2: outside / bonnet / driver view (16..18) **[i]** | |
+| +0x38 | u8 | 1 | full HUD (19) | 0x200 |
+| +0x39 | u8 | 1 | track map (20) | 0x8 |
+| +0x3a | u8 | 1 | rear mirror (21) | 0x10 |
+| +0x3b | u8 | 1 | driver names (22) | 0x4 |
+| +0x3c | u8 | 1 | arrows (23) | 0x80 |
+| +0x3d | u8 | 1 | km/h (24); 0 = mph | 0x400 when 0 |
+| +0x3e | u8 | 1 | controls page (event 15) **[i]** | |
+| +0x3f | u8 | 0 | race options 3: gear keys forward/reverse (28) | 0x10000 |
+| +0x40 | u8 | 1 | automatic gearbox (29) | 0x100 |
+| +0x41 | u8 | 0 | realistic (30) / arcade (31) | 0x80000 |
+| +0x44 | u32 | 180 | gravity (32/33) | -> +0x99c8 |
+| +0x48 | u32 | 100 | grip % (34/35) | -> +0x99ca |
+| +0x4c | u8 | 1 | high detail (36) | 0x20 |
+| +0x4d | u8 | 1 | paint effects (37) | 0x800 |
+| +0x4e | u8 | 1 | race options 4: track sounds (40) | 0x8000 |
+| +0x4f | u8 | 1 | CD music (41) | 0x4000 |
+| +0x50 | u8 | 0 | tree collision (42) | 0x2 |
+| +0x51 | u8 | 1 | opponents wait (43) | 0x2000 |
+| +0x52 | u8 | 1 | replay recording on/off (44) | 0x1 |
+| +0x53 | u8 | 1 | skid marks (45) | 0x200000 |
+| +0x54 | u8 | 1 | dust clouds (46) | 0x100000 |
+| +0x58, +0x5c, +0x60 | u32 x 3 | 50 | game options (3/4) | per-class difficulty % **[i]** |
+| +0x64 | u8 | (not set) | radio with Eddi (48) | 0x400000 |
+| +0x65..+0x68 | u8 x 4 | 1 | tech options: Eddi full-screen (8), Eddi help (9), mouse tooltips (10), sound effects (11) | front end |
+| +0x69..+0x6c | u8 x 4 | 1 | CD music and tracks 1..4 (12..16) **[i]** | |
+
+Damage (0x20000) is always set by 0x45f720. The word goes to `[0x658ae0] + 0x99ac`.
+
 ## Original tools (Synetic)
 
 Synetic released a track editor (`n2_stredit2.exe`, shipped with each
