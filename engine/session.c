@@ -14,6 +14,7 @@
 #include "items_proj.h"
 #include "tail_fx.h"
 #include "tail_misc.h"
+#include "sound.h"
 
 #define OPTS        0x4d3e14u     /* the menu's race options */
 #define MODE        0x4ab894u
@@ -24,6 +25,8 @@
 #define PLAYER      0x4ab8c0u
 #define FL          0xa8u
 #define CAR(c)      (CARS + CAR_SIZE * (uint32_t)(c))
+
+static n2_cam_loc g_loc;                                 /* what the sound block keeps during a race */
 
 static void zero(const uint32_t *a, int n) { while (n--) n2_put_u32(a[n], 0); }
 #define ZERO(list)  zero(list, (int)(sizeof list / sizeof *list))
@@ -123,6 +126,7 @@ void n2_session_start(int autopilot)                     /* 0x41e710..0x41edc1 *
     if (n2_i32(0x4d82ac) < 0)
         n2_put_u32(0x4d5180, 0);
     r = n2_rand() % 25;
+    memset(&g_loc, 0, sizeof g_loc);
     ZERO(clear);
     n2_put_f32(0x4ab800, (((double)n2_i32(LAPS) - r * -0.01) - -0.5) * n2_f32(0x4af530));     /* no pit stop after this */
     n2_put_u32(END_CLOCK, 0xc09fae14u);                  /* -4.99 s */
@@ -285,6 +289,65 @@ static void drivers(void)                                /* 0x41fbe5..0x41ff53 *
     }
 }
 
+static uint32_t snd(uint32_t sound, uint32_t mode, float vol)
+{
+    uint32_t a[4];
+    a[0] = sound, a[1] = 0, a[2] = mode;
+    memcpy(&a[3], &vol, 4);
+    return n2_fx(0x452540, 4, a);
+}
+
+static void car_damage(void)                             /* 0x421a03..0x421cc5: what damage at 100 % does, announcements */
+{
+    int c, k, n = n2_i32(CAR_COUNT), cam = n2_i32(0x4af498);
+    uint32_t word = n2_u32(OPTS + 0x28);
+    for (c = 0; c < n; c++) {
+        uint32_t a = CAR(c), fl = n2_u32(a + FL), was = fl;
+        double worst = 0;
+        for (k = 0; k < 12; k++) {
+            uint32_t d = a + 0x514 + 4u * (uint32_t)k;
+            double v = n2_f32(d);
+            if (fl & 0x80000 || n2_u32(0x4d465c) || !(word & 0x20000) || n2_u32(0x4ba188) || n2_i32(MODE) == 1) {
+                n2_put_u32(d, 0);
+                continue;
+            }
+            if ((k == 0 || k == 4 || k == 8) && v > worst)
+                worst = v;
+            if (!(v >= 1.0))
+                continue;
+            if (k == 1 && (fl & 0x18000) != 0x18000) {   /* a tyre bursts */
+                uint32_t r[6];
+                float far_off = 40, vol = 1;
+                n2_put_u32(a + FL, fl |= 0x18000);
+                snd(6, 1, c == cam ? 1.0f : 0.5f);
+                if (c == cam)
+                    n2_put_f32(0x4ab880, 4.0), n2_put_u32(0x4ab808, 0x46d7a0);
+                r[0] = 6, r[1] = n2_u32(a + 0xac), r[2] = n2_u32(a + 0xb0), r[3] = n2_u32(a + 0xb4);
+                memcpy(&r[4], &far_off, 4), memcpy(&r[5], &vol, 4);
+                n2_fx(0x43b610, 6, r);
+            } else if (k == 0 || k == 4 || k == 8) {     /* out of the race */
+                n2_put_u32(a + FL, fl |= 0x20000);
+                if (c == cam)
+                    n2_put_u32(0x4990c0, 1);
+            }
+            n2_put_f32(d, 1.0);
+        }
+        if (worst > 1.0)
+            worst = 1.0;
+        if (!(word & 0x400000))
+            continue;
+        if ((was ^ fl) & 0x20000 && c == cam && n2_i32(MODE) != 4) {
+            snd(0x18, 3, 1);
+            n2_put_f32(a + 0x4e0, 1.0);
+        } else if (n2_f32(TIME) > 1.0 && c == cam && n2_i32(MODE) == 0 && worst >= 0.8) {
+            double level = worst >= 0.95 ? 0.95 : 0.8;
+            if (n2_f32(a + 0x4e0) < level && (int32_t)snd(level > 0.9 ? 0x17 : 0x19, 3, 1) >= 0)
+                n2_put_f32(a + 0x4e0, worst);
+        } else if (!(n2_f32(TIME) > 1.0 && c == cam && n2_i32(MODE) == 0))
+            n2_put_f32(a + 0x4e0, worst);
+    }
+}
+
 static void after_physics(void)                          /* 0x41ffc2..0x4219d1 */
 {
     int c, n = n2_i32(CAR_COUNT);
@@ -299,6 +362,8 @@ static void after_physics(void)                          /* 0x41ffc2..0x4219d1 *
         n2_lap_update(a);
     }
     n2_ranking();
+    if (n2_u32(0x46f5dc))
+        n2_car_sounds(&g_loc);
     n2_dust_frame();
     n2_spark_frame();
     n2_item_frame();
@@ -316,6 +381,9 @@ static void after_physics(void)                          /* 0x41ffc2..0x4219d1 *
     if (n2_i32(MODE) != 4)
         for (c = 0; c < n; c++)
             n2_pit_stop(CAR(c));
+    car_damage();
+    if (n2_u32(0x46f5dc))
+        n2_ambient_frame(n2_u32(CAR(n2_i32(0x4af498)) + 0xec));
 }
 
 void n2_race_frame(double dt)

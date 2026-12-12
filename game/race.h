@@ -13,7 +13,7 @@ typedef struct {
     char track[12], level[12];
     int weather, laps, strength, damage, items, ncars;
     int autopilot;                       /* no player: the computer drives car 0 as well */
-    int manual_gears;
+    int manual_gears, sound, word;       /* word: option bits for tools/native_check.py (autopilot 2) */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
     int grid[RACE_CARS];                 /* starting place, 1 = front */
@@ -35,6 +35,13 @@ int race_step(const race_input *in);     /* one step of 1 / RACE_RATE s; 0 when 
 void race_eye(int car, float *height, float *forward);   /* where the camera on the bonnet sits */
 int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */
 void race_stand(int car, race_standing *out);
+
+/* sound: the race's steps make it themselves; a recording is played with race_hear after race_stage */
+void race_volumes(int own, int others, int track, int speaker);      /* 0 .. 100, announcements on or off */
+void race_ears(const float *pos, const float *right, const float *up, const float *fwd);
+const char *race_stage(const char *game_dir, const n2d_replay *r);   /* engine, track and cars for a recording from a file */
+void race_hear(const n2d_replay *r, double frame, int car, int inside, float dt);     /* inside: the camera travels with the car */
+
 float race_clock_left(void);             /* > 0: seconds until the start */
 int race_over(void);                     /* the player (or everybody) has finished */
 const char *race_error(void);

@@ -9,10 +9,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "race.h"
+#include "audio.h"
 #include "../engine/world.h"
 #include "../engine/items_ai.h"
 #include "../engine/items_fire.h"
 #include "../engine/race.h"
+#include "../engine/road.h"
+#include "../engine/sound.h"
 
 /* ---- the engine's 32-bit address space, used from address 0 of a reserved range ---- */
 #define SPACE     0x80000000u
@@ -66,7 +69,7 @@ bad:
 
 /* ---- what the engine calls: the rest of the original program ---- */
 static n2d_replay *g_rec;
-static int g_room, g_skid_room, g_cloud_room, g_spark_room;
+static int g_room, g_skid_room, g_cloud_room, g_spark_room, g_noise_room;
 static race_input g_in;
 static int g_before;                                     /* keys of the step before */
 static const char *g_error;
@@ -113,10 +116,100 @@ static void add_cloud(uint32_t p)                        /* 0x43b8d0 */
     c->angle = (float)n2_f32(p + 0x28), c->spin = (float)n2_f32(p + 0x2c), c->color = n2_u16(p + 2);
 }
 
+static void add_noise(float range, float volume, const uint32_t *pos, int sound, int channel, int c)      /* 0x43b610, 0x43b6b0 */
+{
+    n2d_noise *o = grow(g_rec->noise, &g_noise_room, g_rec->nnoises + 1, sizeof *o);
+    if (!o)
+        return;
+    g_rec->noise = o;
+    o += g_rec->nnoises++;
+    memset(o, 0, sizeof *o);
+    o->time = now(), o->range = range, o->volume = volume, o->sound = sound, o->channel = channel, o->car = c;
+    if (pos)
+        memcpy(o->pos, pos, 12);
+}
+
+/* ---- sound: the engine's handles count the files it found, as in the original ---- */
+static int g_sound, g_handle[1024], g_nhandle, g_away;   /* g_away: the camera does not travel with the car */
+static float g_volume[3] = {1, 1, 1}, g_ear[12];
+static int g_speaker, g_around, g_call;                  /* the track's sounds are made now; its single call */
+static double g_heard;                                   /* recordings: time of the last frame */
+static int g_channel[32], g_inside;                      /* voices of the recording's channels, + 1 */
+
+int n2_load_sample(const char *path, int always)
+{
+    int s = g_sound == 1 ? audio_load(path) : -1;
+    if (g_sound == 2) {                                  /* for checks: only whether the file is there */
+        uint8_t *b = n2d_load(path, NULL);
+        s = b ? 0 : -1;
+        free(b);
+    }
+    if ((s < 0 && !always) || g_nhandle == 1024)
+        return -1;
+    g_handle[g_nhandle] = s;
+    return g_nhandle++;
+}
+
+static float fl(uint32_t v) { float f; memcpy(&f, &v, 4); return f; }
+
+static uint32_t sound_call(uint32_t fn, const uint32_t *a)
+{
+    static const float still[3];
+    int c = (int)a[0];
+    switch (fn) {
+    case 0x452540: case 0x452580:
+        if (c < 0 || c >= g_nhandle || g_handle[c] < 0)
+            return 0xffffffffu;
+        c = audio_play(g_handle[c], a[1] != 0, (int)a[2], fn == 0x452540 ? fl(a[3]) : 0);
+        g_call = g_around && !a[1] ? c : -1;
+        return (uint32_t)c;
+    case 0x452760: audio_stop(c); break;
+    case 0x4527b0: audio_range(c, fl(a[1])); break;
+    case 0x452800:                                       /* the original forgets its volume setting for single calls */
+        audio_volume(c, c == g_call ? fl(a[1]) * g_volume[2] : fl(a[1]));
+        break;
+    case 0x452890: audio_pan(c, fl(a[1])); break;
+    case 0x452900: audio_pitch(c, fl(a[1])); break;
+    case 0x4529a0: audio_mode(c, (int)a[1]); break;
+    case 0x452b70: audio_place(c, (const float *)(a + 1), (const float *)(a + 4)); break;
+    case 0x452a20: g_around = 1, audio_listener(g_ear, g_ear + 3, g_ear + 9, g_away ? still : (const float *)(a + 4)); break;
+    case 0x452c90: g_around = 0, g_call = -1, audio_update(); break;
+    case 0x4522f0: audio_echo(a[0] != 0); break;
+    default: return 0xffffffffu;
+    }
+    return 0;
+}
+
+static void volumes(void)
+{
+    uint32_t word;
+    if (!n2_base || !n2_i32(CAR_COUNT))
+        return;
+    word = n2_u32(0x4d3e3c) & ~0x400000u;
+    n2_put_f32(0x4c16f8, g_volume[0]), n2_put_f32(0x4c3100, g_volume[1]), n2_put_f32(0x4c3188, g_volume[2]);
+    n2_put_u32(0x4d3e3c, word | (g_speaker ? 0x400000u : 0));
+}
+
+void race_volumes(int own, int others, int track, int speaker)
+{
+    g_volume[0] = own / 100.0f, g_volume[1] = others / 100.0f, g_volume[2] = track / 100.0f, g_speaker = speaker;
+    if (g_sound == 1)
+        volumes();
+}
+
+void race_ears(const float *pos, const float *right, const float *up, const float *fwd)
+{
+    memcpy(g_ear, pos, 12), memcpy(g_ear + 3, right, 12), memcpy(g_ear + 6, up, 12), memcpy(g_ear + 9, fwd, 12);
+}
+
 uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
 {
-    (void)n;
+    static const uint32_t none[8];
+    if (fn >= 0x4522f0 && fn < 0x453000)
+        return g_sound == 1 ? sound_call(fn, n ? a : none) : 0xffffffffu;
     switch (fn) {
+    case 0x43b610: if (g_rec) add_noise(fl(a[4]), fl(a[5]), a + 1, (int)a[0], -1, 0); break;
+    case 0x43b6b0: if (g_rec && (int)a[1] >= 0) add_noise(60, 1, NULL, (int)a[0], (int)a[1], (int)a[2]); break;
     case 0x42c0f0: n2_ai_items(a[0]); return 0;
     case 0x442b50: n2_item_fire((int)a[0]); return 0;
     case 0x44bf30: return 0;                             /* network: nobody there */
@@ -254,6 +347,7 @@ static int record(void)                                  /* one frame of the rec
         for (j = 0; j < 4; j++)
             q->wheel[j][0] = (float)n2_f32(a + 0x190 + 4u * (uint32_t)j), q->wheel[j][1] = (float)n2_f32(a + 0x154 + 4u * (uint32_t)j);
         q->steer = (float)n2_f32(a + 0x17c), q->brake = (float)n2_f32(a + 0x22c);
+        q->rpm = (float)n2_f32(a + 0x224), q->throttle = (float)n2_f32(a + 0x278), q->slip = (float)n2_f32(a + 0x1a8);
     }
     if (!r->nframes)
         r->spark_at[0] = 0;
@@ -295,7 +389,7 @@ static const char *set_up(const char *dir, const race_options *o)
     if (o->items)
         word |= 0x40;
     if (o->autopilot == 2)                               /* the set-up tools/native_check.py compares with */
-        word = 0;
+        word = (uint32_t)o->word;
     put_name(0x4d3e14, o->track), put_name(0x4d3e20, o->level);
     n2_put_i16(0x4d3e30, (int16_t)o->weather), n2_put_i16(0x4d3e34, (int16_t)o->laps);
     n2_put_u32(0x4d3e3c, word), n2_put_i16(0x4d3e50, (int16_t)o->strength);
@@ -324,6 +418,14 @@ static const char *set_up(const char *dir, const race_options *o)
     for (c = 0; c < o->ncars; c++)
         if (n2_add_car(c) < 0)
             return "a car cannot be loaded for the race";
+    n2_put_u32(0x46f5dc, g_sound != 0);
+    if (g_sound) {
+        char folder[12];
+        snprintf(folder, sizeof folder, "%s", o->track);
+        if (g_sound == 1)
+            volumes();
+        n2_load_sounds(folder, level);
+    }
     if (o->autopilot == 2)
         n2_put_u32(0x4ab8c0, 0xffffffffu);
     else
@@ -339,7 +441,10 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
     int c;
     g_rec = NULL, g_error = NULL;
-    g_room = g_skid_room = g_cloud_room = g_spark_room = g_before = 0;
+    g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_before = 0;
+    audio_silence();
+    g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;
+    memset(g_channel, 0, sizeof g_channel);
     memset(&g_in, 0, sizeof g_in);
     if (o->ncars < 1 || o->ncars > RACE_CARS)
         return g_error = "wrong number of cars";
@@ -384,6 +489,107 @@ int race_step(const race_input *in)
         g_error = "the race broke off: the engine left its memory";
     }
     return !g_error && !n2_i16(0x4ab838u + 2u * (uint32_t)n2_i16(0x4d3e40));
+}
+
+/* ---- a recording's sound ---- */
+
+const char *race_stage(const char *dir, const n2d_replay *r)
+{
+    race_options o = {0};
+    int c;
+    snprintf(o.track, sizeof o.track, "%s", r->track), snprintf(o.level, sizeof o.level, "%s", r->level);
+    o.laps = 3, o.strength = 100, o.autopilot = 1, o.seed = 1, o.sound = 1, o.ncars = r->ncars;
+    for (c = 0; c < r->ncars && c < RACE_CARS; c++)
+        o.car[c] = r->driver[c], o.grid[c] = c + 1;
+    return race_start(dir, &o, NULL);
+}
+
+static int nearest(const float *p)
+{
+    uint32_t r = n2_u32(ROAD_BASE);
+    double best = 1e30;
+    int i, at = 0;
+    for (i = 0; i < n2_i32(ROAD_COUNT); i++, r += ROAD_SIZE) {
+        double x = n2_f32(r) - p[0], y = n2_f32(r + 4) - p[1], z = n2_f32(r + 8) - p[2], d = x * x + y * y + z * z;
+        if (d < best)
+            best = d, at = i;
+    }
+    return at;
+}
+
+static void stop(uint32_t a)
+{
+    if (n2_i32(a) >= 0)
+        audio_stop(n2_i32(a));
+    n2_put_u32(a, 0xffffffffu);
+}
+
+static void play_recording(const n2d_replay *r, double frame, int follow, int inside, float dt)
+{
+    int i = (int)frame, c, k, rate = r->rate ? r->rate : 15, state[32];
+    float t = (float)(frame - i);
+    double time, step;
+    if (i >= r->nframes - 1)
+        i = r->nframes - 2, t = 1;
+    time = (r->tick[i] + t) / (double)rate, step = time - g_heard;
+    if (inside != g_inside)                              /* the squealing tyres change between here and there */
+        for (c = 0; c < r->ncars; c++)
+            stop(car(c) + 0x738);
+    g_inside = inside, g_away = !inside;
+    n2_put_f32(0x4d404c, dt);
+    n2_put_u32(0x4af498, (uint32_t)follow), n2_put_u32(0x4c01dc, !inside), n2_put_u32(0x4d4664, !inside);
+    for (c = 0; c < r->ncars; c++) {
+        const n2d_pose *a = &r->pose[(size_t)i * r->ncars + c], *b = a + r->ncars;
+        uint32_t o = car(c);
+        float p[3], v[3], far_off = 0;
+        for (k = 0; k < 3; k++)
+            p[k] = a->pos[k] + (b->pos[k] - a->pos[k]) * t, v[k] = (b->pos[k] - a->pos[k]) * 0.1f * rate, far_off += fabsf(v[k]);
+        if (far_off > 250)
+            v[0] = v[1] = v[2] = 0;                      /* a jump in the recording */
+        n2_wr(o + 0xac, p, 12), n2_wr(o + 0x114, v, 12);
+        n2_put_f32(o + 0x224, a->rpm + (b->rpm - a->rpm) * t), n2_put_f32(o + 0x278, a->throttle + (b->throttle - a->throttle) * t);
+        n2_put_f32(o + 0x1a8, a->slip + (b->slip - a->slip) * t), n2_put_f32(o + 0x248, 0);
+        n2_put_u32(o + 0xec, (uint32_t)(step < 0 || step > 0.5 ? nearest(p) : n2_road_segment(p[0], p[1], p[2], n2_i32(o + 0xec))));
+    }
+    for (k = 0; k < 32; k++)
+        state[k] = -1;
+    for (k = 0; k < r->nnoises && r->noise[k].time <= time; k++) {
+        const n2d_noise *e = &r->noise[k];
+        if (e->channel >= 0 && e->channel < 32)
+            state[e->channel] = e->sound < 0 || e->car < 0 || e->car >= r->ncars ? -1 : k;
+        else if (e->channel < 0 && e->time > g_heard && step < 0.5 && e->sound >= 0 && e->sound < g_nhandle) {
+            static const float still[3];
+            int v = audio_play(g_handle[e->sound], 0, AUDIO_PLACED, e->volume);
+            audio_place(v, e->pos, still), audio_range(v, e->range);
+        }
+    }
+    for (k = 0; k < 32; k++) {
+        const n2d_noise *e = state[k] < 0 ? NULL : &r->noise[state[k]];
+        if (e && !g_channel[k] && e->sound < g_nhandle) {
+            g_channel[k] = audio_play(g_handle[e->sound], 1, AUDIO_PLACED, 1) + 1;
+            audio_range(g_channel[k] - 1, 60);
+        } else if (!e && g_channel[k])
+            audio_stop(g_channel[k] - 1), g_channel[k] = 0;
+        if (e && g_channel[k]) {
+            float at[6];
+            n2_rd(car(e->car) + 0xac, at, 12), n2_rd(car(e->car) + 0x114, at + 3, 12);
+            audio_place(g_channel[k] - 1, at, at + 3);
+        }
+    }
+    g_heard = time;
+    n2_ambient_frame(n2_u32(car(follow) + 0xec));
+}
+
+void race_hear(const n2d_replay *r, double frame, int follow, int inside, float dt)
+{
+    if (g_sound != 1 || g_error || !n2_base || r->nframes < 2 || r->ncars != n2_i32(CAR_COUNT) || follow >= r->ncars)
+        return;
+    __try {
+        play_recording(r, frame, follow, inside, dt);
+    } __except (guard(GetExceptionCode())) {
+        g_sound = 0;
+        audio_silence();
+    }
 }
 
 void race_stand(int c, race_standing *o)

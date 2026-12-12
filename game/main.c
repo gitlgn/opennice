@@ -21,6 +21,7 @@
 #include "data.h"
 #include "draw.h"
 #include "menu.h"
+#include "audio.h"
 #include "race.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -986,9 +987,12 @@ static n2d_replay *standing_car(const char *code, int paint, int point)
 /* ---- what is on the screen ---- */
 static char g_now_track[24], g_now_level[24];
 
+static int g_stage;                                      /* the engine is set up for the sounds of g_rep */
+
 static void leave_replay(void)
 {
     int i;
+    g_stage = 0;                                         /* its sounds stay: a race has started its engines already */
     for (i = 0; i < 16; i++)
         draw_mesh_free(g_car[i].body), draw_mesh_free(g_car[i].wheel);
     memset(g_car, 0, sizeof g_car);
@@ -1034,8 +1038,11 @@ static int open_replay(const char *file)
         fprintf(stderr, "cannot read the replay\n");
         return 0;
     }
-    printf("replay: %s, %d cars, %d frames\n", r->level, r->ncars, r->nframes);
-    return show_replay(r);
+    printf("replay: %s, %d cars, %d frames, %d sounds\n", r->level, r->ncars, r->nframes, r->nnoises);
+    if (!show_replay(r))
+        return 0;
+    g_stage = r->ncars <= RACE_CARS && !race_stage(g_game_dir, r);       /* without it the replay is silent */
+    return 1;
 }
 
 /* behind the menus: the chosen track with the chosen car standing on it */
@@ -1043,6 +1050,7 @@ static int menu_scene(void)
 {
     const menu_level *l = &g_levels[g_set.track];
     g_play = 0, g_pause = 0;
+    audio_silence(), audio_music(NULL);
     leave_replay();
     return show_track(l->dir, l->level) && show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point));
 }
@@ -1054,6 +1062,19 @@ static double g_left;                                    /* time not simulated y
 static double g_after;                                   /* seconds since the player is through */
 static float g_wheel;
 static int g_demo;                                       /* the computer drives the player's car too (--race) */
+
+static const char *music_folder(void)
+{
+    static char path[300];
+    snprintf(path, sizeof path, "%s\\Music", g_game_dir);
+    return path;
+}
+
+static void volumes(void)
+{
+    audio_levels(g_set.effects, g_set.music);
+    race_volumes(100, g_set.others, g_set.track_sounds, g_set.speaker);
+}
 
 static int start_race(void)
 {
@@ -1069,7 +1090,7 @@ static int start_race(void)
     leave_replay();
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
     o.weather = weather[g_set.weather], o.laps = g_set.laps, o.strength = g_set.strength, o.damage = g_set.damage;
-    o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
+    o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     for (i = 0; i < g_ncars; i++)
         same += g_cars[i].klass == klass;
     for (k = 0; k < o.ncars; k++) {
@@ -1091,7 +1112,8 @@ static int start_race(void)
         return 0;
     }
     memset(g_down, 0, sizeof g_down);
-    g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0;
+    audio_music(music_folder());
+    g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0;
     if (g_view != VIEW_HOOD)
         g_view = VIEW_CHASE;
     return 1;
@@ -1190,7 +1212,7 @@ static int g_stale;
 
 static void act(int what)                                /* what a menu entry asks for */
 {
-    if (what != MENU_NOTHING && what != MENU_TRACK && what != MENU_LOOK && what != MENU_PICTURE && g_stale)
+    if (what != MENU_NOTHING && what != MENU_TRACK && what != MENU_LOOK && what != MENU_PICTURE && what != MENU_SOUND && g_stale)
         g_stale = 0, menu_scene();
     switch (what) {
     case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
@@ -1201,6 +1223,7 @@ static void act(int what)                                /* what a menu entry as
         if (g_window && g_set.full != g_full)
             fullscreen(g_window);
         break;
+    case MENU_SOUND: volumes(); break;
     case MENU_RIDE: g_view = VIEW_RIDE, g_ride = 0, g_play = 1, g_menu = g_pause = 0; break;
     case MENU_REPLAY:
         if (open_replay(menu_replay()))
@@ -1242,6 +1265,8 @@ static void step(double dt)                              /* time passes */
         return;
     } else if ((!g_menu && !g_pause) || (g_menu && g_raced))      /* behind the result the race runs again */
         g_frame += dt * rate(), g_ride += dt * 8;
+    if (g_stage && g_play && !g_menu && !g_pause)
+        race_hear(g_rep, min(g_frame, g_rep->nframes - 1), g_follow, g_view == VIEW_CHASE || g_view == VIEW_HOOD, (float)dt);
     if (g_frame >= (g_rep ? g_rep->nframes - 1 : 0))
         g_frame = 0;
     if (g_level && g_ride >= g_level->nroad)
@@ -1253,6 +1278,7 @@ static void picture(draw_view *v, const char *note)
     if (!g_level)
         return;
     camera(v, g_frame);
+    race_ears(v->eye, v->right, v->up, v->fwd);
     draw_scene(v, g_frame);
     if (g_live)
         dashboard();
@@ -1410,6 +1436,8 @@ static void run(HWND h, draw_view *view)
         QueryPerformanceCounter(&b);
         dt = (double)(b.QuadPart - a.QuadPart) / f.QuadPart, a = b;
         dt = dt > 0.1 ? 0.1 : dt;                        /* loading a track is no driving time */
+        audio_pause(IsIconic(h) || g_menu || !g_play || (g_pause && !g_live));
+        audio_music_step();
         if (IsIconic(h)) {
             Sleep(50);
             continue;
@@ -1435,6 +1463,7 @@ static void run(HWND h, draw_view *view)
         }
     }
     settings_save();
+    audio_quit();
 }
 
 static int is_game(const char *dir)
@@ -1467,7 +1496,7 @@ static int ask_game(char *dir)                           /* first start: where i
 
 /* for tools/native_check.py: a race of computer drivers without a window. The engine's memory goes to <file>.0 (before
  * the first step) and <file>.1 (at the end) */
-static int check_race(const char *dir, const char *track, const char *level, char *cars, int steps, const char *file)
+static int check_race(const char *dir, const char *track, const char *level, char *cars, int steps, const char *file, long long word)
 {
     race_options o = {0};
     n2d_replay rec;
@@ -1476,6 +1505,7 @@ static int check_race(const char *dir, const char *track, const char *level, cha
     LARGE_INTEGER f, a, b;
     int i;
     snprintf(o.track, sizeof o.track, "%s", track), snprintf(o.level, sizeof o.level, "%s", level);
+    o.word = (int)(word & 0xffffffffu), o.sound = word & 0x8000 ? 2 : 0;
     o.laps = 3, o.strength = 100, o.autopilot = 2, o.seed = 0x12345;
     for (c = strtok(cars, ","); c && o.ncars < RACE_CARS; c = strtok(NULL, ","), o.ncars++)
         snprintf(o.car[o.ncars].car, sizeof o.car[0].car, "%s", c), o.grid[o.ncars] = o.ncars + 1;
@@ -1522,9 +1552,39 @@ static int write_tga(const char *path, const uint8_t *rgba, int w, int h)
     return !fclose(f);
 }
 
+static int record_sound(draw_view *v, const char *how)   /* for checks: what would be heard, into a WAV, nothing on the speakers */
+{
+    int channels, seconds, i, k, n = 0, bits = 16, rate = 48000;
+    const int part = 800;                                /* 1/60 s */
+    static float x[800 * 8];
+    int16_t y[800 * 8];
+    uint32_t head[11] = {0x46464952, 0, 0x45564157, 0x20746d66, 16, 1, (uint32_t)rate, 0, 0, 0x61746164, 0};
+    float most = 0;
+    FILE *f;
+    if (sscanf(how, "%d,%d,%n", &channels, &seconds, &n) != 2 || !n || channels < 2 || channels > 8 || (f = fopen(how + n, "wb")) == NULL)
+        return 0;
+    audio_format(channels, rate);
+    head[10] = (uint32_t)(seconds * 60 * part * channels * 2), head[1] = head[10] + 36;
+    head[5] = 1 | (uint32_t)channels << 16, head[7] = (uint32_t)(rate * channels * 2), head[8] = (uint32_t)(channels * 2 | bits << 16);
+    fwrite(head, 4, 11, f);
+    for (i = 0; i < seconds * 60; i++) {
+        camera(v, g_frame);
+        race_ears(v->eye, v->right, v->up, v->fwd);
+        step(1.0 / 60);
+        audio_pause(g_menu || !g_play);
+        audio_music_step();
+        audio_render(x, part);
+        for (k = 0; k < part * channels; k++)
+            most = fmaxf(most, fabsf(x[k])), y[k] = (int16_t)(x[k] * 32767);
+        fwrite(y, 2, (size_t)(part * channels), f);
+    }
+    printf("%d s of sound, loudest %.2f\n", seconds, most);
+    return !fclose(f);
+}
+
 int main(int argc, char **argv)
 {
-    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL;
+    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL;
     char dir[260] = "", ini[300];
     float cam[13];
     int i, aa = 4, fixed = 0, bench = 0, paint = 0, first = 1, direct = 0, race = 0;
@@ -1533,13 +1593,13 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--help")) {
         printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
-               "       [--bench N] [--race S (seconds, computer drivers)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
-               "       <game dir> --check-race track level car,car,... steps file\n");
+               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
+               "       <game dir> --check-race track level car,car,... steps file [options word]\n");
         return 0;
     }
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
-        return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7]);
+        return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7], argc > 8 ? _strtoi64(argv[8], NULL, 16) : 0);
     }
     if (argc > 1 && strncmp(argv[1], "--", 2))
         snprintf(dir, sizeof dir, "%s", argv[1]), first = 2;
@@ -1570,6 +1630,7 @@ int main(int argc, char **argv)
             g_set.aa = aa >= 8 ? 3 : aa >= 4 ? 2 : aa >= 2 ? 1 : 0;
         } else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
+        else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
         else if (!strcmp(o, "--weather")) {
             for (g_set.weather = 0; g_set.weather < WEATHERS && strcmp(a, weather_name[g_set.weather]); g_set.weather++)
@@ -1614,6 +1675,7 @@ int main(int argc, char **argv)
     g_flare_tex = texture_as("Div", "flare", 1);
     draw_reflection(texture_as("Div", "chrome2", 1));
     view_defaults(&view);
+    volumes();
     if (!menu_init(dir))
         fprintf(stderr, "the menus cannot be built: lists or fonts are missing\n");
     if (direct) {
@@ -1659,6 +1721,8 @@ int main(int argc, char **argv)
             step(3);
         step(0);
     }
+    if (tape && !record_sound(&view, tape))
+        return 1;
     if (shot) {
         uint8_t *p = malloc((size_t)g_w * g_h * 4);
         if (!p)
@@ -1691,6 +1755,7 @@ int main(int argc, char **argv)
         draw_quit();
         return !i;
     }
+    audio_start();
     run(h, &view);
     draw_quit();
     return 0;

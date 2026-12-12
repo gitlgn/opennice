@@ -150,7 +150,7 @@ static double parse_float(const char *s)                 /* 0x42ea30 */
 }
 
 /* 0x42eb20: next line of *t (ends at CR, '"' dropped, empty and ';' lines skipped) or NULL */
-static char *line_of(char **t)
+char *n2_text_line(char **t)
 {
     char *s = *t, *start, *o;
     for (;;) {
@@ -381,13 +381,13 @@ static void load_pits(char *text)                        /* 0x43033b */
     char *l, *t;
     int i;
     n2_put_f32(edge[1], 0.0);
-    while ((l = line_of(&text)) != NULL && strcmp(l, "#TANK"))
+    while ((l = n2_text_line(&text)) != NULL && strcmp(l, "#TANK"))
         ;
     if (!l)
         return;
-    for (l = line_of(&text), i = 0; l && i < 3 && (t = token(&l)) != NULL; i++)
+    for (l = n2_text_line(&text), i = 0; l && i < 3 && (t = token(&l)) != NULL; i++)
         n2_put_f32(edge[i], parse_float(t));
-    for (l = line_of(&text), i = 0; l && i < 6 && (t = token(&l)) != NULL; i++)
+    for (l = n2_text_line(&text), i = 0; l && i < 6 && (t = token(&l)) != NULL; i++)
         n2_put_f32(mark[i], parse_float(t));
 }
 
@@ -395,9 +395,9 @@ static void load_tunnels(char *text)                     /* 0x4302c9 */
 {
     char *l, *t, *rest;
     int a, b, n = n2_i32(ROAD_COUNT);
-    while ((l = line_of(&text)) != NULL && strcmp(l, "#TUNN"))
+    while ((l = n2_text_line(&text)) != NULL && strcmp(l, "#TUNN"))
         ;
-    while (l && (l = line_of(&text)) != NULL && *l != '#') {
+    while (l && (l = n2_text_line(&text)) != NULL && *l != '#') {
         rest = l;
         if ((t = token(&rest)) == NULL)
             return;
@@ -418,7 +418,7 @@ static void load_surfaces(char *text)                    /* 0x430071 */
     for (i = 0; i < 64; i++)
         for (k = 0; k < 6; k++)
             n2_put_f32(0x4d4050u + 24 * i + 4 * k, dflt[k]);
-    while (text && (l = line_of(&text)) != NULL) {
+    while (text && (l = n2_text_line(&text)) != NULL) {
         int h;
         if ((t = token(&l)) == NULL || (h = n2_texture_handle(t)) < 0)
             continue;
@@ -727,7 +727,7 @@ static int car_type(uint32_t base, char *text)           /* 0x42e295..0x42e88f *
         {"REIF", "8c 90 94 98 9c b0s a0 a4 a8 ac"}, {"GRIP", "124 128 130 12c 134 138"},
         {"LITS", "1b8 1bc 1c0 1c4 1c8 1cc"}, {"BREM", "1d0 1d4"}, {"SOUN", "1d8"},
         {"VCAM", "1dc 1e0 1ec 1f0 1e4 1e8"}, {"KLAS", "1f4i"}, {"REFU", "1fah 1f8h 1fch"}};
-    char *l = line_of(&text), *t, sec[8];
+    char *l = n2_text_line(&text), *t, sec[8];
     unsigned k, n;
     if (!l || *l++ != '!')
         return 0;
@@ -737,11 +737,11 @@ static int car_type(uint32_t base, char *text)           /* 0x42e295..0x42e88f *
         put_text(base + 12 * k, t, (unsigned)strlen(t) + 1);
     }
     n2_put_i16(base + 0x1f8, 100), n2_put_i16(base + 0x1fa, 10), n2_put_i16(base + 0x1fc, 10);
-    while ((l = line_of(&text)) != NULL) {
+    while ((l = n2_text_line(&text)) != NULL) {
         if (*l != '#' || strlen(l) != 5)
             return 0;
         memcpy(sec, l + 1, 5);
-        if ((l = line_of(&text)) == NULL)
+        if ((l = n2_text_line(&text)) == NULL)
             return 1;
         if (!strcmp(sec, "TEXT")) {                      /* paint textures */
             n2_put_u32(base + 0x13c, 0);

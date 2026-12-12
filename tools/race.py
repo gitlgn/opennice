@@ -1722,9 +1722,10 @@ camera_hook = None    # set to f(m, fx) to run the camera (tools/camera.py) befo
 
 
 def after_physics(m, fx=None):
-    """0x41ffc2..0x42019f and 0x421990..0x4219d1: after every car's physics step: wrecked-car
+    """0x41ffc2..0x42019f and 0x421990..0x421cc5: after every car's physics step: wrecked-car
     count, road point +0xec, offset across the road +0x414, laps and timers, positions, the
-    frame's tail (frame_tail: items, object pools, target lock; fx as for item_frame), pit stops."""
+    frame's tail (frame_tail: items, object pools, target lock; fx as for item_frame), pit stops,
+    consequences of the damage."""
     env = ph.Env(mem=m)
     n = m.i32(CAR_COUNT)
     m.put_u32(G_WRECKED, sum(1 for c in range(n) if m.u32(_car(c) + FL) & 0x20000))   # 0x41ffc2
@@ -1742,6 +1743,58 @@ def after_physics(m, fx=None):
     if m.i32(G_MODE) != 4:
         for c in range(n):
             pit_stop(m, c)
+    car_damage(m, fx)
+
+
+def car_damage(m, fx=None):
+    """0x421a03..0x421cc5: the cars' 12 damage values +0x514.. (1 = 100 %). Value 1 at
+    100 % bursts a tyre (flags 0x18000), values 0, 4 and 8 put the car out of the race
+    (0x20000); every value is limited to 1. Without the damage option (0x20000), in mode 1,
+    in a replay and for a car taken over by the network they are cleared instead. With the
+    announcer (option 0x400000): sound 0x18 out of the race, 0x17 / 0x19 above 95 / 80 %
+    (+0x4e0 = the level announced). fx(address, *args) gets the sound calls."""
+    call = fx or (lambda *a: -1)
+    cam, mode, word = m.i32(G_VIEW), m.i32(G_MODE), m.u32(G_OPTIONS)
+    for c in range(m.i32(CAR_COUNT)):
+        a = _car(c)
+        fl = was = m.u32(a + FL)
+        worst = 0.0
+        for k in range(12):
+            d = a + 0x514 + 4 * k
+            v = m.f32(d)
+            if fl & 0x80000 or m.u32(0x4d465c) or not word & 0x20000 or m.u32(0x4ba188) or mode == 1:
+                m.put_u32(d, 0)
+                continue
+            if k in (0, 4, 8) and v > worst:
+                worst = v
+            if not v >= 1.0:
+                continue
+            if k == 1 and fl & 0x18000 != 0x18000:
+                fl |= 0x18000
+                m.put_u32(a + FL, fl)
+                call(0x452540, 6, 0, 1, 1.0 if c == cam else 0.5)
+                if c == cam:
+                    hud_message(m, 0x46d7a0)
+                call(0x43b610, 6, m.f32(a + 0xac), m.f32(a + 0xb0), m.f32(a + 0xb4), 40.0, 1.0)
+            elif k in (0, 4, 8):
+                fl |= 0x20000
+                m.put_u32(a + FL, fl)
+                if c == cam:
+                    m.put_u32(0x4990c0, 1)
+            m.put_f32(d, 1.0)
+        worst = min(worst, 1.0)
+        if not word & 0x400000:
+            continue
+        alone = m.f32(G_TIME) > 1.0 and c == cam and mode == 0
+        if (was ^ fl) & 0x20000 and c == cam and mode != 4:
+            call(0x452540, 0x18, 0, 3, 1.0)
+            m.put_f32(a + 0x4e0, 1.0)
+        elif not alone:
+            m.put_f32(a + 0x4e0, worst)
+        elif worst >= 0.8:
+            level = 0.95 if worst >= 0.95 else 0.8
+            if m.f32(a + 0x4e0) < level and call(0x452540, 0x17 if level > 0.9 else 0x19, 0, 3, 1.0) >= 0:
+                m.put_f32(a + 0x4e0, worst)
 
 
 G_SESSION_END = 0x4ab838     # i16 per player slot: != 0 ends the race loop

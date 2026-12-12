@@ -1,0 +1,63 @@
+# Feature checklist
+
+What the original offers the player, and whether `opennice2.exe` has it. A printed manual has not turned up
+as a file (nothing in the game folder; the GOG version comes without extras). This list follows what
+the game folder does describe:
+
+* `Readme.txt` (German version): "additional chapters to the manual", all race options and the keys in the race;
+* `v104.txt`: changes up to 1.0.4 with the rules of the championship;
+* `readmetp.txt`: the Tune-Up and the full version;
+* the menus themselves: [menus.md](menus.md).
+
+Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing in the program leads to them yet.
+
+## In the race
+
+| Original | Key | Status |
+|---|---|---|
+| Change camera | F1 | part: chase and bonnet, key V |
+| Map of the track | F2 | no |
+| Rear-view mirror | F3 | no |
+| Names above the drivers | F4 | no |
+| Change control device | F5 | not needed: keyboard and gamepad both work at any time |
+| Arrows that announce curves | F7 | no |
+| Displays on and off | F8 | no |
+| Reverse by braking, forward by throttle | F9 | no choice in the menu |
+| Trees can be hit or not | F11 | no choice in the menu |
+| Car set-up in training, time attack or at the pit stop | F12 | no |
+| Automatic or manual gears | | yes |
+| Horn | | yes |
+| Pit stop: tyres, fuel, repair | | engine; nothing to set |
+| Damage slows the car, bursts a tyre, ends the race | | yes; dents are not drawn |
+| Weapons and other items | | engine |
+| Force feedback | | no |
+
+## Race options
+
+| Original | Status |
+|---|---|
+| Laps or distance | laps only |
+| Day, night, rain, snow, or a random one of those allowed | yes, without the random choice; fog, evening and morning are new |
+| Nitro boosters for all | no |
+| Warm-up | no |
+| Gravity and grip | engine, fixed at the defaults |
+| Real or changed performance of the cars | no |
+| Track sounds, music, radio messages | yes |
+| Opponents wait for a player far behind | no (1.0.4 removes it for multiplayer) |
+| Difficulty fixed or following the player | fixed, as a percentage |
+| Record the race as a replay file | no; the race just driven can be watched |
+
+## Kinds of race and everything around
+
+| Original | Status |
+|---|---|
+| Single race | yes |
+| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | no |
+| Training, time attack with ghost | no |
+| Arcade game with weapons, death match | no |
+| All-class race | no |
+| Multiplayer up to 8 | no, to be designed anew |
+| Replay archive | yes: play; no editing |
+| Records and statistics | no |
+| Eddi's spoken help (videos) | no |
+| Car and track editor | out of scope |

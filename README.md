@@ -21,7 +21,7 @@ the original game data.
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 
 * `game/`: `opennice2.exe`, the native program (C, Direct3D 11): races against the
-  original's computer drivers with the physics and AI of `engine/`, plays replays, has menus;
+  original's computer drivers with the physics and AI of `engine/`, plays replays, has menus and sound (stereo to 7.1);
   everything from the original files ([docs/renderer.md](docs/renderer.md)).
 * `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
   autopilot race and log every physics step ([docs/hook.md](docs/hook.md)). Its

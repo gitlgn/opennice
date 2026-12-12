@@ -19,16 +19,21 @@
 /* supplied by the program */
 int n2_heap_commit(uint32_t a, uint32_t n);                 /* zeroed memory at a */
 uint8_t *n2_load_file(const char *path, size_t *size);      /* a file of the game, zero byte behind; free() it */
+int n2_load_sample(const char *path, int always);           /* the next handle; -1 if the file is missing (always: never) */
 
 void n2_heap_reset(void);
 uint32_t n2_heap_alloc(uint32_t n);
 void n2_text(uint32_t a, char *out, unsigned room);
 int n2_texture_handle(const char *name);
+char *n2_text_line(char **t);                               /* the text reader 0x42eb20: next line or NULL */
 int n2_build_track(const char *track, const char *level);
 int n2_load_car_types(const char *const *folder, int n);
 void n2_startup_drivers(void);
 int n2_add_car(int driver);                                 /* car index or -1 */
 void n2_car_constants(int car);
+
+/* sound_load.c */
+void n2_load_sounds(const char *track, const char *level);  /* after the cars were added */
 
 /* session.c */
 void n2_world_reset(void);

@@ -5,7 +5,7 @@ the Python version it was ported from: both build a race of computer drivers fro
 files and run it, then the whole engine memory must be equal, byte for byte.
 
     native_check.py <opennice2.exe> <game dir> [--track Austria --level austria1]
-                    [--cars MARK5,PORS959] [--steps 600]
+                    [--cars MARK5,YASH] [--steps 600]
 
 The physics step, AI and items run in the C port on both sides (engine/build/n2test.dll);
 they are checked against the original elsewhere (docs/hook.md). What is new here is
@@ -24,6 +24,8 @@ import cport
 import physics as ph
 import race as R
 import sim
+import sound
+import sound_load
 import world
 
 DT = 1 / 60
@@ -32,7 +34,8 @@ REGIONS = {'drivers': (0x4c5b2c, 8 * 372), 'cars': (ph.CARS, 8 * ph.CAR_SIZE), '
            'palettes': (world.PALETTES, 32768), 'surfaces': (world.G_SURF, 1536), 'heap': (world.HEAP, 0x10000000)}
 
 
-def python_race(root, track, level, cars, seed):
+def python_race(root, track, level, cars, seed, word=0):
+    """word: the options word; with 0x8000 the sound logic runs too (no voice ever starts)."""
     exe = os.path.join(root, 'n2_arc.exe')
     boot = world.World(exe)
     CR.startup_drivers(boot.m)
@@ -43,18 +46,37 @@ def python_race(root, track, level, cars, seed):
             rec[0:12] = cars[c].encode().ljust(12, bytes(1))
         drivers[c] = bytes(rec)
     setup = sim.Setup(drivers=drivers, seed=seed, ndrivers=len(cars),
-                      opts=sim.options_block(track, level, 3, 0, 100, 180, 100, 0))
+                      opts=sim.options_block(track, level, 3, 0, 100, 180, 100, word))
     race = sim.Race(exe, root, track, level, [(None, None) for _ in cars], setup)
     m = race.w.m
+    m.put_u32(0x46f5dc, int(word & 0x8000 != 0))
+    if word & 0x8000:
+        m.put_u32(0x4e2df8, 31 + sum(os.path.exists(os.path.join(root, 'Autos', c, w)) for c in cars for w in ('motor.wav', 'hupe.wav')))
+        if not sound_load.load_ambient(m, root, level, track=track):
+            raise SystemExit('the ambient sounds cannot be loaded')
+        loc = {0xac: 0}
+        R.camera_hook = lambda m, fx=None: sound.car_sounds(m, loc)
+        frame = race.frame
+
+        def with_sound(dt):
+            frame(dt)
+            sound.ambient_frame(m, sim.ambient_road(m))
+        race.frame = with_sound
     m.put_u32(R.G_REC_FLAG, 1)
     R.session_start(m)
     R.before_physics(m, 0.0)
     R.after_physics(m)
+    if word & 0x8000:
+        sound.ambient_frame(m, sim.ambient_road(m))
     return race
 
 
-def compare(mem, path):
-    """(number of differing bytes, text) between the Python memory and a dump."""
+# with the sound logic: text buffers, pointers and the sample count of the original's loader, which the C version does not keep
+SOUND_ONLY = [(0x4b2d94, 4), (0x4b2db4, 4), (0x4b2dd4, 4), (0x4b2de8, 0x90 + 0x134), (0x4b2fac, 4), (0x4e2df8, 4), (0x5299a0, 0x1400), (0x52aeb0, 0x130)]
+
+
+def compare(mem, path, skip=()):
+    """(number of differing bytes, text) between the Python memory and a dump; skip: (address, size) not compared."""
     data = open(path, 'rb').read()
     o, total, where, pages = 0, 0, {}, set()
     while o < len(data):
@@ -75,6 +97,9 @@ def compare(mem, path):
             d = np.nonzero(nat != np.frombuffer(bytes(pg), np.uint8))[0]
             for i in d:
                 x = a + int(i)
+                if any(s <= x < s + l for s, l in skip):
+                    total -= 1
+                    continue
                 name = next((n for n, (s, l) in REGIONS.items() if s <= x < s + l), 'globals')
                 where.setdefault(name, []).append(x)
             total += len(d)
@@ -94,24 +119,31 @@ def main():
     ap.add_argument('--level', default='austria1')
     ap.add_argument('--cars', default='MARK5')
     ap.add_argument('--steps', type=int, default=600)
+    ap.add_argument('--word', type=lambda s: int(s, 16), default=0, help='options word in hex; 20000 = damage, 8000 = sound logic')
     a = ap.parse_args()
     cars = a.cars.split(',')
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, 'mem')
-        r = subprocess.run([os.path.abspath(a.exe), a.root, '--check-race', a.track, a.level, a.cars, str(a.steps), out],
+        r = subprocess.run([os.path.abspath(a.exe), a.root, '--check-race', a.track, a.level, a.cars, str(a.steps), out, f'{a.word:x}'],
                            capture_output=True, text=True)
         print(r.stdout + r.stderr, end='')
         port = sim.C_PORT = cport.CPort()
         for p in (port.patch_race, port.patch_items, port.patch_tail, port.patch_controls):
             p(R)
-        race = python_race(a.root, a.track, a.level, cars, 0x12345)
+        race = python_race(a.root, a.track, a.level, cars, 0x12345, a.word)
         bad = []
+        skip = SOUND_ONLY + [(ph.CARS + ph.CAR_SIZE * c + 0x71c, 0x14) for c in range(8)] if a.word & 0x8000 else ()
         for k, steps in enumerate((0, a.steps)):
             for _ in range(steps):
                 race.frame(DT)
-            n, text = compare(race.w.mem, f'{out}.{k}')
+            n, text = compare(race.w.mem, f'{out}.{k}', skip)
             print(f'after {steps} steps: {n} bytes differ' + (f' ({text})' if n else ''))
             bad.append(n)
+        if a.word & 0x20000:
+            m = race.w.m
+            for c in range(len(cars)):
+                o = ph.CARS + ph.CAR_SIZE * c
+                print(f'car {c}: flags {m.u32(o + 0xa8):x}, damage', *(f'{m.f32(o + 0x514 + 4 * k):.2f}' for k in range(12)))
     raise SystemExit(any(bad))
 
 

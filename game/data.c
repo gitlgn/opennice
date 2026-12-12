@@ -498,6 +498,19 @@ static void replay_events(n2d_replay *r, const uint8_t *b, size_t n, size_t o)
                 two_axes(s + 8, c->r0), two_axes(s + 20, c->r1);
                 floats(s + 32, &c->t0, 8);
             }
+        if (!memcmp(b + o, "!DNS", 4) && !r->noise && (r->noise = calloc(size / 12 + 1, sizeof *r->noise)) != NULL)
+            for (i = 0; i + 12 <= (int)size; i += le16(s + i + 4) ? 12 : 24) {
+                n2d_noise *c = &r->noise[r->nnoises];
+                int once = !le16(s + i + 4);
+                if (once && i + 24 > (int)size)
+                    break;
+                c->time = lef(s + i), c->sound = (int16_t)le16(s + i + 6), c->channel = -1, c->range = 60, c->volume = 1;
+                if (once)
+                    c->range = (int16_t)le16(s + i + 8), c->volume = (int16_t)le16(s + i + 10) / 4096.0f, floats(s + i + 12, c->pos, 3);
+                else
+                    c->channel = (int16_t)le16(s + i + 8), c->car = (int16_t)le16(s + i + 10);
+                r->nnoises++;
+            }
         o += 8 + size;
     }
 }
@@ -570,6 +583,7 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
             n2d_pose *p = &r->pose[(size_t)r->nframes * r->ncars + i];
             two_axes(s, p->rot);
             p->steer = (int16_t)le16(s + 12) / 1024.0f, p->brake = (int16_t)le16(s + 20) / 16384.0f;
+            p->rpm = (int16_t)le16(s + 14), p->throttle = (int16_t)le16(s + 16) / 1024.0f, p->slip = (int16_t)le16(s + 18) / 32.0f;
             for (q = 0; q < 4; q++)
                 for (k = 0; k < 2; k++)
                     p->wheel[q][k] = (int16_t)le16(s + 28 + 4 * q + 2 * k) / 1024.0f;
@@ -593,5 +607,5 @@ bad:
 void n2d_replay_free(n2d_replay *r)
 {
     if (r)
-        free(r->tick), free(r->pose), free(r);
+        free(r->tick), free(r->pose), free(r->noise), free(r->skid), free(r->cloud), free(r->cut), free(r->spark), free(r->spark_at), free(r);
 }

@@ -52,20 +52,23 @@ typedef struct {
 int n2d_car_load(const char *code, n2d_car *out);
 
 /* ---- replays ---- */
-typedef struct { float rot[9], pos[3], wheel[4][2], steer, brake; } n2d_pose;  /* rot: local axes as rows */
+typedef struct { float rot[9], pos[3], wheel[4][2], steer, brake, rpm, throttle, slip; } n2d_pose;  /* rot: local axes as rows */
 typedef struct { float time, p[4][3], dark[4]; } n2d_skid;       /* one quad of a tyre mark */
 typedef struct { float time, life, pos[3], vel[3], angle, spin, size; uint16_t color; } n2d_cloud;
 typedef struct { float alpha, size, pos[3], prev[3]; } n2d_spark;
 typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV camera shot */
 typedef struct { char car[15]; int paint; } n2d_driver;
+/* channel -1: plays once at pos; else the car's channel starts to repeat the sound, or ends (sound -1) */
+typedef struct { float time, range, volume, pos[3]; int sound, channel, car; } n2d_noise;
 typedef struct {
     char track[17], level[17];
     int ncars, nframes, rate;            /* frames per second; 0 = 15, as in the original's files */
     n2d_driver driver[16];
     uint32_t *tick;                      /* [nframes] */
     n2d_pose *pose;                      /* [nframes][ncars] */
-    int nskids, nclouds, ncuts, nsparks;
-    n2d_skid *skid;                      /* these three in order of time (seconds = tick / rate) */
+    int nskids, nclouds, ncuts, nsparks, nnoises;
+    n2d_noise *noise;
+    n2d_skid *skid;                      /* these in order of time (seconds = tick / rate) */
     n2d_cloud *cloud;
     n2d_cut *cut;
     n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */

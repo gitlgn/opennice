@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "menu.h"
 #include "draw.h"
+#include "audio.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <io.h>
@@ -12,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -26,6 +27,8 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
     {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menusounds", &g_set.sounds, 0, 1},
     {"german", &g_set.german, 0, 1}, {"manualgears", &g_set.manual, 0, 1},
+    {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
+    {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -339,6 +342,10 @@ static void onoff(const char *label, int *v, int does, const char *help)
 {
     snprintf(value(label, v, 0, 1, 1, does, help)->shown, 64, "%s", *v ? T("on", "an") : T("off", "aus"));
 }
+static void percent(const char *label, int *v, const char *help)
+{
+    strcat(value(label, v, 0, 100, 10, MENU_SOUND, help)->shown, " %");
+}
 static void weather(void)
 {
     static const char *const en[] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
@@ -358,6 +365,7 @@ static const char *title_of(int s)
     case SCREEN_RESULT: return T("Result", "Ergebnis");
     case SCREEN_FAILED: return T("No race", "Kein Rennen");
     case SCREEN_KEYS: return T("Controls", "Steuerung");
+    case SCREEN_SOUND: return T("Sound", "Ton");
     }
     return "opeNice 2";
 }
@@ -427,6 +435,7 @@ static void build(void)
         break;
     case SCREEN_SETTINGS:
         go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Keys and gamepad in the race", "Tasten und Gamepad im Rennen"));
+        go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
         onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
                        T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
@@ -434,8 +443,17 @@ static void build(void)
         snprintf(value(T("Smooth edges", "Kantengl\xe4ttung"), &g_set.aa, 0, 3, 1, MENU_PICTURE, T("Multisampling", "Multisampling"))->shown, 64, g_set.aa ? "%dx" : T("off", "aus"), 1 << g_set.aa);
         onoff(T("Wait for the display", "Bildsynchronisation"), &g_set.vsync, 0, T("Avoids torn pictures", "Verhindert zerrissene Bilder"));
         onoff(T("Show frame rate", "Bildrate anzeigen"), &g_set.fps, 0, "");
-        onoff(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, 0, "");
         snprintf(value(T("Language", "Sprache"), &g_set.german, 0, 1, 1, 0, "Deutsch / English")->shown, 64, "%s", T("English", "Deutsch"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
+    case SCREEN_SOUND:
+        info(T("Output", "Ausgabe"), audio_device()[0] ? audio_device() : T("no device", "kein Ger\xe4t"));
+        percent(T("Sound effects", "Ger\xe4usche"), &g_set.effects, T("All sounds of the race", "Alle Ger\xe4usche im Rennen"));
+        percent(T("Other cars", "Andere Autos"), &g_set.others, T("Their engines compared with your own", "Ihre Motoren im Vergleich zum eigenen"));
+        percent(T("Surroundings", "Umgebung"), &g_set.track_sounds, T("Birds, water, spectators", "V\xf6gel, Wasser, Zuschauer"));
+        percent(T("Music", "Musik"), &g_set.music, T("The tracks in the game's Music folder, in the race", "Die Titel im Ordner Music des Spiels, im Rennen"));
+        onoff(T("Announcements", "Ansagen"), &g_set.speaker, MENU_SOUND, T("Radio messages on position and damage", "Funkspr\xfc" "che zu Platz und Schaden"));
+        onoff(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, 0, "");
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_QUIT:

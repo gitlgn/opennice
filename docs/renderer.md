@@ -31,6 +31,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
 | `menu.c` | menus, settings file |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
+| `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |
 
 ## Menus
@@ -66,10 +67,34 @@ other builds have other addresses and are refused for now).
   bonnet camera (`#VCAM` values 3 and 4).
 * `--race S` draws a picture after S seconds of a race of computer drivers. In `--menu` capital letters
   press and release keys during a race, `.` waits 3 s, `,` 0.3 s.
+* What is still missing compared with the original: [features.md](features.md).
 
 Checked with `tools/native_check.py` (same race in Python, whole engine memory compared byte for byte): all 61 levels
 with three cars each (every car used) after the set-up and first frame, and 3000 steps with 8 cars on
 Arizona 1: no difference. The Python side is checked against the original ([hook.md](hook.md)).
+
+## Sound
+
+What is heard when is the original's logic (`engine/sound.c`, the tables by `engine/sound_load.c`; see
+[hook.md](hook.md), "Sound logic"). Its calls into the sound library go to a new mixer in `audio.c`.
+
+* Output through WASAPI in the format Windows is set to: stereo, 5.1 or 7.1 (a headset with virtual surround
+  reports 7.1). It follows when another device becomes the default, and runs silently without one.
+* From the original (0x452f80, 0x454140): full volume up to the sound's range, then 1 / distance; left and right
+  in stereo with 15 % always on the far side; the tunnel echo with its three delays; pitch relative to 22050 Hz whatever the file says.
+* New: direction over all speakers with equal power, bass channel, 64 voices instead of 16, smooth
+  interpolation, files of any rate and 8 bits played right, Doppler effect from the speeds, far sounds and (in stereo)
+  sounds from behind a little duller, loud moments rounded off instead of cut, no clicks at the start and end.
+* The volume for the surroundings also holds for single calls (birds, bells); the original forgets it there.
+* Replays, the game's own and the race just driven: engine speed, throttle and tyre slip are in the recording, crashes
+  and horns are its sound events. The engine is set up for the recording's track and cars and only its sound
+  logic runs. Outside the car all cars are placed in space, as in the original's replays.
+* Music: the WAV files in the game's `Music` folder in random order, during a race. The original plays the CD.
+* `--sound channels,seconds,file.wav` with `--shot` writes what would be heard into a file; nothing is played.
+
+Checked: the tables and the logic against Python with `native_check.py --word 838000` (all levels); level per speaker
+for a sound all around the listener in stereo, 5.1 and 7.1; tracks of races and a replay looked through for clicks. Judging
+the balance by ear is open.
 
 ## Rules taken from the original
 
@@ -147,10 +172,10 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, saving the race just driven as a file, the English `n2_arc.exe`.
+Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);
 all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
 settings file in a hidden window; races started, driven by keys, paused, restarted and left there, whole races
-of computer drivers to the result. Not tried yet: gamepad, menu sounds, full screen, the folder question.
+of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surround system, full screen, the folder question.

@@ -973,6 +973,21 @@ dx, dy, dz, buttons). `sim.py --camera` computes the camera each frame (mouse fr
 * Shadow run30 (`Camera=2`, 3000 steps, day): 3001 calls, 0 differ (.data and locals).
 * Live run31 (`Camera=1`, rain, whole race, 16,223 steps): `sim.py --camera from-start --to-end` replays it to the end with the camera computed, all 16,224 rain calls drawing what the game drew (no longer taken from the log), mouse reads from the clock log; with `--c` 3000/3000. Run21 (rain, before the mouse log) likewise: 30,425 of 30,425 rain calls.
 
+## Damage consequences
+
+Inline in the race loop after the pit stops, 0x421a03..0x421cc5: twelve damage values per car (+0x514, 1 = 100 %).
+At 100 % value 1 bursts a tyre (flags 0x18000, sound 6, message 0x46d7a0); values 0, 4 and 8 put the car out of the race
+(0x20000); every value is limited to 1. Without the damage option (0x20000), in mode 1 and in replays they are
+cleared. With option 0x400000 radio messages at 80 %, 95 % and on retirement (sounds 0x19, 0x17, 0x18; +0x4e0 = level
+announced). Ported as `race.car_damage` and in `engine/session.c`. No recorded race reached 100 %, so their replays did
+not show that it was missing; it was found by reading. Checked between Python and C with cars that start with one
+value at 100 % each: 900 steps, equal.
+
+Search for further gaps (2026-12-12): every call and every write to memory in the race loop 0x41edc1..0x422ed6 outside the ported
+blocks, and every function of the program that writes to the car, driver, item or object tables at a fixed address. What was left is
+display, keys (F1 to F12, item choice by number), network and the career's results. The
+search does not see writes through pointers that are passed along, so it is a strong hint, not a proof.
+
 ## Sound logic
 
 Two pieces of the race frame decide what is heard and, on some tracks, draw from the race's

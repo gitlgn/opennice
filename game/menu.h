@@ -9,6 +9,7 @@
 typedef struct {
     int track, car, paint, weather, laps, opponents, strength, damage, items;      /* race */
     int full, scale, aa, vsync, fps, sounds, german, manual;     /* scale in quarters, aa as power of two */
+    int effects, others, track_sounds, speaker, music;            /* volumes in percent; announcements on or off */
 } menu_settings;
 extern menu_settings g_set;
 
@@ -19,9 +20,9 @@ extern menu_car *g_cars;
 extern int g_nlevels, g_ncars;
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
-       MENU_PICTURE /* graphics settings */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
+       MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
-enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS };
+enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND };
 
 int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
 void menu_open(int screen);
