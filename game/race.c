@@ -655,6 +655,7 @@ int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 *
     return n2_i32(0x4b2d98) ? -curve : curve;
 }
 
+float race_damage(int c, int part) { return n2_base ? (float)n2_f32(car(c) + 0x514 + 4u * (uint32_t)part) : 0; }
 int race_out(int c) { return n2_base && (n2_u32(car(c) + 0xa8) & 0x21000) != 0; }
 
 int race_message(char *out, int size)

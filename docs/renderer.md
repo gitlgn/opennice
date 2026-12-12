@@ -112,6 +112,10 @@ Places and sizes are the original's on 640 x 480, scaled with the window's heigh
   m/s. Driving the wrong way shows arrow 4 in red. The original also takes the value -1 of exactly straight points as a speed limit,
   so the arrow turns red near the start line; here those points do not count.
 
+* Damage (0x40f030, table 0x46be48): the car drawn from 17 parts of `Shadow_.tga` and `Display.TGA`. Each part takes its colour from one
+  of the damage values (hook.md "Damage consequences"): 0 engine, 1 tyres, 2 brakes, 4 body, 7 shock absorbers, 8 gearbox. White up to
+  50 %, then red more and more up to 90 %, above that flashing once a second. Only in races with damage.
+
 The computing time of car shadows (searching the ground) is now spent only on cars in view. A frame of a
 race with four cars at 2560 x 1440: 2.9 ms with all displays, 2.5 ms before there were any.
 

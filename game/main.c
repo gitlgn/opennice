@@ -1077,6 +1077,13 @@ static void displays(const draw_view *v, double frame)
         map(v, frame);
     if (g_set.arrows && g_live && g_arrow_shown > 0)
         menu_arrow(g_w, g_h, g_arrow_tex, g_arrow, g_arrow_over, g_arrow_shown);
+    if (g_set.wear && g_live && g_set.damage) {
+        float d[9];
+        int i;
+        for (i = 0; i < 9; i++)
+            d[i] = race_damage(0, i);
+        menu_damage(g_w, g_h, g_shadow_tex, g_display_tex, d, (float)fmod(frame / rate(), 1));
+    }
     if (g_set.mirror && with_car())
         menu_mirror(g_w, g_h, g_display_tex);
 }

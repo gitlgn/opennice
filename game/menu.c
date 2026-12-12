@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -30,7 +30,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
     {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
-    {"display", &g_set.display, 0, 1},
+    {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -465,6 +465,7 @@ static void build(void)
         onoff(T("Track map", "Streckenkarte"), &g_set.map, 0, T("F2 in the race", "F2 im Rennen"));
         onoff(T("Rear-view mirror", "R\xfc" "ckspiegel"), &g_set.mirror, 0, T("F3 in the race", "F3 im Rennen"));
         onoff(T("Drivers' names", "Fahrernamen"), &g_set.names, 0, T("F4 in the race", "F4 im Rennen"));
+        onoff(T("Damage", "Schadensanzeige"), &g_set.wear, 0, T("White: sound, red: nearly broken; only in races with damage", "Wei\xdf: heil, rot: fast kaputt; nur in Rennen mit Schaden"));
         onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("F7 in the race; red: too fast for the curves ahead", "F7 im Rennen; rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -816,6 +817,31 @@ void menu_arrow(int w, int h, int tex, int sign, float over, float a)        /* 
         uv[0] = u + 0.5f - e, uv[2] = u + e;
     c[0] = red < 0 ? 0 : red > 1 ? 1 : red, c[1] = green < 0 ? 0 : green > 1 ? 1 : green, c[2] = 0, c[3] = a;
     box4(g_wide / 2 - 96, 120, 192, 90, uv, tex, c, c);
+}
+
+/* the car seen from above, part by part, 0x40f030 and its table 0x46be48: width, height, x, y (from 84 above the lower
+ * edge), place in the picture, which damage, picture */
+void menu_damage(int w, int h, int body, int parts, const float *damage, float now)
+{
+    enum { ENGINE, TYRES, BRAKES, CHASSIS = 4, SHOCKS = 7, GEARBOX };
+    static const short part[17][8] = {
+        {52, 52, 56, 12, 58, 5, ENGINE, 0}, {46, 17, 93, 21, 205, 170, GEARBOX, 0}, {23, 13, 58, 57, 115, 76, GEARBOX, 1},
+        {6, 11, 86, 16, 99, 76, SHOCKS, 1}, {10, 15, 130, 18, 79, 73, SHOCKS, 1}, {14, 25, 96, 33, 53, 68, SHOCKS, 1},
+        {11, 21, 30, 28, 35, 70, SHOCKS, 1}, {30, 43, 116, 41, 93, 82, TYRES, 0}, {16, 26, 144, 22, 233, 134, TYRES, 0},
+        {32, 34, 0, 30, 57, 63, TYRES, 0}, {16, 16, 128, 25, 215, 75, BRAKES, 1}, {26, 24, 92, 47, 176, 71, BRAKES, 1},
+        {16, 21, 19, 38, 148, 73, BRAKES, 1}, {78, 30, 71, 0, 148, 132, CHASSIS, 0}, {28, 27, 107, 21, 55, 98, CHASSIS, 0},
+        {64, 65, 7, 11, 56, 184, CHASSIS, 0}, {44, 18, 65, 60, 151, 163, CHASSIS, 0}};
+    int i;
+    measure(w, h);
+    for (i = 0; i < 17; i++) {
+        const short *p = part[i];
+        const float e = 0.25f / 256;
+        float d = damage[p[6]], k = (d - 0.5f) / 0.4f, c[4] = {1, 1, 1, 1};
+        float uv[4] = {p[4] / 256.0f + e, p[5] / 256.0f + e, (p[4] + p[0]) / 256.0f - e, (p[5] + p[1]) / 256.0f - e};
+        if (d > 0.5f && !(d >= 0.9f && now - floorf(now) < 0.5f))            /* from 90 % on it flashes */
+            c[1] = c[2] = k > 1 ? 0 : 1 - k;
+        box4(1.5f * (p[2] + 5), 594 + 1.5f * (p[3] - 1), 1.5f * p[0], 1.5f * p[1], uv, p[7] ? parts : body, c, c);
+    }
 }
 
 static int make_disc(void)

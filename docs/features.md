@@ -28,7 +28,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Automatic or manual gears | | yes |
 | Horn | | yes |
 | Pit stop: tyres, fuel, repair | | engine; nothing to set |
-| Damage slows the car, bursts a tyre, ends the race | | yes; dents are not drawn |
+| Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents are not drawn |
 | Weapons and other items | | engine |
 | Force feedback | | no |
 
