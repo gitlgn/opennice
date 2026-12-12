@@ -13,6 +13,7 @@
  *   --cam x,y,z,r0..r8,fov   one picture from a camera of the original: position, right, up,
  *                  forward axis and the game's field of view value (with --shot)
  *   --shot f.tga   draw one picture without a window and quit
+ *   --light N      modern light: shadows 0..2, + 4 dark corners, + 8 glow
  *   --bench N      with --shot: draw N frames and print the mean time
  * Keys in a race: see the menu (Settings, Controls). Replays: Space pause, Left/Right 5 s, C next car, V view, +/- render scale, F11 full screen,
  *       free view: W A S D, mouse drag, Shift faster; Esc quit. */
@@ -149,6 +150,7 @@ static car_model g_car[16];
 
 enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD };
 static int g_view, g_follow;
+static int g_cast;                                       /* what throws shadows is drawn: 1 sun, 2 + car for its lamps */
 static int g_mirror;                                     /* the scene is drawn for the rear-view mirror */
 static int g_menu, g_play;                               /* menu open; a replay or ride is running */
 static int g_live;                                       /* a race is on: 1 = driving, 2 = the player is through */
@@ -410,7 +412,7 @@ static void draw_car_shadow(const car_model *c, const n2d_pose *p)
             for (k = 0; k < 3; k++)
                 d->pos[k] = p->pos[k] + x * right[k] + z * fwd[k];
             h = ground_y(near_faces, n, d->pos[0], p->pos[1] + 12, d->pos[2], -1e9f);
-            d->b = 0.8f * fmaxf(0, 1 - fmaxf(0, p->pos[1] - h - 3) / 60);      /* 0.8 as in car_shdw.OIF, fades in jumps */
+            d->b = (g_set.shadows ? 0.55f : 0.8f) * fmaxf(0, 1 - fmaxf(0, p->pos[1] - h - 3) / 60);      /* 0.8 as in car_shdw.OIF, fades in jumps */
             d->pos[1] = h > -1e8f ? h + 0.15f : p->pos[1];
             /* the mesh uses the left 800 / 2032 of 4096 of the picture */
             d->uv[0] = (s * 800 + 8) / 4096, d->uv[1] = (t * 2032 + 8) / 4096;
@@ -427,15 +429,15 @@ static void draw_cars(const draw_view *v, double frame)
     int i, q, j;
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
         const car_model *c = &g_car[i];
-        int inside = (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
+        int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
         const float *r = p.rot;
         float w[12];
-        if (!c->body)
+        if (!c->body || g_cast == 2 + i)
             continue;
         for (w[0] = 0, j = 0; j < 3; j++)                /* finding the ground takes longer than all the rest */
             w[0] += (p.pos[j] - v->eye[j]) * v->fwd[j];
-        if (w[0] > -150 && w[0] < 4000 && !(g_mirror && i == g_follow))
+        if (!g_cast && w[0] > -150 && w[0] < 4000 && !(g_mirror && i == g_follow))
             draw_car_shadow(c, &p);
         for (j = 0; j < 3; j++)                          /* the recorded position is on the ground */
             p.pos[j] += c->info.radius * r[3 + j];
@@ -469,11 +471,13 @@ static int g_flare_tex;
 static void load_weapons(void);
 static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee57 */
 {
+    static const float shade[WEATHERS] = {1, 0.6f, 0.35f, 0.45f, 0.2f, 1, 0.8f};     /* own choice: under clouds they are faint */
     static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f};
     static const float high[3] = {-100, 120, -60}, low[3] = {-100, 60, -60};
     static const float white[3] = {1, 1, 1}, warm[3] = {1, 186 / 255.0f, 128 / 255.0f}, dark[3] = {0.10f, 0.10f, 0.14f};
     int k, dusk = g_set.weather == EVENING || g_set.weather == MORNING;
     v->night = g_set.weather == NIGHT;
+    v->shade = shade[g_set.weather];
     v->sun_scale = 1.25f, v->ambient = v->night ? 0.015f : 0.15f;
     memcpy(v->sun, dusk ? low : high, 12);
     unit(v->sun);
@@ -1008,6 +1012,29 @@ static void view_defaults(draw_view *v)                  /* day values of the or
     v->fog_color[0] = 0.55f, v->fog_color[1] = 0.65f, v->fog_color[2] = 0.75f;
 }
 
+static void cast(const draw_view *v, double frame, int who)
+{
+    g_cast = who;
+    draw_mesh_draw(g_ground, NULL);
+    draw_mesh_draw(g_things, NULL);
+    draw_cars(v, frame);
+    shots(v, frame, 1);
+    g_cast = 0;
+}
+
+static void shadows(draw_view *v, double frame)          /* once per picture, also for the mirror */
+{
+    int i, k;
+    conditions(v);
+    lamps(v, frame);
+    for (k = 0; k < DRAW_SUNS && draw_cast_sun(v, k); k++)
+        cast(v, frame, 1);
+    for (i = k = 0; v->night && g_rep && i < g_rep->ncars && k < v->nlamps; i++)
+        if (g_car[i].info.lights[3] != 0 && draw_cast_lamp(v, k++))
+            cast(v, frame, 2 + i);
+    draw_cast_end();
+}
+
 static void draw_scene(draw_view *v, double frame)
 {
     double now = replay_time(frame);
@@ -1028,6 +1055,7 @@ static void draw_scene(draw_view *v, double frame)
     draw_mesh_draw(g_things, NULL);
     draw_cars(v, frame);
     shots(v, frame, 1);
+    draw_corners();
     draw_sky(g_sky, 30);
     sun_star(v);
     if (g_rep) {
@@ -1550,6 +1578,7 @@ static void act(int what)                                /* what a menu entry as
     case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
     case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point)); break;
     case MENU_PICTURE:
+        draw_light(g_set.shadows, g_set.corners, g_set.glow);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -1611,6 +1640,7 @@ static void picture(draw_view *v, const char *note)
         return;
     camera(v, g_frame);
     race_ears(v->eye, v->right, v->up, v->fwd);
+    shadows(v, g_frame);
     if (g_set.mirror && g_set.display && with_car() && !g_menu)
         mirror_picture(v, g_frame);
     draw_scene(v, g_frame);
@@ -1964,7 +1994,8 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--aa")) {
             aa = atoi(a);
             g_set.aa = aa >= 8 ? 3 : aa >= 4 ? 2 : aa >= 2 ? 1 : 0;
-        } else if (!strcmp(o, "--menu")) keys = a;
+        } else if (!strcmp(o, "--light")) g_set.shadows = atoi(a) & 3, g_set.corners = atoi(a) >> 2 & 1, g_set.glow = atoi(a) >> 3 & 1;
+        else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
@@ -2007,6 +2038,7 @@ int main(int argc, char **argv)
     }
     if (g_set.scale != 4)
         draw_scale(g_set.scale / 4.0f);
+    draw_light(g_set.shadows, g_set.corners, g_set.glow);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
     load_weapons();
@@ -2072,7 +2104,7 @@ int main(int argc, char **argv)
             view.tan_y = 60.0f / cam[12];
         }
         if (fixed)
-            draw_scene(&view, g_frame);
+            shadows(&view, g_frame), draw_scene(&view, g_frame);
         else
             picture(&view, NULL);
         draw_present(0);
@@ -2083,7 +2115,7 @@ int main(int argc, char **argv)
             QueryPerformanceCounter(&a);
             for (i = 0; i < bench; i++) {
                 if (fixed)
-                    draw_scene(&view, g_frame);
+                    shadows(&view, g_frame), draw_scene(&view, g_frame);
                 else
                     picture(&view, NULL);
                 draw_present(0);

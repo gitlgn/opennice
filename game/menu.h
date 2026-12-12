@@ -11,6 +11,7 @@ typedef struct {
     int full, scale, aa, vsync, fps, sounds, german, manual;     /* scale in quarters, aa as power of two */
     int effects, others, track_sounds, speaker, music;            /* volumes in percent; announcements on or off */
     int map, mirror, names, arrows, wear, display;                     /* in the race; display: all of it */
+    int shadows, corners, glow;                          /* modern light; shadows: off, normal, fine */
 } menu_settings;
 extern menu_settings g_set;
 

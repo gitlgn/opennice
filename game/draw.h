@@ -23,6 +23,8 @@ typedef struct draw_mesh draw_mesh;
 typedef struct { int tex, first, count; } draw_part;     /* triangle list; tex -1 = untextured */
 
 #define DRAW_LAMPS 8
+#define DRAW_SUNS 4                                      /* shadow maps of the sun, each wider than the one before */
+#define DRAW_BEAMS 4                                     /* of the first lamps */
 typedef struct {
     float eye[3], right[3], up[3], fwd[3];
     float tan_y;                                         /* half picture height at distance 1 */
@@ -32,6 +34,7 @@ typedef struct {
     float tint[3];                                       /* colour of all light */
     float sky[3];                                        /* brightness of the sky picture */
     int night;                                           /* sun and stored light at 10 %, no gloss, headlights on */
+    float shade;                                         /* how much of the sun a shadow takes away, 0 .. 1 */
     int nlamps;
     struct { float pos[3], right[3], up[3], fwd[3]; } lamp[DRAW_LAMPS];   /* cars with headlights */
 } draw_view;
@@ -43,7 +46,14 @@ void draw_scale(float s);                                /* render size / window
 int  draw_texture(const uint8_t *rgba, int w, int h, int keyed);   /* id, -1 = failed */
 draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int np);
 void draw_mesh_free(draw_mesh *m);
+/* modern light: shadow maps (0 off, 1, 2 finer), dark corners, glow around what is bright; changeable at any time */
+void draw_light(int shadows, int corners, int glow);
+/* before draw_begin, once per frame: draw everything that throws a shadow after each call that returns 1 */
+int  draw_cast_sun(const draw_view *v, int map);         /* 0 .. DRAW_SUNS - 1 */
+int  draw_cast_lamp(const draw_view *v, int lamp);       /* 0 .. DRAW_BEAMS - 1; without the lamp's own car */
+void draw_cast_end(void);
 void draw_begin(const draw_view *v);
+void draw_corners(void);                                 /* after everything solid, before the sky */
 /* the scene up to the next draw_finish becomes the picture DRAW_MIRROR for draw_ui (size in window pixels); 0 = failed */
 int  draw_mirror(int w, int h);
 #define DRAW_MIRROR (-2)

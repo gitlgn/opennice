@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -31,6 +31,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
+    {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -442,6 +443,10 @@ static void build(void)
         go(T("Displays", "Anzeigen"), SCREEN_DISPLAY, T("Map, mirror, names and arrows in the race", "Karte, Spiegel, Namen und Pfeile im Rennen"));
         go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
         onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
+        snprintf(value(T("Shadows", "Schatten"), &g_set.shadows, 0, 2, 1, MENU_PICTURE, T("Trees, houses and cars shade the road; at night in the headlights", "B\xe4ume, H\xe4user und Autos werfen Schatten; nachts im Scheinwerferlicht"))->shown,
+                 64, "%s", g_set.shadows > 1 ? T("fine", "fein") : g_set.shadows ? T("normal", "normal") : T("as in 1998", "wie 1998"));
+        onoff(T("Dark corners", "Dunkle Ecken"), &g_set.corners, MENU_PICTURE, T("Less light where things meet", "Weniger Licht, wo Dinge aneinandersto\xdf" "en"));
+        onoff(T("Glow", "Lichtschein"), &g_set.glow, MENU_PICTURE, T("Around lamps, sun and explosions", "Um Lampen, Sonne und Explosionen"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
                        T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
                  64, "%d %%", g_set.scale * 25);

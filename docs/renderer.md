@@ -141,6 +141,24 @@ choices: explosion pictures fade into each other and stand a little nearer so th
 yellow and blue (the original sets such colours, but its untextured faces do not seem to use them). Recordings from files do not show
 weapons yet (the shipped ones have none).
 
+## Light and shadows
+
+Own addition; the original only has the blob under the cars. Settings `shadows` (0 as in 1998, 1 normal, 2 fine), `corners`, `glow`;
+for pictures `--light N` (shadows + 4 corners + 8 glow). With all of it off the picture is the old one.
+
+* Sun: four shadow maps around the eye, each wider than the one before (half size 140, 480, 1900, 8000 units; 2048 or 4096 texels), moved in
+  whole texels, 16 filtered looks. Everything solid throws shadows, keyed textures with their holes, plants turned to the sun.
+* The tracks already hold light: the stored vertex light of 0x100 faces is 0.15 (the ambient light) in the shade of the big things
+  (measured: lowest value on all six tracks looked at; median 0.16 to 0.23). So a new shadow lowers stored light L to max(0.4 L, 0.4) at most, never below
+  what is stored; faces lit by the sun's direction lose the sun and keep some light of the sky.
+* Strength by weather (own choice): day and evening 1, morning 0.8, night (moon) 0.6, rain 0.35, snow 0.45, fog 0.2.
+* Night: one map for each of the first four headlights, without the lamp's own car.
+* Dark corners: 12 looks at the depth picture at half size, smoothed along the depth, before the sky and the effects. Not in the mirror.
+* Glow: what is nearly white, halved six times and added again.
+* The blob under the car stays, weaker (0.55 instead of 0.8), for the light the car takes from the sky.
+
+Time per frame, four cars at 2560x1440 with all displays: 3.5 ms off, 3.8 normal, 4.8 fine, 5.3 fine at night.
+
 ## Rules taken from the original
 
 Addresses: n2_arc German 1.0.4. *Checked* = original code run in `tools/x86emu.py` against the
