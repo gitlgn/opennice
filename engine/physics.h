@@ -102,6 +102,8 @@ int32_t n2_ftol(double x);
 void n2_rot_euler(double a, double b, double c, double out[9]);
 void n2_mat_mul(const double A[9], const double B[9], double out[9]);
 void n2_point_vel(uint32_t car, double x, double y, double z, double out[3]);
+int n2_road_lane(double x, double y, double z, int idx);             /* 0x4165e0 */
+void n2_mesh_normals(uint32_t verts, int nverts, uint32_t polys, int npolys);   /* 0x42da80 */
 int n2_terrain_ray(const double a[3], const double b[3], double out[3], int road, int mode);
 void n2_spawn_particle(double x, double y, double z, double vx, double vy, double vz,
                        double size, double life, int color);

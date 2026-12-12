@@ -1,7 +1,7 @@
 # Native renderer (`game/`)
 
 `opennice2.exe` is the start of the real program: it reads the original files itself, draws a track
-with its objects, sky and cars, plays recorded races and has menus. Plain C and Direct3D 11, nothing but the
+with its objects, sky and cars, runs races, plays recorded ones and has menus. Plain C and Direct3D 11, nothing but the
 Windows SDK. The picture is not meant to be pixel-exact; the light and material rules are the
 original's, resolution, filtering and smoothing are modern.
 
@@ -30,13 +30,13 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `data.c` | readers for SYN / SSM, TGA, LVL + TXI + OBI, OIF, car text, RPY |
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
 | `menu.c` | menus, settings file |
+| `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `main.c` | scene, cars, cameras, window, input |
 
 ## Menus
 
 The tree is section 8 of [menus.md](menus.md), as far as there is something behind it: quick race
-(track, car, paint, conditions, laps, opponents, strength, damage; starting a race is not possible
-yet, a tour of the track is), replays, settings, pause, quit. What is missing is shown greyed.
+(track, car, paint, conditions, laps, opponents, strength, damage; race or a tour of the track), results, replays, controls, settings, pause, quit. What is missing is shown greyed.
 
 * The look is the original's: its bars, its two typefaces, its colours and sounds, all read from the
   game folder. New: the list stands over the live track, with the chosen car on the road.
@@ -46,6 +46,30 @@ yet, a tour of the track is), replays, settings, pause, quit. What is missing is
 * German and English; the first start takes the language of Windows.
 * `opennice2.ini` beside the program keeps the game folder, the race and the settings.
   `--shot` neither reads nor writes it.
+
+## Live race
+
+The race is the C port in `engine/`, unchanged, on memory of its own (`N2_NATIVE` in `n2mem.h`): 2 GB of
+reserved addresses in which the original's address a is `n2_base + a`. `engine/world.c` builds track, meshes,
+surfaces and cars there from the game files, `engine/session.c` sets the race up and runs one frame.
+The constant tables come at run time from the player's own `n2_arc.exe` (German 1.0.4, told by its link time;
+other builds have other addresses and are refused for now).
+
+* `race_step` takes the controls and advances 1/60 s. The original steps by the smoothed time between
+  two pictures; a fixed step makes the race independent of the frame rate. Pictures in between are blended.
+* Each step is written into an ordinary replay in memory (60 per second instead of 15). The drawing knows
+  only that replay, so a race can be watched again afterwards and neither side depends on the other.
+* Player: last place on the grid; opponents are drawn from the cars of the same class (`#KLAS`).
+  Steering by keys moves the wheel gradually (a third of a second to full lock, chosen by hand).
+* Fog, evening and morning are only light; the race uses dry (evening: night) conditions for them.
+* The chase camera stays on the car's side of rocks and hills; the second view is the original's
+  bonnet camera (`#VCAM` values 3 and 4).
+* `--race S` draws a picture after S seconds of a race of computer drivers. In `--menu` capital letters
+  press and release keys during a race, `.` waits 3 s, `,` 0.3 s.
+
+Checked with `tools/native_check.py` (same race in Python, whole engine memory compared byte for byte): all 61 levels
+with three cars each (every car used) after the set-up and first frame, and 3000 steps with 8 cars on
+Arizona 1: no difference. The Python side is checked against the original ([hook.md](hook.md)).
 
 ## Rules taken from the original
 
@@ -123,9 +147,10 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents (not in replays, they need the live race), no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, live races from `engine/`.
+Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, saving the race just driven as a file, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);
 all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
-settings file in a hidden window. Not tried yet: gamepad, menu sounds, full screen, the folder question.
+settings file in a hidden window; races started, driven by keys, paused, restarted and left there, whole races
+of computer drivers to the result. Not tried yet: gamepad, menu sounds, full screen, the folder question.

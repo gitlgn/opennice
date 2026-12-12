@@ -397,7 +397,7 @@ static int car_load(const char *code, n2d_car *c)
             *next++ = 0;
         line += *line == '"';                           /* some files quote everything */
         if (line[0] == '#') {
-            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : 0;
+            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : !_strnicmp(line, "#KLAS", 5) ? 4 : 0;
             continue;
         }
         if (*line == '!' && (f = strchr(line, ',')) != NULL) {      /* !code,name of the car */
@@ -414,6 +414,8 @@ static int car_load(const char *code, n2d_car *c)
             f[strcspn(f, " \"\t")] = 0;
             if (key == 2 && i < 16 && *f)
                 snprintf(c->paint[c->npaints++].name, 33, "%s", f);
+            if (key == 4 && !i)
+                c->klass = atoi(f);
             if (key == 3 && i < 6)
                 c->lights[i] = (float)atof(f);
             if (key == 1) {

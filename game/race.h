@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - a live race: the engine (engine/) on memory of its own, fed with the player's
+ * controls and recorded frame by frame. What the drawing sees is an ordinary n2d_replay that
+ * grows while the race runs; it knows nothing of the engine, and the engine nothing of it. */
+#ifndef N2_LIVE_RACE_H
+#define N2_LIVE_RACE_H
+#include "data.h"
+
+#define RACE_RATE 60                     /* steps and frames per second */
+#define RACE_CARS 8
+
+typedef struct {
+    char track[12], level[12];
+    int weather, laps, strength, damage, items, ncars;
+    int autopilot;                       /* no player: the computer drives car 0 as well */
+    int manual_gears;
+    unsigned seed;
+    n2d_driver car[RACE_CARS];           /* 0 = the player */
+    int grid[RACE_CARS];                 /* starting place, 1 = front */
+} race_options;
+
+enum { RACE_GEAR_UP = 1, RACE_GEAR_DOWN = 2, RACE_HANDBRAKE = 4, RACE_LAUNCH = 8, RACE_FIRE = 0x10, RACE_NEXT_ITEM = 0x20,
+       RACE_LAST_ITEM = 0x40, RACE_RESET = 0x100, RACE_HORN = 0x200 };
+typedef struct { int keys; float steer, pedal; } race_input;     /* steer -1 left .. 1 right, pedal -1 brake .. 1 throttle */
+
+typedef struct {
+    int place, lap, finished, rank;      /* lap: 0 before the start line; rank: order of finishing, 1 = winner */
+    float lap_time, last_lap, best_lap, total, speed, rpm, rpm_max;       /* seconds, km/h */
+    int gear, wrecked;                   /* -1 reverse, 0 neutral */
+    char name[20];
+} race_standing;
+
+const char *race_start(const char *game_dir, const race_options *o, n2d_replay *rec);   /* NULL or what went wrong */
+int race_step(const race_input *in);     /* one step of 1 / RACE_RATE s; 0 when the race is over or broke off */
+void race_eye(int car, float *height, float *forward);   /* where the camera on the bonnet sits */
+int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */
+void race_stand(int car, race_standing *out);
+float race_clock_left(void);             /* > 0: seconds until the start */
+int race_over(void);                     /* the player (or everybody) has finished */
+const char *race_error(void);
+int race_dump(const char *file);         /* the engine's memory, for tools/native_check.py */
+#endif

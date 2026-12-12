@@ -61,7 +61,7 @@ void n2_point_vel(uint32_t car, double x, double y, double z, double out[3])
 }
 
 /* 0x4165e0 */
-static int road_lane(double x, double y, double z, int idx)
+int n2_road_lane(double x, double y, double z, int idx)
 {
     uint32_t base = n2_u32(ROAD_BASE);
     int n = n2_i32(ROAD_COUNT), k;
@@ -245,8 +245,8 @@ int n2_terrain_ray(const double a[3], const double b[3], double out[3], int road
     }
     i0 = n2_road_segment((float)fa[0], (float)fa[1], (float)fa[2], road);
     i1 = n2_road_segment((float)fb[0], (float)fb[1], (float)fb[2], road);
-    l0 = road_lane(fa[0], fa[1], fa[2], i0);
-    l1 = road_lane(fb[0], fb[1], fb[2], i1);
+    l0 = n2_road_lane(fa[0], fa[1], fa[2], i0);
+    l1 = n2_road_lane(fb[0], fb[1], fb[2], i1);
     lane_lo = l0 < l1 ? l0 : l1;
     lane_hi = l0 < l1 ? l1 : l0;
     n = n2_i32(ROAD_COUNT);
@@ -582,7 +582,7 @@ void n2_car_impulse(uint32_t car, double wx, double wy, double wz, double fx, do
 }
 
 /* 0x42da80 */
-static void mesh_normals(uint32_t verts, int nverts, uint32_t polys, int npolys)
+void n2_mesh_normals(uint32_t verts, int nverts, uint32_t polys, int npolys)
 {
     int p, i, j, k;
     static const uint8_t z12[12] = {0};
@@ -720,7 +720,7 @@ void n2_car_damage(uint32_t car, double wx, double wy, double wz, double fx, dou
             r = F((double)(n2_rand() & 0x55));
             n2_put_f32(v + 0x1c, F(1.0 - F((r * acc) * 0.01)));
         }
-        mesh_normals(verts, n, n2_u32(rec + 0x14), n2_i32(rec + 4));
+        n2_mesh_normals(verts, n, n2_u32(rec + 0x14), n2_i32(rec + 4));
     }
     nly = F(-ly);
     ly2 = F(nly * nly);

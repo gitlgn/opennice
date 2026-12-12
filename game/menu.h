@@ -8,20 +8,20 @@
 
 typedef struct {
     int track, car, paint, weather, laps, opponents, strength, damage, items;      /* race */
-    int full, scale, aa, vsync, fps, sounds, german;     /* scale in quarters, aa as power of two */
+    int full, scale, aa, vsync, fps, sounds, german, manual;     /* scale in quarters, aa as power of two */
 } menu_settings;
 extern menu_settings g_set;
 
 typedef struct { char dir[24], level[24], title[64]; } menu_level;
-typedef struct { char dir[32], title[48]; int paints; } menu_car;
+typedef struct { char dir[32], title[48]; int paints, klass; } menu_car;
 extern menu_level *g_levels;
 extern menu_car *g_cars;
 extern int g_nlevels, g_ncars;
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
-       MENU_PICTURE /* graphics settings */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT };
+       MENU_PICTURE /* graphics settings */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
-enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE };
+enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS };
 
 int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
 void menu_open(int screen);
@@ -30,6 +30,10 @@ int  menu_mouse(int x, int y, int w, int h, int click);
 void menu_wheel(int lines);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
+typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best; const char *message; } menu_dash;
+void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
+typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished */
+void menu_results(const menu_result *r, int n, const char *problem);     /* for SCREEN_RESULT and SCREEN_FAILED */
 int  menu_shows_car(void);                               /* the scene should show the car, not the track */
 const char *menu_replay(void);                           /* the file chosen with MENU_REPLAY */
 void settings_load(const char *file);

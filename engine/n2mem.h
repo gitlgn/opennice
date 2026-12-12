@@ -10,13 +10,21 @@
  *
  * Floating point follows the Python port: float fields are read as double,
  * arithmetic is double (SSE2, no contraction), F() is a store to a float field.
+ * The native program (N2_NATIVE, game/) uses the test build's code paths on a flat
+ * block of memory: address a is n2_base + a.
  */
 #ifndef N2MEM_H
 #define N2MEM_H
 #include <stdint.h>
 #include <string.h>
 
-#ifdef N2_TEST
+#if defined(N2_NATIVE)
+#define N2_TEST
+#define N2_API
+extern uint8_t *n2_base;
+static __inline void n2_rd(uint32_t a, void *out, unsigned n) { memcpy(out, n2_base + a, n); }
+static __inline void n2_wr(uint32_t a, const void *in, unsigned n) { memcpy(n2_base + a, in, n); }
+#elif defined(N2_TEST)
 #define N2_API __declspec(dllexport)
 extern uint8_t *n2_page[1u << 20];
 uint8_t *n2_page_miss(uint32_t a);

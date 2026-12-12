@@ -47,6 +47,7 @@ typedef struct {
     float track_front, track_rear, z_front, z_rear, radius, wheel_y;
     float lights[6];                     /* #LITS: tail lights x, y, z, headlights x, y, z (both sides) */
     int npaints; n2d_name paint[16];
+    int klass;                           /* the original races cars of one class against each other */
 } n2d_car;
 int n2d_car_load(const char *code, n2d_car *out);
 
@@ -59,12 +60,12 @@ typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV ca
 typedef struct { char car[15]; int paint; } n2d_driver;
 typedef struct {
     char track[17], level[17];
-    int ncars, nframes;
+    int ncars, nframes, rate;            /* frames per second; 0 = 15, as in the original's files */
     n2d_driver driver[16];
-    uint32_t *tick;                      /* [nframes], 15 per second */
+    uint32_t *tick;                      /* [nframes] */
     n2d_pose *pose;                      /* [nframes][ncars] */
     int nskids, nclouds, ncuts, nsparks;
-    n2d_skid *skid;                      /* these three in order of time (seconds = tick / 15) */
+    n2d_skid *skid;                      /* these three in order of time (seconds = tick / rate) */
     n2d_cloud *cloud;
     n2d_cut *cut;
     n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */
