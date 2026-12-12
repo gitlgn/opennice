@@ -1,12 +1,13 @@
 # Native renderer (`game/`)
 
 `opennice2.exe` is the start of the real program: it reads the original files itself, draws a track
-with its objects, sky and cars, and plays a recorded race. Plain C and Direct3D 11, nothing but the
+with its objects, sky and cars, plays recorded races and has menus. Plain C and Direct3D 11, nothing but the
 Windows SDK. The picture is not meant to be pixel-exact; the light and material rules are the
 original's, resolution, filtering and smoothing are modern.
 
 ```
 game\build.cmd
+game\build\opennice2.exe                          (menus; asks for the game's folder the first time)
 game\build\opennice2.exe <game dir> --replay <file.rpy>
 game\build\opennice2.exe <game dir> --track Austria --level austria1 [--car CODE --paint N]
 ```
@@ -18,17 +19,33 @@ game\build\opennice2.exe <game dir> --track Austria --level austria1 [--car CODE
 | T | race conditions: day, night, rain, snow, fog, evening, morning |
 | W A S D + mouse drag, Shift | free view |
 | + / - | render scale 0.25 to 4 |
-| F11, Esc | full screen (borderless), quit |
+| F11, Esc | full screen (borderless), pause menu |
 
 `--shot f.tga` draws one picture without opening a window (for checks), `--cam` takes the original's
 camera (position, 3 axes, field of view value), `--bench N` times it,
-`--weather night` etc. sets the conditions, `--view 3` the TV cameras. All options: top of `main.c`.
+`--menu keys` presses menu keys first (u d l r, e = Enter, b = Esc), `--weather night` etc. sets the conditions, `--view 3` the TV cameras. All options: top of `main.c`.
 
 | File | |
 |---|---|
 | `data.c` | readers for SYN / SSM, TGA, LVL + TXI + OBI, OIF, car text, RPY |
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
-| `main.c` | scene, cars, cameras, window |
+| `menu.c` | menus, settings file |
+| `main.c` | scene, cars, cameras, window, input |
+
+## Menus
+
+The tree is section 8 of [menus.md](menus.md), as far as there is something behind it: quick race
+(track, car, paint, conditions, laps, opponents, strength, damage; starting a race is not possible
+yet, a tour of the track is), replays, settings, pause, quit. What is missing is shown greyed.
+
+* The look is the original's: its bars, its two typefaces, its colours and sounds, all read from the
+  game folder. New: the list stands over the live track, with the chosen car on the road.
+* Arrows, mouse (click, wheel, right button = back) and gamepad (cross or stick, A, B; XInput) do the same.
+  Enter goes on, Esc goes back, everywhere. Quitting asks first.
+* A chosen track loads 0.35 s after the last key press, so that flicking through the list stays quick.
+* German and English; the first start takes the language of Windows.
+* `opennice2.ini` beside the program keeps the game folder, the race and the settings.
+  `--shot` neither reads nor writes it.
 
 ## Rules taken from the original
 
@@ -106,8 +123,9 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Items, dents (not in replays, they need the live race), no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, live races from `engine/`.
+Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents (not in replays, they need the live race), no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, live races from `engine/`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);
-all 47 cars drawn.
+all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
+settings file in a hidden window. Not tried yet: gamepad, menu sounds, full screen, the folder question.

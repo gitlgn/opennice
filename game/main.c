@@ -20,8 +20,11 @@
 #define WIN32_LEAN_AND_MEAN
 #include "data.h"
 #include "draw.h"
+#include "menu.h"
 #include <windows.h>
 #include <windowsx.h>
+#include <shlobj.h>
+#include <xinput.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -448,21 +451,21 @@ static void draw_cars(double frame)
 /* ---- race conditions and effects (docs/renderer.md) ---- */
 enum { DAY, NIGHT, RAIN, SNOW, FOG, EVENING, MORNING, WEATHERS };
 static const char *const weather_name[WEATHERS] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
-static int g_weather, g_flare_tex;
+static int g_flare_tex;
 
 static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee57 */
 {
     static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f};
     static const float high[3] = {-100, 120, -60}, low[3] = {-100, 60, -60};
     static const float white[3] = {1, 1, 1}, warm[3] = {1, 186 / 255.0f, 128 / 255.0f}, dark[3] = {0.10f, 0.10f, 0.14f};
-    int k, dusk = g_weather == EVENING || g_weather == MORNING;
-    v->night = g_weather == NIGHT;
+    int k, dusk = g_set.weather == EVENING || g_set.weather == MORNING;
+    v->night = g_set.weather == NIGHT;
     v->sun_scale = 1.25f, v->ambient = v->night ? 0.015f : 0.15f;
     memcpy(v->sun, dusk ? low : high, 12);
     unit(v->sun);
     memcpy(v->tint, dusk ? warm : white, 12);
     memcpy(v->sky, v->night ? dark : v->tint, 12);
-    v->fog_density = fog[g_weather];
+    v->fog_density = fog[g_set.weather];
     for (k = 0; k < 3; k++)
         v->fog_color[k] = 0.5f * v->tint[k];
 }
@@ -644,7 +647,7 @@ static void fall(const draw_view *v, double now, const float *speed)
 {
     static const float flake[2][4] = {{0.1914f, 0.5f, 0.375f, 0.6836f}, {0.3828f, 0.5078f, 0.5664f, 0.6914f}}, plain[4] = {0};
     static const float grey[3] = {0.75f, 0.78f, 0.82f}, white[3] = {1, 1, 1};
-    const int rain = g_weather == RAIN, count = rain ? 2500 : 4000;
+    const int rain = g_set.weather == RAIN, count = rain ? 2500 : 4000;
     const float box = rain ? 240.0f : 300.0f, down = rain ? 220.0f : 22.0f, dim = v->night ? 0.2f : 1;
     float dir[3] = {-speed[0], -speed[1] - down, -speed[2]};
     uint32_t seed = 12345;
@@ -693,7 +696,10 @@ static void sun_star(const draw_view *v)                 /* 0x411e60, only the s
 }
 
 /* ---- camera ---- */
+enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW };
 static int g_view, g_follow;
+static double g_ride;                                    /* road point of the camera ride */
+static const int start_point = 8;                        /* where the shown car stands */
 static float g_free[3], g_yaw, g_pitch;
 
 static double replay_time(double frame)                  /* seconds on the recording's clock */
@@ -715,10 +721,48 @@ static void look(draw_view *v, const float *fwd)
     cross(v->fwd, v->right, v->up);
 }
 
+static void road_at(double t, float *out)
+{
+    int a = (int)t % g_level->nroad, b = (a + 1) % g_level->nroad, k;
+    float w = (float)(t - floor(t));
+    for (k = 0; k < 3; k++)
+        out[k] = g_level->road[a].pos[k] + (g_level->road[b].pos[k] - g_level->road[a].pos[k]) * w;
+}
+
 static void camera(draw_view *v, double frame)
 {
     float at[3], dir[3], f[3];
     int i;
+    if (g_view == VIEW_RIDE) {
+        road_at(g_ride, at), road_at(g_ride + 5, f);
+        memcpy(v->eye, at, 12);
+        v->eye[1] += 28;
+        for (i = 0; i < 3; i++)
+            f[i] -= at[i];
+        unit(f);
+        f[1] -= 0.08f;
+        look(v, f);
+        return;
+    }
+    if (g_view == VIEW_SHOW) {                           /* the car turns on the spot right of the menu; the eye stays over the road */
+        const float *road = g_level->road[start_point % g_level->nroad].mat;
+        float side[3];
+        float far_off = 24 + 2.6f * fmaxf(g_car[0].front - g_car[0].back, 4 * g_car[0].wide) / 2;   /* so that a bus fits too */
+        if (far_off < 60)
+            far_off = 60;
+        memcpy(at, g_level->road[start_point % g_level->nroad].pos, 12);
+        for (i = 0; i < 3; i++)
+            v->eye[i] = at[i] + far_off * road[6 + i] + (i == 1 ? far_off * 0.32f : 0);
+        for (i = 0; i < 3; i++)
+            f[i] = at[i] - v->eye[i];
+        f[1] += far_off * 0.09f;
+        look(v, f);
+        memcpy(side, v->right, 12);
+        for (i = 0; i < 3; i++)
+            f[i] = v->fwd[i] - side[i] * 0.60f;
+        look(v, f);
+        return;
+    }
     if (g_rep) {
         n2d_pose p = pose_at(g_follow, frame);
         memcpy(at, p.pos, 12);
@@ -786,13 +830,17 @@ static void view_defaults(draw_view *v)                  /* day values of the or
     v->fog_color[0] = 0.55f, v->fog_color[1] = 0.65f, v->fog_color[2] = 0.75f;
 }
 
-static void draw_scene(draw_view *v, double frame, int vsync)
+static void draw_scene(draw_view *v, double frame)
 {
     double now = replay_time(frame);
     float speed[3] = {0};
     int k;
     conditions(v);
     lamps(v, frame);
+    if (v->night && g_view == VIEW_RIDE && v->nlamps < DRAW_LAMPS) {        /* the camera has headlights of its own */
+        memcpy(v->lamp[v->nlamps].pos, v->eye, 12), memcpy(v->lamp[v->nlamps].right, v->right, 12);
+        memcpy(v->lamp[v->nlamps].up, v->up, 12), memcpy(v->lamp[v->nlamps++].fwd, v->fwd, 12);
+    }
     g_cover.n = g_shine.n = g_spark.n = g_lines.n = g_marks.n = 0;
     tyre_marks(v, now);
     draw_begin(v);
@@ -811,18 +859,19 @@ static void draw_scene(draw_view *v, double frame, int vsync)
         clouds_and_sparks(v, frame, now);
         car_glows(v, frame);
     }
-    if (g_weather == RAIN || g_weather == SNOW)
+    if (g_set.weather == RAIN || g_set.weather == SNOW)
         fall(v, g_rep ? now : frame / 8, speed);
     draw_glow(g_cover.v, g_cover.n, g_shadow_tex);
     draw_glow(g_lines.v, g_lines.n, -1);
     draw_glow(g_spark.v, g_spark.n, g_shadow_tex);
     draw_glow(g_shine.v, g_shine.n, g_flare_tex);
-    draw_end(vsync);
+    draw_finish();
 }
 
 /* ---- window ---- */
 static int g_w = 1280, g_h = 720, g_quit, g_pause, g_drag, g_mx, g_my, g_full;
-static float g_scale = 1;
+static int g_menu, g_play;                               /* menu open; a replay or ride is running */
+static HWND g_window;
 static double g_frame;
 static WINDOWPLACEMENT g_place = {sizeof g_place};
 
@@ -845,31 +894,246 @@ static void fullscreen(HWND h)
 static void key(HWND h, WPARAM k)
 {
     switch (k) {
-    case VK_ESCAPE: g_quit = 1; break;
+    case VK_ESCAPE: g_menu = 1, menu_open(SCREEN_PAUSE); break;
     case VK_SPACE: g_pause = !g_pause; break;
-    case VK_LEFT: g_frame = g_frame > 75 ? g_frame - 75 : 0; break;
-    case VK_RIGHT: g_frame += 75; break;
-    case 'C': if (g_rep) g_follow = (g_follow + 1) % g_rep->ncars; break;
-    case 'V': g_view = (g_view + 1) % (g_rep && g_rep->ncuts ? 4 : 3); break;
-    case 'T': g_weather = (g_weather + 1) % WEATHERS; break;
-    case VK_F11: fullscreen(h); break;
-    case VK_OEM_PLUS: case VK_ADD: draw_scale(g_scale = g_scale + 0.25f > 4 ? 4 : g_scale + 0.25f); break;
-    case VK_OEM_MINUS: case VK_SUBTRACT: draw_scale(g_scale = g_scale - 0.25f < 0.25f ? 0.25f : g_scale - 0.25f); break;
+    case VK_LEFT: g_frame = max(g_frame - 75, 0), g_ride = max(g_ride - 40, 0); break;
+    case VK_RIGHT: g_frame += 75, g_ride += 40; break;
+    case 'C': if (g_rep && g_view != VIEW_RIDE) g_follow = (g_follow + 1) % g_rep->ncars; break;
+    case 'V': if (g_view != VIEW_RIDE) g_view = (g_view + 1) % (g_rep && g_rep->ncuts ? 4 : 3); break;
+    case 'T': g_set.weather = (g_set.weather + 1) % WEATHERS; break;
+    case VK_F11: g_set.full = !g_full; fullscreen(h); break;
+    case VK_OEM_PLUS: case VK_ADD: draw_scale((g_set.scale = min(g_set.scale + 1, 16)) / 4.0f); break;
+    case VK_OEM_MINUS: case VK_SUBTRACT: draw_scale((g_set.scale = max(g_set.scale - 1, 2)) / 4.0f); break;
     }
+}
+
+/* a one frame replay with one car at a road point */
+static n2d_replay *standing_car(const char *code, int paint, int point)
+{
+    n2d_replay *r = calloc(1, sizeof *r);
+    const n2d_road *at = &g_level->road[point % g_level->nroad];
+    if (!r || (r->tick = calloc(1, sizeof *r->tick)) == NULL || (r->pose = calloc(1, sizeof *r->pose)) == NULL
+        || (r->spark_at = calloc(2, sizeof *r->spark_at)) == NULL)
+        return NULL;
+    r->ncars = r->nframes = 1;
+    snprintf(r->driver[0].car, sizeof r->driver[0].car, "%s", code);
+    r->driver[0].paint = paint < 0 ? 0 : paint;
+    memcpy(r->pose->rot, at->mat, sizeof r->pose->rot);
+    memcpy(r->pose->pos, at->pos, sizeof r->pose->pos);
+    return r;
+}
+
+/* ---- what is on the screen ---- */
+static char g_now_track[24], g_now_level[24];
+
+static void leave_replay(void)
+{
+    int i;
+    for (i = 0; i < 16; i++)
+        draw_mesh_free(g_car[i].body), draw_mesh_free(g_car[i].wheel);
+    memset(g_car, 0, sizeof g_car);
+    n2d_replay_free(g_rep);
+    g_rep = NULL, g_follow = 0, g_frame = 0;
+}
+
+static int show_track(const char *track, const char *level)
+{
+    if (g_level && !_stricmp(track, g_now_track) && !_stricmp(level, g_now_level))
+        return 1;
+    draw_mesh_free(g_ground), draw_mesh_free(g_things), draw_mesh_free(g_sky);
+    g_ground = g_things = g_sky = NULL;
+    n2d_level_free(g_level);
+    g_level = NULL;
+    snprintf(g_now_track, sizeof g_now_track, "%s", track), snprintf(g_now_level, sizeof g_now_level, "%s", level);
+    if (load_track(track, level) && g_level->nroad > 0)
+        return 1;
+    fprintf(stderr, "cannot load track %s\\%s\n", track, level);
+    return 0;
+}
+
+static int show_replay(n2d_replay *r)                    /* its cars on the track that is loaded */
+{
+    int i;
+    leave_replay();
+    if ((g_rep = r) == NULL)
+        return 0;
+    for (i = 0; i < r->ncars; i++)
+        load_car(&r->driver[i], &g_car[i]);
+    return 1;
+}
+
+static int open_replay(const char *file)
+{
+    size_t n;
+    uint8_t *b = n2d_load_file(file, &n);
+    n2d_replay *r = b ? n2d_replay_load(b, n) : NULL;
+    free(b);
+    if (!r || !show_track(r->track, r->level)) {
+        n2d_replay_free(r);
+        fprintf(stderr, "cannot read the replay\n");
+        return 0;
+    }
+    printf("replay: %s, %d cars, %d frames\n", r->level, r->ncars, r->nframes);
+    return show_replay(r);
+}
+
+/* behind the menus: the chosen track with the chosen car standing on it */
+static int menu_scene(void)
+{
+    const menu_level *l = &g_levels[g_set.track];
+    g_play = 0, g_pause = 0;
+    leave_replay();
+    return show_track(l->dir, l->level) && show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point));
+}
+
+static double g_reload;                                  /* seconds until a newly chosen track is loaded */
+static int g_stale;
+
+static void act(int what)                                /* what a menu entry asks for */
+{
+    if (what != MENU_NOTHING && what != MENU_TRACK && what != MENU_LOOK && what != MENU_PICTURE && g_stale)
+        g_stale = 0, menu_scene();
+    switch (what) {
+    case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
+    case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point)); break;
+    case MENU_PICTURE:
+        draw_scale(g_set.scale / 4.0f);
+        draw_samples(1 << g_set.aa);
+        if (g_window && g_set.full != g_full)
+            fullscreen(g_window);
+        break;
+    case MENU_RIDE: g_view = VIEW_RIDE, g_ride = 0, g_play = 1, g_menu = g_pause = 0; break;
+    case MENU_REPLAY:
+        if (open_replay(menu_replay()))
+            g_view = g_rep->ncuts ? VIEW_TV : VIEW_CHASE, g_play = 1, g_menu = g_pause = 0;
+        else
+            menu_scene();
+        break;
+    case MENU_RESUME: g_menu = 0; break;
+    case MENU_LEAVE: menu_scene(), menu_open(SCREEN_MAIN); break;
+    case MENU_QUIT: g_quit = 1; break;
+    }
+}
+
+static void turn_shown_car(void)
+{
+    const float *road = g_level->road[start_point % g_level->nroad].mat;
+    float t = (float)(g_ride * 0.08 - 0.5), *rot = g_rep->pose->rot;
+    int k;
+    for (k = 0; k < 3; k++) {
+        rot[k] = road[k] * cosf(t) - road[6 + k] * sinf(t);
+        rot[6 + k] = road[k] * sinf(t) + road[6 + k] * cosf(t);
+    }
+}
+
+static void step(double dt)                              /* time passes */
+{
+    if (g_menu && !g_play) {
+        g_view = menu_shows_car() ? VIEW_SHOW : VIEW_RIDE;
+        if (g_stale && (g_reload -= dt) <= 0)
+            g_stale = 0, menu_scene();
+        g_ride += dt * 5;
+        if (g_level && g_rep)
+            turn_shown_car();
+    } else if (!g_menu && !g_pause)
+        g_frame += dt * 15, g_ride += dt * 8;
+    if (g_frame >= (g_rep ? g_rep->nframes - 1 : 0))
+        g_frame = 0;
+    if (g_level && g_ride >= g_level->nroad)
+        g_ride -= g_level->nroad;
+}
+
+static void picture(draw_view *v, const char *note)
+{
+    if (!g_level)
+        return;
+    camera(v, g_frame);
+    draw_scene(v, g_frame);
+    if (g_menu)
+        menu_draw(g_w, g_h);
+    if (note)
+        menu_hud(g_w, g_h, note);
+}
+
+/* ---- input ---- */
+static void key_menu(WPARAM k)
+{
+    static const struct { WPARAM vk; int key; } map[] = {{VK_UP, KEY_UP}, {VK_DOWN, KEY_DOWN}, {VK_LEFT, KEY_LEFT}, {VK_RIGHT, KEY_RIGHT},
+        {VK_RETURN, KEY_OK}, {VK_SPACE, KEY_OK}, {VK_ESCAPE, KEY_BACK}, {VK_BACK, KEY_BACK}};
+    int i;
+    for (i = 0; i < 8; i++)
+        if (map[i].vk == k) {
+            act(menu_key(map[i].key));
+            return;
+        }
+}
+
+static void gamepad(HWND h, double dt)                   /* cross or left stick, A, B, Start */
+{
+    typedef DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
+    static get_state get;
+    static int tried, held = -1;
+    static double wait, look_again;
+    XINPUT_STATE s;
+    int now = -1, b;
+    if (!tried++) {
+        HMODULE m = LoadLibraryA("xinput1_4.dll");
+        get = m ? (get_state)(void *)GetProcAddress(m, "XInputGetState") : NULL;
+    }
+    if (!get || GetForegroundWindow() != h || (look_again -= dt) > 0)
+        return;
+    if (get(0, &s) != ERROR_SUCCESS) {
+        look_again = 2, held = -1;                       /* asking for a missing pad is slow */
+        return;
+    }
+    b = s.Gamepad.wButtons;
+    if (b & XINPUT_GAMEPAD_DPAD_UP || s.Gamepad.sThumbLY > 16000) now = KEY_UP;
+    else if (b & XINPUT_GAMEPAD_DPAD_DOWN || s.Gamepad.sThumbLY < -16000) now = KEY_DOWN;
+    else if (b & XINPUT_GAMEPAD_DPAD_LEFT || s.Gamepad.sThumbLX < -16000) now = KEY_LEFT;
+    else if (b & XINPUT_GAMEPAD_DPAD_RIGHT || s.Gamepad.sThumbLX > 16000) now = KEY_RIGHT;
+    else if (b & XINPUT_GAMEPAD_A) now = KEY_OK;
+    else if (b & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START)) now = KEY_BACK;
+    wait -= dt;
+    if (now < 0 || (now == held && (now >= KEY_OK || wait > 0))) {
+        held = now;
+        return;
+    }
+    wait = now == held ? 0.11 : 0.4, held = now;
+    if (g_menu)
+        act(menu_key(now));
+    else if (now == KEY_BACK)
+        key(h, VK_ESCAPE);
+    else if (now == KEY_LEFT || now == KEY_RIGHT)
+        key(h, now == KEY_LEFT ? VK_LEFT : VK_RIGHT);
 }
 
 static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     switch (m) {
     case WM_DESTROY: g_quit = 1; return 0;
-    case WM_KEYDOWN: key(h, w); return 0;
+    case WM_KEYDOWN:
+        if (g_menu && w != VK_F11)
+            key_menu(w);
+        else
+            key(h, w);
+        return 0;
+    case WM_MOUSEWHEEL: if (g_menu) menu_wheel(GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA); return 0;
+    case WM_RBUTTONDOWN: if (g_menu) act(menu_key(KEY_BACK)); return 0;
     case WM_SIZE:
         if (w != SIZE_MINIMIZED)
             g_w = LOWORD(l), g_h = HIWORD(l), draw_resize(g_w, g_h);
         return 0;
-    case WM_LBUTTONDOWN: g_drag = 1, g_mx = GET_X_LPARAM(l), g_my = GET_Y_LPARAM(l); SetCapture(h); return 0;
+    case WM_LBUTTONDOWN:
+        if (g_menu) {
+            act(menu_mouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), g_w, g_h, 1));
+            return 0;
+        }
+        g_drag = 1, g_mx = GET_X_LPARAM(l), g_my = GET_Y_LPARAM(l); SetCapture(h); return 0;
     case WM_LBUTTONUP: g_drag = 0; ReleaseCapture(); return 0;
     case WM_MOUSEMOVE:
+        if (g_menu)
+            menu_mouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), g_w, g_h, 0);
+        else
         if (g_drag) {
             g_yaw += (GET_X_LPARAM(l) - g_mx) * 0.004f, g_pitch -= (GET_Y_LPARAM(l) - g_my) * 0.004f;
             g_pitch = g_pitch > 1.5f ? 1.5f : g_pitch < -1.5f ? -1.5f : g_pitch;
@@ -884,7 +1148,6 @@ static HWND make_window(void)
 {
     WNDCLASSA c = {0};
     RECT r = {0, 0, g_w, g_h};
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     c.lpfnWndProc = wndproc, c.hInstance = GetModuleHandleA(NULL), c.lpszClassName = "opeNice2", c.hCursor = LoadCursor(NULL, IDC_ARROW);
     RegisterClassA(&c);
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
@@ -892,12 +1155,14 @@ static HWND make_window(void)
                          NULL, NULL, c.hInstance, NULL);
 }
 
-static void run(HWND h, draw_view *view, const char *level)
+static void run(HWND h, draw_view *view)
 {
     LARGE_INTEGER f, a, b;
-    double fps_t = 0, end = g_rep ? g_rep->nframes - 1 : g_level->nroad;
+    double fps_t = 0;
+    char note[32] = "";
     int fps_n = 0, i;
     ShowWindow(h, SW_SHOWDEFAULT);
+    act(MENU_PICTURE);
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&a);
     while (!g_quit) {
@@ -909,47 +1174,60 @@ static void run(HWND h, draw_view *view, const char *level)
         }
         QueryPerformanceCounter(&b);
         dt = (double)(b.QuadPart - a.QuadPart) / f.QuadPart, a = b;
+        dt = dt > 0.1 ? 0.1 : dt;                        /* loading a track is no driving time */
         if (IsIconic(h)) {
             Sleep(50);
             continue;
         }
-        if (!g_pause)
-            g_frame += dt * (g_rep ? 15 : 8);
-        if (g_frame >= end)
-            g_frame = 0;
-        if (g_view == 1 && GetForegroundWindow() == h) {
+        gamepad(h, dt);
+        step(dt);
+        if (g_view == VIEW_FREE && !g_menu && GetForegroundWindow() == h) {
             float s = (float)dt * (GetKeyState(VK_SHIFT) < 0 ? 2000 : 400);
             float z = (float)((GetKeyState('W') < 0) - (GetKeyState('S') < 0)), x = (float)((GetKeyState('D') < 0) - (GetKeyState('A') < 0));
             for (i = 0; i < 3; i++)
                 g_free[i] += s * (z * view->fwd[i] + x * view->right[i]);
         }
-        camera(view, g_frame);
-        draw_scene(view, g_frame, 1);
+        if (!g_level) {                                  /* a track that cannot be read */
+            Sleep(20);
+            continue;
+        }
+        picture(view, g_set.fps && note[0] ? note : NULL);
+        draw_present(g_set.vsync);
         fps_t += dt, fps_n++;
         if (fps_t > 0.5) {
-            char s[128];
-            snprintf(s, sizeof s, "opeNice2 - %s, %s - %.0f fps - render scale %.2f", level, weather_name[g_weather], fps_n / fps_t, g_scale);
-            SetWindowTextA(h, s);
+            snprintf(note, sizeof note, "%.0f fps", fps_n / fps_t);
             fps_t = 0, fps_n = 0;
         }
     }
+    settings_save();
 }
 
-/* a one frame replay with one car at road point g_frame */
-static n2d_replay *standing_car(const char *code, int paint)
+static int is_game(const char *dir)
 {
-    n2d_replay *r = calloc(1, sizeof *r);
-    const n2d_road *at = &g_level->road[(int)g_frame % g_level->nroad];
-    if (!r || (r->tick = calloc(1, sizeof *r->tick)) == NULL || (r->pose = calloc(1, sizeof *r->pose)) == NULL
-        || (r->spark_at = calloc(2, sizeof *r->spark_at)) == NULL)
-        return NULL;
-    r->ncars = r->nframes = 1;
-    snprintf(r->driver[0].car, sizeof r->driver[0].car, "%s", code);
-    r->driver[0].paint = paint < 0 ? 0 : paint;
-    memcpy(r->pose->rot, at->mat, sizeof r->pose->rot);
-    memcpy(r->pose->pos, at->pos, sizeof r->pose->pos);
-    g_frame = 0;
-    return r;
+    char p[300];
+    snprintf(p, sizeof p, "%s\\Strecken.txt", dir);
+    if (!dir[0] || GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES)
+        return 0;
+    snprintf(p, sizeof p, "%s\\Autos", dir);
+    return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
+}
+
+static int ask_game(char *dir)                           /* first start: where is the original game? */
+{
+    while (!is_game(dir)) {
+        BROWSEINFOA b = {0};
+        LPITEMIDLIST id;
+        b.lpszTitle = "Please choose the folder of your N.I.C.E. 2 (BreakNeck) installation.";
+        b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        if ((id = SHBrowseForFolderA(&b)) == NULL)
+            return 0;
+        if (!SHGetPathFromIDListA(id, dir))
+            dir[0] = 0;
+        CoTaskMemFree(id);
+        if (!is_game(dir))
+            MessageBoxA(NULL, "This folder does not contain the game (Strecken.txt and Autos are missing).", "opeNice2", MB_ICONWARNING);
+    }
+    return 1;
 }
 
 static int write_tga(const char *path, const uint8_t *rgba, int w, int h)
@@ -970,29 +1248,51 @@ static int write_tga(const char *path, const uint8_t *rgba, int w, int h)
 
 int main(int argc, char **argv)
 {
-    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL;
+    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL;
+    char dir[260] = "", ini[300];
     float cam[13];
-    int i, aa = 4, fixed = 0, bench = 0, paint = 0;
+    int i, aa = 4, fixed = 0, bench = 0, paint = 0, first = 1, direct = 0;
     draw_view view;
     HWND h = NULL;
-    if (argc < 2) {
-        printf("usage: opennice2 <game dir> [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH] [--scale S]\n"
-               "       [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga] [--bench N]\n");
-        return 2;
+    if (argc > 1 && !strcmp(argv[1], "--help")) {
+        printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
+               "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
+               "       [--bench N] [--menu keys (u d l r, e = enter, b = back), with --shot]\n");
+        return 0;
     }
-    n2d_set_root(argv[1]);
-    for (i = 2; i + 1 < argc; i += 2) {
+    if (argc > 1 && strncmp(argv[1], "--", 2))
+        snprintf(dir, sizeof dir, "%s", argv[1]), first = 2;
+    for (i = first; i + 1 < argc; i += 2)
+        shot = !strcmp(argv[i], "--shot") ? argv[i + 1] : shot;
+    if (!shot) {
+        GetModuleFileNameA(NULL, ini, sizeof ini - 4);
+        if (strrchr(ini, '.'))
+            strcpy(strrchr(ini, '.'), ".ini");
+        settings_load(ini);
+        aa = 1 << g_set.aa;
+        if (!dir[0])
+            snprintf(dir, sizeof dir, "%s", g_game_dir);
+        OleInitialize(NULL);
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if (!ask_game(dir))
+            return 1;
+    }
+    n2d_set_root(dir);
+    for (i = first; i + 1 < argc; i += 2) {
         const char *o = argv[i], *a = argv[i + 1];
-        if (!strcmp(o, "--track")) track = a;
-        else if (!strcmp(o, "--level")) level = a;
-        else if (!strcmp(o, "--replay")) replay = a;
-        else if (!strcmp(o, "--scale")) g_scale = (float)atof(a);
-        else if (!strcmp(o, "--aa")) aa = atoi(a);
+        if (!strcmp(o, "--track")) track = a, direct = 1;
+        else if (!strcmp(o, "--level")) level = a, direct = 1;
+        else if (!strcmp(o, "--replay")) replay = a, direct = 1;
+        else if (!strcmp(o, "--scale")) g_set.scale = (int)(atof(a) * 4 + 0.5);
+        else if (!strcmp(o, "--aa")) {
+            aa = atoi(a);
+            g_set.aa = aa >= 8 ? 3 : aa >= 4 ? 2 : aa >= 2 ? 1 : 0;
+        } else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
         else if (!strcmp(o, "--weather")) {
-            for (g_weather = 0; g_weather < WEATHERS && strcmp(a, weather_name[g_weather]); g_weather++)
+            for (g_set.weather = 0; g_set.weather < WEATHERS && strcmp(a, weather_name[g_set.weather]); g_set.weather++)
                 ;
-            if (g_weather == WEATHERS) {
+            if (g_set.weather == WEATHERS) {
                 fprintf(stderr, "--weather: day, night, rain, snow, fog, evening or morning\n");
                 return 2;
             }
@@ -1020,38 +1320,46 @@ int main(int argc, char **argv)
             return 2;
         }
     }
-    if (replay) {
-        size_t n;
-        uint8_t *b = n2d_load_file(replay, &n);
-        g_rep = b ? n2d_replay_load(b, n) : NULL;
-        free(b);
-        if (!g_rep) {
-            fprintf(stderr, "cannot read the replay\n");
-            return 1;
-        }
-        track = g_rep->track, level = g_rep->level;
-        printf("replay: %s, %d cars, %d frames\n", level, g_rep->ncars, g_rep->nframes);
-    }
-    if (!shot && (h = make_window()) == NULL)
+    if (!shot && (g_window = h = make_window()) == NULL)
         return 1;
     if (!draw_init(h, g_w, g_h, aa)) {
         fprintf(stderr, "%s\n", draw_error());
         return 1;
     }
-    if (g_scale != 1)
-        draw_scale(g_scale);
-    if (!load_track(track, level)) {
-        fprintf(stderr, "cannot load track %s\\%s\n", track, level);
-        return 1;
-    }
-    if (car && !g_rep && (g_rep = standing_car(car, paint)) == NULL)
-        return 1;
-    for (i = 0; g_rep && i < g_rep->ncars; i++)
-        load_car(&g_rep->driver[i], &g_car[i]);
+    if (g_set.scale != 4)
+        draw_scale(g_set.scale / 4.0f);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
     draw_reflection(texture_as("Div", "chrome2", 1));
     view_defaults(&view);
+    if (!menu_init(dir))
+        fprintf(stderr, "the menus cannot be built: lists or fonts are missing\n");
+    if (direct) {
+        double frame = g_frame;
+        if (replay ? !open_replay(replay) : !show_track(track, level))
+            return 1;
+        g_play = 1;
+        if (car && !replay && !show_replay(standing_car(car, paint, (int)frame)))
+            return 1;
+        g_ride = frame;
+        if (!g_rep)
+            g_view = VIEW_RIDE;
+        g_frame = car ? 0 : frame;
+    } else {
+        if (!g_nlevels || !g_ncars || !menu_scene())
+            return 1;
+        g_menu = 1, g_ride = 14, menu_open(SCREEN_MAIN), step(0);
+    }
+    for (; keys && *keys; keys++) {                      /* for checks */
+        const char *all = "udlreb", *k = strchr(all, *keys);
+        if (!g_menu)
+            key(NULL, VK_ESCAPE);
+        else if (k)
+            act(menu_key((int)(k - all)));
+        if (*keys == '.' || g_stale)
+            step(3);
+        step(0);
+    }
     if (shot) {
         uint8_t *p = malloc((size_t)g_w * g_h * 4);
         if (!p)
@@ -1062,14 +1370,18 @@ int main(int argc, char **argv)
                 view.right[i] = cam[3 + i], view.up[i] = cam[6 + i], view.fwd[i] = cam[9 + i], view.eye[i] = cam[i] - 5 * cam[9 + i];
             view.tan_y = 60.0f / cam[12];
         }
-        draw_scene(&view, g_frame, 0);
+        if (fixed)
+            draw_scene(&view, g_frame);
+        else
+            picture(&view, NULL);
+        draw_present(0);
         if (bench > 0) {
             LARGE_INTEGER f, a, b;
             draw_read(p, g_w, g_h);                      /* waits for the graphics card */
             QueryPerformanceFrequency(&f);
             QueryPerformanceCounter(&a);
             for (i = 0; i < bench; i++)
-                draw_scene(&view, g_frame, 0);
+                draw_scene(&view, g_frame), draw_present(0);
             draw_read(p, g_w, g_h);
             QueryPerformanceCounter(&b);
             printf("%.2f ms per frame\n", 1000.0 * (b.QuadPart - a.QuadPart) / f.QuadPart / bench);
@@ -1080,7 +1392,7 @@ int main(int argc, char **argv)
         draw_quit();
         return !i;
     }
-    run(h, &view, level);
+    run(h, &view);
     draw_quit();
     return 0;
 }

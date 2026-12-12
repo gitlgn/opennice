@@ -43,7 +43,7 @@ void n2d_level_free(n2d_level *l);
 
 /* ---- cars ---- */
 typedef struct {
-    char dir[32], wheel_mesh[33];
+    char dir[32], wheel_mesh[33], title[48];
     float track_front, track_rear, z_front, z_rear, radius, wheel_y;
     float lights[6];                     /* #LITS: tail lights x, y, z, headlights x, y, z (both sides) */
     int npaints; n2d_name paint[16];

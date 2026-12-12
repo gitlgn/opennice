@@ -400,6 +400,10 @@ static int car_load(const char *code, n2d_car *c)
             key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : 0;
             continue;
         }
+        if (*line == '!' && (f = strchr(line, ',')) != NULL) {      /* !code,name of the car */
+            f += 1 + strspn(f + 1, " \"");
+            snprintf(c->title, sizeof c->title, "%.*s", (int)strcspn(f, "\",\t"), f);
+        }
         if (!key || !*line || *line == '!')
             continue;
         for (i = 0, f = line; f; f = e, i++) {

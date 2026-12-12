@@ -1,0 +1,630 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - the front end, see menu.h. Layout in units of 1/720 of the window height. */
+#define _CRT_SECURE_NO_WARNINGS
+#define WIN32_LEAN_AND_MEAN
+#include "menu.h"
+#include "draw.h"
+#include <windows.h>
+#include <mmsystem.h>
+#include <io.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0};
+menu_level *g_levels;
+menu_car *g_cars;
+int g_nlevels, g_ncars;
+char g_game_dir[260];
+
+/* ---- settings file ---- */
+static char g_file[300];
+static const struct { const char *name; int *value, min, max; } setting[] = {
+    {"track", &g_set.track, 0, 999}, {"car", &g_set.car, 0, 999}, {"paint", &g_set.paint, 0, 15}, {"weather", &g_set.weather, 0, 6},
+    {"laps", &g_set.laps, 1, 24}, {"opponents", &g_set.opponents, 0, 7}, {"strength", &g_set.strength, 20, 120},
+    {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
+    {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menusounds", &g_set.sounds, 0, 1},
+    {"german", &g_set.german, 0, 1},
+};
+#define NSETTING (int)(sizeof setting / sizeof *setting)
+
+void settings_load(const char *file)
+{
+    char line[400];
+    FILE *f;
+    int i;
+    snprintf(g_file, sizeof g_file, "%s", file);
+    g_set.german = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+    if ((f = fopen(g_file, "r")) == NULL)
+        return;
+    while (fgets(line, sizeof line, f)) {
+        char *v = strchr(line, '=');
+        line[strcspn(line, "\r\n")] = 0;
+        if (!v)
+            continue;
+        *v++ = 0;
+        if (!strcmp(line, "game"))
+            snprintf(g_game_dir, sizeof g_game_dir, "%s", v);
+        for (i = 0; i < NSETTING; i++)
+            if (!strcmp(line, setting[i].name)) {
+                int n = atoi(v);
+                *setting[i].value = n < setting[i].min ? setting[i].min : n > setting[i].max ? setting[i].max : n;
+            }
+    }
+    fclose(f);
+}
+
+void settings_save(void)
+{
+    FILE *f = g_file[0] ? fopen(g_file, "w") : NULL;
+    int i;
+    if (!f)
+        return;
+    if (g_game_dir[0])
+        fprintf(f, "game=%s\n", g_game_dir);
+    for (i = 0; i < NSETTING; i++)
+        fprintf(f, "%s=%d\n", setting[i].name, *setting[i].value);
+    fclose(f);
+}
+
+/* ---- pictures and text ---- */
+typedef struct { int tex; float u[256][4]; float adv[256], w[256], lead[256], height; } face;
+static face g_text, g_title;
+static int g_bar[5] = {-1, -1, -1, -1, -1}, g_big = -1;
+static float g_wide = 1280, g_px = 1;                    /* window width in units; window pixels per unit */
+
+#define CELL 64                                          /* font height in the glyph picture */
+static int make_face(face *f, const char *file, const char *name)
+{
+    char path[300];
+    BITMAPINFO bi = {0};
+    uint8_t *px, *rgba;
+    HDC dc = CreateCompatibleDC(NULL);
+    HBITMAP bm;
+    HFONT font;
+    const int size = 1024;
+    int c, x = 2, y = 2;
+    snprintf(path, sizeof path, "%s\\FONTS\\%s", g_game_dir, file);
+    AddFontResourceExA(path, FR_PRIVATE, NULL);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader, bi.bmiHeader.biWidth = size, bi.bmiHeader.biHeight = -size;
+    bi.bmiHeader.biPlanes = 1, bi.bmiHeader.biBitCount = 32;
+    bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, NULL, 0);
+    font = CreateFontA(CELL, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, ANTIALIASED_QUALITY, 0, name);
+    if (!bm || !font || (rgba = malloc((size_t)size * size * 4)) == NULL)
+        return 0;
+    SelectObject(dc, bm), SelectObject(dc, font);
+    SetTextColor(dc, RGB(255, 255, 255)), SetBkMode(dc, TRANSPARENT);
+    for (c = 32; c < 256; c++) {
+        wchar_t wc;
+        char ch = (char)c;
+        ABC abc = {0};
+        int w;
+        MultiByteToWideChar(1252, 0, &ch, 1, &wc, 1);
+        if (!GetCharABCWidthsW(dc, wc, wc, &abc))
+            continue;
+        w = (int)abc.abcB;
+        if (x + w + 4 > size)
+            x = 2, y += CELL + 4;
+        if (y + CELL > size)
+            break;
+        TextOutW(dc, x - abc.abcA, y, &wc, 1);
+        f->u[c][0] = (x - 1.0f) / size, f->u[c][1] = (float)y / size, f->u[c][2] = (x + w + 1.0f) / size, f->u[c][3] = (float)(y + CELL) / size;
+        f->adv[c] = (abc.abcA + w + abc.abcC) / (float)CELL, f->w[c] = (w + 2) / (float)CELL, f->lead[c] = (abc.abcA - 1) / (float)CELL;
+        x += w + 4;
+    }
+    GdiFlush();
+    for (c = 0; c < size * size; c++)
+        rgba[4 * c] = rgba[4 * c + 1] = rgba[4 * c + 2] = 255, rgba[4 * c + 3] = px[4 * c + 1];
+    f->tex = draw_texture(rgba, size, size, 0);
+    free(rgba);
+    DeleteDC(dc), DeleteObject(bm), DeleteObject(font);
+    return f->tex >= 0;
+}
+
+static int picture(const char *path)                     /* black = transparent */
+{
+    size_t n;
+    uint8_t *b = n2d_load(path, &n);
+    n2d_image im;
+    int id = -1;
+    if (b && n2d_tga(b, n, &im)) {
+        id = draw_texture(im.rgba, im.w, im.h, 1);
+        free(im.rgba);
+    }
+    free(b);
+    return id;
+}
+
+static void box4(float x, float y, float w, float h, const float uv[4], int tex, const float *left, const float *right)   /* rgba at the sides */
+{
+    static const float all[4] = {0, 0, 1, 1};
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    draw_vertex v[6];
+    int i;
+    memset(v, 0, sizeof v);
+    uv = uv ? uv : all;
+    for (i = 0; i < 6; i++) {
+        int c = corner[i], r = c == 1 || c == 2, d = c > 1;
+        const float *k = r ? right : left;
+        v[i].pos[0] = (x + (r ? w : 0)) * 2 / g_wide - 1, v[i].pos[1] = 1 - (y + (d ? h : 0)) / 360;
+        v[i].uv[0] = uv[r ? 2 : 0], v[i].uv[1] = uv[d ? 3 : 1];
+        memcpy(v[i].color, k, 12), v[i].a = k[3];
+    }
+    draw_ui(v, 6, tex);
+}
+
+static void box(float x, float y, float w, float h, int tex, float r, float g, float b, float a)
+{
+    float c[4] = {r, g, b, a};
+    box4(x, y, w, h, NULL, tex, c, c);
+}
+
+static float text_width(const face *f, const char *s, float size)
+{
+    float w = 0;
+    for (; *s; s++)
+        w += f->adv[(uint8_t)*s] * size;
+    return w;
+}
+
+static void text_at(const face *f, float x, float y, float size, const char *s, const float *rgb, float a)
+{
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    draw_vertex v[6 * 96];
+    int pass, i, n;
+    for (pass = 0; pass < 2; pass++) {                   /* shadow, then the text */
+        const char *p = s;
+        float at = x + (pass ? 0 : size * 0.05f), top = y + (pass ? 0 : size * 0.06f);
+        memset(v, 0, sizeof v);
+        for (n = 0; *p && n < 6 * 96; p++) {
+            int c = (uint8_t)*p;
+            for (i = 0; i < 6; i++, n++) {
+                int k = corner[i], r = k == 1 || k == 2, d = k > 1;
+                v[n].pos[0] = (at + (f->lead[c] + (r ? f->w[c] : 0)) * size) * 2 / g_wide - 1;
+                v[n].pos[1] = 1 - (top + (d ? size : 0)) / 360;
+                v[n].uv[0] = f->u[c][r ? 2 : 0], v[n].uv[1] = f->u[c][d ? 3 : 1];
+                if (pass)
+                    memcpy(v[n].color, rgb, 12);
+                v[n].a = pass ? a : a * 0.8f;
+            }
+            at += f->adv[c] * size;
+        }
+        draw_ui(v, n, f->tex);
+    }
+}
+
+static const float white[3] = {1, 1, 1}, orange[3] = {1, 0.75f, 0}, cyan[3] = {0, 1, 1}, grey[3] = {0.52f, 0.52f, 0.52f};
+
+/* ---- lists ---- */
+static int by_title(const void *a, const void *b) { return _stricmp(((const menu_car *)a)->title, ((const menu_car *)b)->title); }
+
+static void find_levels(void)                            /* Strecken.txt: #folder, then level,title */
+{
+    size_t n;
+    char *t = (char *)n2d_load("Strecken.txt", &n), *line, *next, dir[24] = "", *c;
+    for (line = t; line && *line; line = next) {
+        menu_level *l;
+        if ((next = strpbrk(line, "\r\n")) != NULL)
+            *next++ = 0;
+        else
+            next = line + strlen(line);
+        if (*line == '#')
+            snprintf(dir, sizeof dir, "%s", line + 1);
+        else if ((c = strchr(line, ',')) != NULL && (l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1))) != NULL) {
+            *c = 0;
+            g_levels = l, l += g_nlevels++;
+            snprintf(l->dir, sizeof l->dir, "%s", dir);
+            snprintf(l->level, sizeof l->level, "%s", line);
+            snprintf(l->title, sizeof l->title, "%s", c + 1);
+        }
+    }
+    free(t);
+}
+
+static void find_cars(void)
+{
+    char pat[300];
+    struct _finddata_t f;
+    intptr_t h;
+    snprintf(pat, sizeof pat, "%s\\Autos\\*", g_game_dir);
+    if ((h = _findfirst(pat, &f)) == -1)
+        return;
+    do {
+        n2d_car info;
+        menu_car *c;
+        if (!(f.attrib & _A_SUBDIR) || f.name[0] == '.' || strlen(f.name) >= sizeof c->dir || !n2d_car_load(f.name, &info) || !info.npaints)
+            continue;
+        if ((c = realloc(g_cars, sizeof *c * (size_t)(g_ncars + 1))) == NULL)
+            break;
+        g_cars = c, c += g_ncars++;
+        snprintf(c->dir, sizeof c->dir, "%s", f.name);
+        snprintf(c->title, sizeof c->title, "%s", info.title[0] ? info.title : f.name);
+        c->paints = info.npaints < 8 ? info.npaints : 8;
+    } while (_findnext(h, &f) == 0);
+    _findclose(h);
+    qsort(g_cars, (size_t)g_ncars, sizeof *g_cars, by_title);
+}
+
+typedef struct { char path[260], title[80]; __time64_t when; int rank; } replay;
+static replay *g_rec;
+static int g_nrec, g_chosen;
+
+static int newest(const void *a, const void *b)
+{
+    const replay *x = a, *y = b;
+    return x->rank != y->rank ? x->rank - y->rank : (x->when < y->when) - (x->when > y->when);
+}
+
+static void add_replays(const char *dir, int rank, int deep)
+{
+    char pat[300];
+    struct _finddata_t f;
+    intptr_t h;
+    snprintf(pat, sizeof pat, "%s\\%s\\*", g_game_dir, dir);
+    if ((h = _findfirst(pat, &f)) == -1)
+        return;
+    do {
+        const char *e = strrchr(f.name, '.');
+        char sub[260];
+        uint8_t *b;
+        size_t n;
+        replay *r;
+        int i;
+        if (f.name[0] == '.')
+            continue;
+        snprintf(sub, sizeof sub, "%s\\%s", dir, f.name);
+        if (f.attrib & _A_SUBDIR) {
+            if (deep > 0)
+                add_replays(sub, rank, deep - 1);
+            continue;
+        }
+        if (!e || _stricmp(e, ".rpy") || (b = n2d_load(sub, &n)) == NULL)
+            continue;
+        if (n > 0x58 && (r = realloc(g_rec, sizeof *r * (size_t)(g_nrec + 1))) != NULL) {
+            uint32_t frames = b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24;
+            char level[17] = "";
+            const char *title = level;
+            memcpy(level, b + 0x28, 16);
+            for (i = 0; i < g_nlevels; i++)
+                if (!_stricmp(g_levels[i].level, level))
+                    title = g_levels[i].title;
+            g_rec = r, r += g_nrec++;
+            snprintf(r->path, sizeof r->path, "%s\\%s", g_game_dir, sub);
+            snprintf(r->title, sizeof r->title, "%.*s  -  %s  %u:%02u", (int)(e - f.name), f.name, title, frames / 900, frames / 15 % 60);
+            r->when = f.time_write, r->rank = rank;
+        }
+        free(b);
+    } while (_findnext(h, &f) == 0);
+    _findclose(h);
+}
+
+static void find_replays(void)
+{
+    g_nrec = 0;
+    add_replays("Replays", 0, 0);
+    add_replays("Ghosts", 1, 1);
+    add_replays("Arcade\\Replays", 2, 0);
+    add_replays("FahrKauf\\CarRepla", 3, 0);
+    qsort(g_rec, (size_t)g_nrec, sizeof *g_rec, newest);
+}
+
+/* ---- screens ---- */
+#define T(en, de) (g_set.german ? (de) : (en))
+enum { ROW_OFF, ROW_GO, ROW_VALUE };
+typedef struct { int kind, go; const char *label, *help; int *value, min, max, step, does; char shown[64]; } row;
+static row g_row[600];
+static int g_nrow, g_screen, g_at, g_top, g_from[8], g_from_at[8], g_depth;
+enum { GO_BACK = 100 };                                  /* below: a screen; above: GO_DO + action */
+enum { GO_DO = 200, VISIBLE = 11 };
+static const float row_y = 150, row_h = 43;
+
+static row *add(int kind, const char *label, const char *help)
+{
+    row *r = &g_row[g_nrow < 599 ? g_nrow++ : 599];
+    memset(r, 0, sizeof *r);
+    r->kind = kind, r->label = label, r->help = help;
+    return r;
+}
+static void go(const char *label, int where, const char *help) { add(ROW_GO, label, help)->go = where; }
+static row *value(const char *label, int *v, int min, int max, int step, int does, const char *help)
+{
+    row *r = add(ROW_VALUE, label, help);
+    r->value = v, r->min = min, r->max = max, r->step = step, r->does = does;
+    snprintf(r->shown, sizeof r->shown, "%d", *v);
+    return r;
+}
+static void onoff(const char *label, int *v, int does, const char *help)
+{
+    snprintf(value(label, v, 0, 1, 1, does, help)->shown, 64, "%s", *v ? T("on", "an") : T("off", "aus"));
+}
+static void weather(void)
+{
+    static const char *const en[] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
+    static const char *const de[] = {"Tag", "Nacht", "Regen", "Schnee", "Nebel", "Abend", "Morgen"};
+    snprintf(value(T("Conditions", "Bedingungen"), &g_set.weather, 0, 6, 1, MENU_LOOK, T("Time of day and weather", "Tageszeit und Wetter"))->shown, 64, "%s",
+             T(en, de)[g_set.weather]);
+}
+
+static const char *title_of(int s)
+{
+    switch (s) {
+    case SCREEN_RACE: return T("Quick race", "Einzelrennen");
+    case SCREEN_REPLAYS: return "Replays";
+    case SCREEN_SETTINGS: return T("Settings", "Einstellungen");
+    case SCREEN_QUIT: return T("Quit?", "Beenden?");
+    case SCREEN_PAUSE: return "Pause";
+    }
+    return "opeNice 2";
+}
+
+static void build(void)
+{
+    const char *later = T("Not available yet", "Noch nicht verf\xfcgbar");
+    int i;
+    g_nrow = 0;
+    switch (g_screen) {
+    case SCREEN_MAIN:
+        go(T("Quick race", "Einzelrennen"), SCREEN_RACE, T("Choose track, car and conditions", "Strecke, Auto und Bedingungen w\xe4hlen"));
+        add(ROW_OFF, T("Career", "Karriere"), later);
+        add(ROW_OFF, T("Arcade game", "Arcade-Spiel"), later);
+        add(ROW_OFF, T("Time attack", "Zeitfahren"), later);
+        add(ROW_OFF, T("Multiplayer", "Mehrspieler"), later);
+        go("Replays", SCREEN_REPLAYS, T("Watch recorded races", "Aufgezeichnete Rennen ansehen"));
+        go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
+        go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
+        break;
+    case SCREEN_RACE:
+        if (g_nlevels)
+            snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
+                     "%s", g_levels[g_set.track].title);
+        if (g_ncars) {
+            snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, "%s", g_cars[g_set.car].title);
+            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, g_cars[g_set.car].paints - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
+                     g_set.paint + 1, g_cars[g_set.car].paints);
+        }
+        weather();
+        value(T("Laps", "Runden"), &g_set.laps, 1, 24, 1, 0, T("Used by the race, which is not available yet", "F\xfcr das Rennen, das es noch nicht gibt"));
+        value(T("Opponents", "Gegner"), &g_set.opponents, 0, 7, 1, 0, g_row[g_nrow - 1].help);
+        strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, g_row[g_nrow - 1].help)->shown, " %");
+        onoff(T("Damage", "Schaden"), &g_set.damage, 0, g_row[g_nrow - 1].help);
+        add(ROW_OFF, T("Start race", "Rennen starten"), T("Not available yet: the race comes into this program next", "Noch nicht verf\xfcgbar: das Rennen kommt als N\xe4" "chstes"));
+        go(T("Track tour", "Streckenfahrt"), GO_DO + MENU_RIDE, T("A camera ride along the whole track", "Kamerafahrt \xfc" "ber die ganze Strecke"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
+    case SCREEN_REPLAYS:
+        for (i = 0; i < g_nrec; i++)
+            go(g_rec[i].title, GO_DO + MENU_REPLAY, T("Enter: play", "Enter: abspielen"));
+        if (!g_nrec)
+            add(ROW_OFF, T("No replays found", "Keine Replays gefunden"), "");
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
+    case SCREEN_SETTINGS:
+        onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
+        snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
+                       T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
+                 64, "%d %%", g_set.scale * 25);
+        snprintf(value(T("Smooth edges", "Kantengl\xe4ttung"), &g_set.aa, 0, 3, 1, MENU_PICTURE, T("Multisampling", "Multisampling"))->shown, 64, g_set.aa ? "%dx" : T("off", "aus"), 1 << g_set.aa);
+        onoff(T("Wait for the display", "Bildsynchronisation"), &g_set.vsync, 0, T("Avoids torn pictures", "Verhindert zerrissene Bilder"));
+        onoff(T("Show frame rate", "Bildrate anzeigen"), &g_set.fps, 0, "");
+        onoff(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, 0, "");
+        snprintf(value(T("Language", "Sprache"), &g_set.german, 0, 1, 1, 0, "Deutsch / English")->shown, 64, "%s", T("English", "Deutsch"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
+    case SCREEN_QUIT:
+        go(T("No, stay", "Nein, bleiben"), GO_BACK, "");
+        go(T("Yes, quit", "Ja, beenden"), GO_DO + MENU_QUIT, "");
+        break;
+    case SCREEN_PAUSE:
+        go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
+        weather();
+        go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
+        go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, "");
+        break;
+    }
+    if (g_at >= g_nrow)
+        g_at = g_nrow - 1;
+}
+
+static void show_focus(void)
+{
+    if (g_at < g_top)
+        g_top = g_at;
+    if (g_at >= g_top + VISIBLE)
+        g_top = g_at - VISIBLE + 1;
+}
+
+static void noise(const char *name)
+{
+    char path[300];
+    snprintf(path, sizeof path, "%s\\FE_Sound\\%s.wav", g_game_dir, name);
+    if (g_set.sounds)
+        PlaySoundA(path, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+}
+
+static void enter(int screen, int at)
+{
+    if (screen == SCREEN_REPLAYS)
+        find_replays();
+    g_screen = screen, g_at = at, g_top = 0;
+    build();
+    while (g_at < g_nrow - 1 && g_row[g_at].kind == ROW_OFF)
+        g_at++;
+    show_focus();
+}
+
+void menu_open(int screen) { g_depth = 0, enter(screen, 0); }
+
+static int back(void)
+{
+    noise("Cancel");
+    if (g_depth) {
+        g_depth--;
+        enter(g_from[g_depth], g_from_at[g_depth]);
+        settings_save();
+    } else if (g_screen == SCREEN_PAUSE)
+        return MENU_RESUME;
+    else {
+        g_from[g_depth] = g_screen, g_from_at[g_depth++] = g_at;
+        enter(SCREEN_QUIT, 0);
+    }
+    return MENU_NOTHING;
+}
+
+static int change(int dir)
+{
+    row *r = &g_row[g_at];
+    int does = r->does, n;
+    if (r->kind != ROW_VALUE)
+        return MENU_NOTHING;
+    n = *r->value + dir * r->step;
+    if (n < r->min || n > r->max)                        /* lists and switches go round, numbers stop */
+        n = does == MENU_TRACK || does == MENU_CAR || does == MENU_LOOK || r->max - r->min == 1 ? (n < r->min ? r->max : r->min) : *r->value;
+    if (n == *r->value)
+        return MENU_NOTHING;
+    *r->value = n;
+    noise("Menu");
+    if (r->value == &g_set.car && g_set.paint >= g_cars[n].paints)
+        g_set.paint = 0;
+    build();
+    return does;
+}
+
+static int choose(void)
+{
+    const row *r = &g_row[g_at];
+    if (r->kind == ROW_VALUE)
+        return change(1);
+    if (r->kind != ROW_GO)
+        return MENU_NOTHING;
+    if (r->go == GO_BACK)
+        return back();
+    noise("Select");
+    if (r->go >= GO_DO) {
+        if (r->go == GO_DO + MENU_REPLAY)
+            g_chosen = g_at;
+        settings_save();
+        return r->go - GO_DO;
+    }
+    if (g_depth < 8)
+        g_from[g_depth] = g_screen, g_from_at[g_depth++] = g_at;
+    enter(r->go, 0);
+    return MENU_NOTHING;
+}
+
+int menu_key(int key)
+{
+    int n = g_at;
+    switch (key) {
+    case KEY_UP: case KEY_DOWN:
+        do
+            n = (n + (key == KEY_UP ? g_nrow - 1 : 1)) % g_nrow;
+        while (g_row[n].kind == ROW_OFF && n != g_at);
+        g_at = n;
+        noise("Klick");
+        show_focus();
+        return MENU_NOTHING;
+    case KEY_LEFT: return change(-1);
+    case KEY_RIGHT: return change(1);
+    case KEY_OK: return choose();
+    case KEY_BACK: return back();
+    }
+    return MENU_NOTHING;
+}
+
+void menu_wheel(int lines)
+{
+    int most = g_nrow > VISIBLE ? g_nrow - VISIBLE : 0;
+    g_top -= lines;
+    g_top = g_top < 0 ? 0 : g_top > most ? most : g_top;
+}
+
+#define ROW_W 760.0f
+#define VALUE_X 300.0f
+int menu_mouse(int mx, int my, int w, int h, int click)
+{
+    float x = mx * 720.0f / h, y = my * 720.0f / h;
+    int i = (int)floorf((y - row_y) / row_h);
+    (void)w;
+    if (i < 0 || i >= VISIBLE || (i += g_top) >= g_nrow || x > ROW_W || g_row[i].kind == ROW_OFF)
+        return MENU_NOTHING;
+    if (i != g_at)
+        g_at = i, noise("Klick");
+    if (!click)
+        return MENU_NOTHING;
+    return g_row[i].kind == ROW_VALUE ? change(x > VALUE_X - 10 && x < VALUE_X + 30 ? -1 : 1) : choose();
+}
+
+int menu_shows_car(void)
+{
+    return g_screen == SCREEN_RACE && g_row[g_at].does == MENU_CAR;
+}
+const char *menu_replay(void) { return g_chosen < g_nrec ? g_rec[g_chosen].path : ""; }
+
+/* ---- drawing ---- */
+static void measure(int w, int h) { g_wide = 720.0f * w / h, g_px = h / 720.0f; }
+
+void menu_draw(int w, int h)
+{
+    static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
+    const char *hint = T("Arrows: choose and change    Enter: select    Esc: back", "Pfeile: w\xe4hlen und \xe4ndern    Enter: ausw\xe4hlen    Esc: zur\xfc" "ck");
+    int i, shown = g_nrow < VISIBLE ? g_nrow : VISIBLE;
+    build();
+    measure(w, h);
+    box4(0, 0, 900, 720, NULL, -1, dark, clear);
+    box(0, 50, 620, 61, g_big, 1, 1, 1, 1);
+    text_at(&g_title, 48, 56, 46, title_of(g_screen), cyan, 1);
+    for (i = g_top; i < g_top + shown && i < g_nrow; i++) {
+        const row *r = &g_row[i];
+        float y = row_y + (i - g_top) * row_h, size = 29, room = ROW_W - 70;
+        const float *c = r->kind == ROW_OFF ? grey : i == g_at ? orange : white;
+        float dim = r->kind == ROW_OFF ? 0.45f : i == g_at ? 1.25f : 0.8f;
+        box(0, y, r->kind == ROW_VALUE || g_screen == SCREEN_REPLAYS ? ROW_W : 440, row_h - 4, g_bar[i % 5], dim, dim, dim, r->kind == ROW_OFF ? 0.6f : 0.95f);
+        if (text_width(&g_text, r->label, size) > room)
+            size *= room / text_width(&g_text, r->label, size);
+        text_at(&g_text, 48, y + (row_h - 10 - size) / 2, size, r->label, c, 1);
+        if (r->kind == ROW_VALUE) {
+            float s = 29, most = ROW_W - VALUE_X - 100, tw = text_width(&g_text, r->shown, s);
+            if (tw > most)
+                s *= most / tw;
+            text_at(&g_text, VALUE_X, y + 2, 29, "<", i == g_at ? orange : grey, 1);
+            text_at(&g_text, VALUE_X + 30, y + (row_h - 10 - s) / 2, s, r->shown, c, 1);
+            text_at(&g_text, ROW_W - 62, y + 2, 29, ">", i == g_at ? orange : grey, 1);
+        }
+    }
+    if (g_nrow > VISIBLE) {
+        float all = VISIBLE * row_h - 4;
+        box(ROW_W + 6, row_y, 5, all, -1, 1, 1, 1, 0.2f);
+        box(ROW_W + 6, row_y + all * g_top / g_nrow, 5, all * VISIBLE / g_nrow, -1, orange[0], orange[1], orange[2], 0.9f);
+    }
+    if (g_row[g_at].help)
+        text_at(&g_text, 48, 640, 24, g_row[g_at].help, white, 0.95f);
+    text_at(&g_text, 48, 675, 20, hint, grey, 1);
+}
+
+void menu_hud(int w, int h, const char *s)
+{
+    measure(w, h);
+    text_at(&g_text, g_wide - text_width(&g_text, s, 22) - 12, 8, 22, s, white, 0.9f);
+}
+
+int menu_init(const char *dir)
+{
+    char path[64];
+    int i;
+    snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+    if (!make_face(&g_text, "CRILL.TTF", "Crill") || !make_face(&g_title, "REVEL.TTF", "Revel"))
+        return 0;
+    g_big = picture("Arcade\\Balken\\big_ol1.TGA");
+    for (i = 0; i < 5; i++) {
+        snprintf(path, sizeof path, "Arcade\\Balken\\small_l%d.TGA", i + 1);
+        g_bar[i] = picture(path);
+    }
+    find_levels();
+    find_cars();
+    g_set.track = g_set.track < g_nlevels ? g_set.track : 0;
+    g_set.car = g_set.car < g_ncars ? g_set.car : 0;
+    if (g_ncars && g_set.paint >= g_cars[g_set.car].paints)
+        g_set.paint = 0;
+    return g_nlevels > 0 && g_ncars > 0;
+}

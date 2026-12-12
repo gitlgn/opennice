@@ -1,0 +1,38 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - open reimplementation of N.I.C.E. 2
+ * Front end: one set of menus for the parts of n2_arc and n2_std (docs/menus.md section 8), drawn over a live
+ * scene with the original bars, fonts and colours. Keyboard, mouse and gamepad. */
+#ifndef N2_MENU_H
+#define N2_MENU_H
+#include "data.h"
+
+typedef struct {
+    int track, car, paint, weather, laps, opponents, strength, damage, items;      /* race */
+    int full, scale, aa, vsync, fps, sounds, german;     /* scale in quarters, aa as power of two */
+} menu_settings;
+extern menu_settings g_set;
+
+typedef struct { char dir[24], level[24], title[64]; } menu_level;
+typedef struct { char dir[32], title[48]; int paints; } menu_car;
+extern menu_level *g_levels;
+extern menu_car *g_cars;
+extern int g_nlevels, g_ncars;
+
+enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
+       MENU_PICTURE /* graphics settings */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT };
+enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
+enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE };
+
+int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
+void menu_open(int screen);
+int  menu_key(int key);                                  /* each returns what the program has to do */
+int  menu_mouse(int x, int y, int w, int h, int click);
+void menu_wheel(int lines);
+void menu_draw(int w, int h);                            /* window size */
+void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
+int  menu_shows_car(void);                               /* the scene should show the car, not the track */
+const char *menu_replay(void);                           /* the file chosen with MENU_REPLAY */
+void settings_load(const char *file);
+void settings_save(void);
+extern char g_game_dir[260];                             /* kept in the settings file */
+#endif

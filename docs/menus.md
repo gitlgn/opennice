@@ -449,6 +449,8 @@ options are drawn but their hotspots have no code, so there is no track choice t
 
 ## 8. Merged menu tree (arc + std)
 
+Built so far in `game/menu.c`: see [renderer.md](renderer.md), section Menus.
+
 Marks: **A** = only in n2_arc, **S** = only in n2_std, **B** = both (possibly in different form),
 **N** = new. Right side: the original screens an entry replaces (std dialog names in capitals).
 

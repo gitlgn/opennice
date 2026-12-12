@@ -34,8 +34,8 @@ static ID3D11Texture2D *scene, *resolved, *depth, *out_tex;
 static ID3D11RenderTargetView *scene_rtv, *out_rtv;
 static ID3D11DepthStencilView *dsv;
 static ID3D11ShaderResourceView *resolved_srv, **tex_srv;
-static ID3D11VertexShader *vs, *blit_vs;
-static ID3D11PixelShader *ps, *holes_ps, *blit_ps, *shadow_ps, *glow_ps;
+static ID3D11VertexShader *vs, *blit_vs, *ui_vs;
+static ID3D11PixelShader *ps, *holes_ps, *blit_ps, *shadow_ps, *glow_ps, *ui_ps;
 static ID3D11InputLayout *layout;
 static ID3D11Buffer *cb, *dyn;
 static ID3D11SamplerState *aniso, *linear_clamp;
@@ -108,6 +108,9 @@ static const char hlsl[] =
     "float4 gps(VO i) : SV_Target { float4 t = flags.x > 0.5 ? tex.Sample(smp, i.uv) : 1; float k = clear_air(i.w);\n"
     "  if (i.m.y > 0.5) return float4(t.rgb * t.a * i.col * (i.m.x * k), 0);\n"
     "  return float4(lerp(fog.rgb, i.col * tint.rgb, k), 1) * (t.a * i.m.x); }\n"
+    "VO uvs(VI i) { VO o = (VO)0; o.pos = float4(i.pos.xy, 0, 1); o.uv = i.uv; o.col = i.col; o.m = i.m; return o; }\n"
+    "float4 ups(VO i) : SV_Target { float4 t = flags.x > 0.5 ? tex.Sample(smp, i.uv) : 1; float a = t.a * i.m.x;\n"
+    "  return float4(saturate(t.rgb * i.col) * a, a); }\n"
     "struct BO { float4 pos : SV_Position; float2 uv : T; };\n"
     "BO bvs(uint id : SV_VertexID) { BO o; o.uv = float2((id << 1) & 2, id & 2);\n"
     "  o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
@@ -197,6 +200,22 @@ static int make_states(void)
     return cover && darken && ds_test && dyn && cb && aniso && linear_clamp && rs_cull && rs_both && ds_on && ds_off && a2c ? 1 : fail("state objects", E_FAIL);
 }
 
+static void drop_states(void)
+{
+    REL(dyn);
+    REL(darken);
+    REL(cover);
+    REL(ds_test);
+    REL(cb);
+    REL(aniso);
+    REL(linear_clamp);
+    REL(rs_cull);
+    REL(rs_both);
+    REL(ds_on);
+    REL(ds_off);
+    REL(a2c);
+}
+
 static void drop_targets(void)
 {
     if (ctx)
@@ -243,10 +262,28 @@ static int make_targets(void)
     return out_rtv && resolved_srv && scene_rtv && dsv ? 1 : fail("render target views", E_FAIL);
 }
 
+static void pick_samples(int want)
+{
+    UINT q = 0;
+    for (samples = want < 1 ? 1 : want; samples > 1; samples /= 2)
+        if (SUCCEEDED(ID3D11Device_CheckMultisampleQualityLevels(dev, DXGI_FORMAT_R8G8B8A8_UNORM, (UINT)samples, &q)) && q)
+            break;
+}
+
+int draw_samples(int n)
+{
+    int before = samples;
+    pick_samples(n);
+    if (samples == before)
+        return 1;
+    drop_targets();
+    drop_states();
+    return make_targets() && make_states();
+}
+
 int draw_init(void *hwnd, int w, int h, int want_samples)
 {
     HRESULT hr;
-    UINT q = 0;
     win_w = w, win_h = h;
     if (hwnd) {
         DXGI_SWAP_CHAIN_DESC s = {0};
@@ -262,9 +299,7 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
         hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, &ctx);
     if (FAILED(hr))
         return fail("Direct3D 11 start", hr);
-    for (samples = want_samples < 1 ? 1 : want_samples; samples > 1; samples /= 2)
-        if (SUCCEEDED(ID3D11Device_CheckMultisampleQualityLevels(dev, DXGI_FORMAT_R8G8B8A8_UNORM, (UINT)samples, &q)) && q)
-            break;
+    pick_samples(want_samples);
     vs = make_vs("vs", 1);
     blit_vs = make_vs("bvs", 0);
     ps = make_ps("ps");
@@ -272,7 +307,9 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     blit_ps = make_ps("bps");
     shadow_ps = make_ps("sps");
     glow_ps = make_ps("gps");
-    if (!vs || !blit_vs || !ps || !holes_ps || !blit_ps || !shadow_ps || !glow_ps || !layout)
+    ui_vs = make_vs("uvs", 0);
+    ui_ps = make_ps("ups");
+    if (!vs || !blit_vs || !ps || !holes_ps || !blit_ps || !shadow_ps || !glow_ps || !ui_vs || !ui_ps || !layout)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
     return make_targets() && make_states();
 }
@@ -294,19 +331,10 @@ void draw_quit(void)
     REL(blit_ps);
     REL(shadow_ps);
     REL(glow_ps);
-    REL(cover);
-    REL(dyn);
-    REL(darken);
-    REL(ds_test);
+    REL(ui_vs);
+    REL(ui_ps);
+    drop_states();
     REL(layout);
-    REL(cb);
-    REL(aniso);
-    REL(linear_clamp);
-    REL(rs_cull);
-    REL(rs_both);
-    REL(ds_on);
-    REL(ds_off);
-    REL(a2c);
     REL(swap);
     REL(ctx);
     REL(dev);
@@ -545,7 +573,7 @@ void draw_sky(const draw_mesh *m, float s)
     ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);
 }
 
-void draw_end(int vsync)
+void draw_finish(void)
 {
     D3D11_VIEWPORT vp = {0, 0, (float)win_w, (float)win_h, 0, 1};
     ID3D11ShaderResourceView *none = NULL;
@@ -565,6 +593,30 @@ void draw_end(int vsync)
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &resolved_srv);
     ID3D11DeviceContext_Draw(ctx, 3, 0);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
+}
+
+void draw_ui(const draw_vertex *v, int nv, int tex)      /* after draw_finish: the window is the target */
+{
+    UINT stride = sizeof *v, off = 0;
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (tex >= ntex || nv < 3 || nv > DYN_MAX || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
+        return;
+    memcpy(m.pData, v, sizeof *v * (size_t)nv);
+    ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)dyn, 0);
+    cbv.flags[0] = tex >= 0 ? 1.0f : 0.0f;
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    ID3D11DeviceContext_IASetInputLayout(ctx, layout);
+    ID3D11DeviceContext_IASetVertexBuffers(ctx, 0, 1, &dyn, &stride, &off);
+    ID3D11DeviceContext_VSSetShader(ctx, ui_vs, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(ctx, ui_ps, NULL, 0);
+    ID3D11DeviceContext_OMSetBlendState(ctx, cover, NULL, 0xffffffff);
+    if (tex >= 0)
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
+    ID3D11DeviceContext_Draw(ctx, (UINT)nv, 0);
+}
+
+void draw_present(int vsync)
+{
     if (swap)
         IDXGISwapChain_Present(swap, vsync ? 1 : 0, 0);
 }
