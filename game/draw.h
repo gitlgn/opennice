@@ -15,18 +15,25 @@ enum {
     DRAW_FLAT_OBJECT, /* sun on the face normal, 10 % from behind, times the stored light */
     DRAW_BILLBOARD   /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
 };
-enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */ };
+enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */,
+       SHINE_LAMP /* fully lit at night */ };
 typedef struct { float pos[3], normal[3], uv[2], color[3], a, b, light, kind, shine; } draw_vertex;
 
 typedef struct draw_mesh draw_mesh;
 typedef struct { int tex, first, count; } draw_part;     /* triangle list; tex -1 = untextured */
 
+#define DRAW_LAMPS 8
 typedef struct {
     float eye[3], right[3], up[3], fwd[3];
     float tan_y;                                         /* half picture height at distance 1 */
     float znear, zfar;
     float sun[3], sun_scale, ambient;
-    float fog_density, fog_color[3];                     /* density 0 = off */
+    float fog_density, fog_color[3];                     /* density 0 = off; what is left of the picture: (1 - density * (distance - 15))^3 */
+    float tint[3];                                       /* colour of all light */
+    float sky[3];                                        /* brightness of the sky picture */
+    int night;                                           /* sun and stored light at 10 %, no gloss, headlights on */
+    int nlamps;
+    struct { float pos[3], right[3], up[3], fwd[3]; } lamp[DRAW_LAMPS];   /* cars with headlights */
 } draw_view;
 
 int  draw_init(void *hwnd, int w, int h, int samples);   /* hwnd NULL = picture only */
@@ -41,7 +48,10 @@ void draw_mesh_draw(const draw_mesh *m, const float world[12]);  /* 3 axis rows 
 void draw_reflection(int tex);                           /* picture for SHINE_REFLECT */
 /* darkens what is behind: triangles with pos, uv and b = strength */
 void draw_shadow(const draw_vertex *v, int nv, int tex);
-void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behind everything: call it last */
+/* see-through triangles, far to near, after the sky: pos, uv, color; a = strength, b = 1 adds light (else it covers,
+ * the shape being the picture's alpha); tex -1 = plain */
+void draw_glow(const draw_vertex *v, int nv, int tex);
+void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behind everything solid: call it after all meshes */
 void draw_end(int vsync);
 int  draw_read(uint8_t *rgba, int w, int h);             /* last picture at window size */
 const char *draw_error(void);

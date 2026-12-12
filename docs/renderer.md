@@ -14,13 +14,15 @@ game\build\opennice2.exe <game dir> --track Austria --level austria1 [--car CODE
 | Key | |
 |---|---|
 | Space, Left / Right | pause, 5 s back / forward |
-| C, V | next car, view (chase, free, from above) |
+| C, V | next car, view (chase, free, from above, the replay's TV cameras if it has any) |
+| T | race conditions: day, night, rain, snow, fog, evening, morning |
 | W A S D + mouse drag, Shift | free view |
 | + / - | render scale 0.25 to 4 |
 | F11, Esc | full screen (borderless), quit |
 
 `--shot f.tga` draws one picture without opening a window (for checks), `--cam` takes the original's
-camera (position, 3 axes, field of view value), `--bench N` times it. All options: top of `main.c`.
+camera (position, 3 axes, field of view value), `--bench N` times it,
+`--weather night` etc. sets the conditions, `--view 3` the TV cameras. All options: top of `main.c`.
 
 | File | |
 |---|---|
@@ -65,20 +67,46 @@ formula with 3000 random inputs, largest difference 2.6e-6.
 * Projection: eye 5 units behind the camera position; field of view value 80 = 90° wide at 4:3.
   Wider windows keep the height and show more at the sides.
 
+## Conditions and effects
+
+Read from the disassembly, checked by eye only (no emulator run, no picture of the original to compare with).
+
+| Condition | Sun, light (0x40ee57) | Fog density (0x42ec60) |
+|---|---|---|
+| day | (-100, 120, -60) normalized, ambient 0.15 | - |
+| night | ambient 0.015, sun and vertex light at 10 % (0x417dc0), no gloss, flag 0x800 faces fully lit | - |
+| rain / snow / fog | day, no gloss | 0.00015 / 0.0004 / 0.0008 |
+| evening / morning | sun (-100, 60, -60), all light × (255, 186, 128) / 255 (0x40a810) | - / 0.0002 |
+
+* Fog: what is left of the picture = (1 - min(1, (distance - 15) × density))³ (0x40b1a9); colour 50 % of the light colour.
+* Headlights (0x417dc0): with x, y, z = position in the car's axes, light += max(0, 1 - |x| / (z + 100)) ×
+  max(0, 1 - 2 |y| / (z + 100)) × (2 - z / 300) for z up to 600. The original does it per vertex and only for the camera's car.
+* Lamps: picture `flare`, (0.5, 0.75)-(0.75, 1), added, fixed size on the screen (half size in 1/1024 of the width).
+  Tail (0x4122a0): 32, red, (2 when brake >= 0.2, else 0.8 at night only) × 50 / (z + 50). Head (0x412610): 160 and 64,
+  strength ((1 - t)³ × 0.8 + 0.2) × 100 / (z + 100), t = (1 + car direction · view direction) / 2.
+* Clouds (`KLOW`, path 0x4413b0, look 0x4115e0): at age a, s = ln(1 + a) / 2, position = p + s × (v + (0, 3a, 0)), strength
+  f = life left, size / (0.2 + 0.8 f), colour RGB565; picture `shadow_` (0, 0.5)-(0.18, 0.68).
+* Sparks: in the frames of race recordings behind the item pools (sizes in `data.c`), a star and 7 fading ones towards the
+  position before (0x4111c0), picture `shadow_` (0.05, 0.75)-(0.19, 0.89).
+* Tyre marks (`RUPS`): black with the recorded strength. Rain (0x412f20): streaks of 8 units along the way past the
+  camera. Snow (0x413120): flakes of 0.8 from `shadow_`.
+* Car state in replays: +12 = angle of the front wheels, +20 = brake.
+
 ## Different on purpose
 
 * Light is computed per pixel, reflections stay fixed to the world (the original turns the ray by
   the camera a second time, so they slide when the camera turns).
 * Billboards face the eye instead of the picture plane: they do not turn when only the camera turns.
 * The shadow follows the ground on a 6 × 10 grid, has the size of the car and fades in jumps.
+* Headlights of all cars light the road, per pixel. 2500 rain drops / 4000 flakes instead of 256 (fall speed chosen by
+  eye). Tyre marks stay for the whole replay (original: the last 128). The night sky is the day picture at 10 %.
 * Mipmaps, 16× anisotropic filtering, 4× multisampling, smooth edges of keyed textures, free render
   scale; a real depth buffer (reversed, 32-bit) instead of sorting.
 * Car motion between the 15 recorded frames per second is blended.
 
 ## Not there yet
 
-Weather and night (fog is prepared, off), head and tail lights, dust, skid marks, items, damage,
-tunnel light, the recorded TV cameras, mirror, dashboard, sound, live races from `engine/`.
+Items, dents (not in replays, they need the live race), no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, sound, live races from `engine/`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

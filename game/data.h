@@ -45,12 +45,17 @@ void n2d_level_free(n2d_level *l);
 typedef struct {
     char dir[32], wheel_mesh[33];
     float track_front, track_rear, z_front, z_rear, radius, wheel_y;
+    float lights[6];                     /* #LITS: tail lights x, y, z, headlights x, y, z (both sides) */
     int npaints; n2d_name paint[16];
 } n2d_car;
 int n2d_car_load(const char *code, n2d_car *out);
 
 /* ---- replays ---- */
-typedef struct { float rot[9], pos[3], wheel[4][2]; } n2d_pose;  /* rot: local axes as rows */
+typedef struct { float rot[9], pos[3], wheel[4][2], steer, brake; } n2d_pose;  /* rot: local axes as rows */
+typedef struct { float time, p[4][3], dark[4]; } n2d_skid;       /* one quad of a tyre mark */
+typedef struct { float time, life, pos[3], vel[3], angle, spin, size; uint16_t color; } n2d_cloud;
+typedef struct { float alpha, size, pos[3], prev[3]; } n2d_spark;
+typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV camera shot */
 typedef struct { char car[15]; int paint; } n2d_driver;
 typedef struct {
     char track[17], level[17];
@@ -58,6 +63,11 @@ typedef struct {
     n2d_driver driver[16];
     uint32_t *tick;                      /* [nframes], 15 per second */
     n2d_pose *pose;                      /* [nframes][ncars] */
+    int nskids, nclouds, ncuts, nsparks;
+    n2d_skid *skid;                      /* these three in order of time (seconds = tick / 15) */
+    n2d_cloud *cloud;
+    n2d_cut *cut;
+    n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */
 } n2d_replay;
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);
 void n2d_replay_free(n2d_replay *r);

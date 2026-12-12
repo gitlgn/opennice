@@ -11,7 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DYN_MAX 1536
+#define DYN_MAX 12288
 #define REL(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
 
 struct draw_mesh { ID3D11Buffer *vb; draw_part *part; int nparts; };
@@ -21,7 +21,10 @@ typedef struct {
     float sun[4];                /* xyz, scale */
     float eye[4];                /* xyz, ambient */
     float fog[4];                /* rgb, density */
-    float flags[4];              /* x: textured, y: sky, z: reflection picture set */
+    float flags[4];              /* x: textured, y: sky, z: reflection picture set, w: night */
+    float tint[4];               /* xyz, number of lamps */
+    float sky[4];
+    struct { float pos[4], right[4], up[4], fwd[4]; } lamp[DRAW_LAMPS];
 } cbuf;
 
 static ID3D11Device *dev;
@@ -32,13 +35,13 @@ static ID3D11RenderTargetView *scene_rtv, *out_rtv;
 static ID3D11DepthStencilView *dsv;
 static ID3D11ShaderResourceView *resolved_srv, **tex_srv;
 static ID3D11VertexShader *vs, *blit_vs;
-static ID3D11PixelShader *ps, *holes_ps, *blit_ps, *shadow_ps;
+static ID3D11PixelShader *ps, *holes_ps, *blit_ps, *shadow_ps, *glow_ps;
 static ID3D11InputLayout *layout;
 static ID3D11Buffer *cb, *dyn;
 static ID3D11SamplerState *aniso, *linear_clamp;
 static ID3D11RasterizerState *rs_cull, *rs_both;
 static ID3D11DepthStencilState *ds_on, *ds_off, *ds_test;
-static ID3D11BlendState *a2c, *darken;
+static ID3D11BlendState *a2c, *darken, *cover;
 static int env_tex = -1, ntex, captex, win_w, win_h, ren_w, ren_h, samples;
 static float scale = 1.0f;
 static uint8_t *tex_holes;            /* per texture: has transparent texels */
@@ -55,7 +58,7 @@ static int fail(const char *what, HRESULT hr)
 
 static const char hlsl[] =
     "cbuffer C : register(b0) { row_major float4x4 viewproj; row_major float4x4 world;\n"
-    "  float4 sun; float4 eye; float4 fog; float4 flags; };\n"
+    "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32]; };\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "struct VI { float3 pos : P; float3 n : N; float2 uv : T; float3 col : C; float4 m : M; float s : S; };\n"
     "struct VO { float4 pos : SV_Position; float2 uv : T; float3 col : C; float4 m : M; float3 w : W; float3 n : N; float s : S; };\n"
@@ -68,31 +71,43 @@ static const char hlsl[] =
     "  return o; }\n"
     /* light and shine as n2_arc 0x41902d..0x4193be and 0x4198b4, but per pixel; the original turns the
      * reflected ray by the camera twice, here the reflection stays fixed to the world */
+    /* headlights as the vertex light of 0x417dc0: a cone that starts 100 behind the car and ends 600 in front of
+     * it; here for every car, per pixel, and fading out evenly behind the lamps (the original jumps there) */
+    "float lamps(float3 p) { float sum = 0;\n"
+    "  for (int k = 0; k < (int)tint.w; k++) { float3 d = p - lamp[4 * k].xyz;\n"
+    "    float z = dot(d, lamp[4 * k + 3].xyz), x = abs(dot(d, lamp[4 * k + 1].xyz)), y = abs(dot(d, lamp[4 * k + 2].xyz));\n"
+    "    if (z > -100 && z < 600) sum += max(1 - x / (z + 100), 0) * max(1 - 2 * y / (z + 100), 0) * (z < 0 ? 2 + z / 50 : 2 - z / 300); }\n"
+    "  return sum; }\n"
+    "float clear_air(float3 p) { float f = 1 - saturate((distance(p, eye.xyz) - 15) * fog.w); return f * f * f; }\n"
     "float4 shade(VO i, bool holes) { float4 c = float4(i.col, 1);\n"
     "  if (flags.x > 0.5) c = tex.Sample(smp, i.uv);\n"
     "  if (holes) {\n"
     "    c.a = saturate((c.a - 0.5) / max(fwidth(c.a), 0.0001) + 0.5); clip(c.a - 0.02); }\n"
-    "  if (flags.y > 0.5) return c;\n"
+    "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(i.w)); return c; }\n"
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
-    "  float s = dot(n, sun.xyz), L;\n"
-    "  if (i.m.w < 0.5) L = (s < 0 ? -0.3 * s : s) * sun.w + eye.w;\n"
-    "  else if (i.m.w < 1.5) L = i.m.z;\n"
-    "  else if (i.m.w < 2.5) L = saturate(s) * i.m.z * sun.w + eye.w;\n"
-    "  else if (i.m.w > 3.5) L = (i.m.z * sun.w + eye.w) * 0.71;\n"
-    "  else L = (s < 0 ? -0.1 * s : s) * i.m.z * sun.w + eye.w;\n"
+    "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
+    "  if (i.m.w < 0.5) L = (s < 0 ? -0.3 * s : s) * sk + eye.w;\n"
+    "  else if (i.m.w < 1.5) L = i.m.z * dim;\n"
+    "  else if (i.m.w < 2.5) L = saturate(s) * i.m.z * sk + eye.w;\n"
+    "  else if (i.m.w > 3.5) L = (i.m.z * sun.w + eye.w) * 0.71 * dim;\n"
+    "  else L = (s < 0 ? -0.1 * s : s) * i.m.z * sk + eye.w;\n"
+    "  L += lamps(i.w);\n"
     "  float3 r = reflect(normalize(i.w - eye.xyz), n);\n"
-    "  if (i.s > 0.5) { float h = max(dot(r, sun.xyz), 0);\n"
+    "  if (i.s > 0.5 && i.s < 2.5 && flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0);\n"
     "    L = min(0.4 * L + 0.6 * (h * h * sun.w * i.m.z + 0.5 * eye.w), 1); add = pow(max(h - 0.75, 0) * 4, 3); }\n"
-    "  L = saturate(i.m.x * L + i.m.y);\n"
-    "  if (i.s > 1.5 && flags.z > 0.5) { float k = 0.5 * sqrt(max(2 - 2 * r.y, 0));\n"
+    "  L = i.s > 2.5 && flags.w > 0.5 ? 1 : saturate(i.m.x * saturate(L) + i.m.y);\n"
+    "  if (i.s > 1.5 && i.s < 2.5 && flags.z > 0.5) { float k = 0.5 * sqrt(max(2 - 2 * r.y, 0));\n"
     "    add += env.Sample(smp, 0.5 - k * r.xz).rgb * (0.025 + 0.15 * L); }\n"
-    "  c.rgb = saturate(c.rgb * L + add);\n"
-    "  if (fog.w > 0) c.rgb = lerp(c.rgb, fog.rgb, saturate((distance(i.w, eye.xyz) - 15) * fog.w));\n"
+    "  c.rgb = saturate(c.rgb * L + add) * tint.rgb;\n"
+    "  if (fog.w > 0) c.rgb = lerp(fog.rgb, c.rgb, clear_air(i.w));\n"
     "  return c; }\n"
     /* faces without holes get their own shader: only then can the card skip hidden pixels */
     "[earlydepthstencil] float4 ps(VO i) : SV_Target { return float4(shade(i, false).rgb, 1); }\n"
     "float4 hps(VO i) : SV_Target { return shade(i, true); }\n"
     "float4 sps(VO i) : SV_Target { return float4(tex.Sample(smp, i.uv).aaa * i.m.y, 1); }\n"
+    "float4 gps(VO i) : SV_Target { float4 t = flags.x > 0.5 ? tex.Sample(smp, i.uv) : 1; float k = clear_air(i.w);\n"
+    "  if (i.m.y > 0.5) return float4(t.rgb * t.a * i.col * (i.m.x * k), 0);\n"
+    "  return float4(lerp(fog.rgb, i.col * tint.rgb, k), 1) * (t.a * i.m.x); }\n"
     "struct BO { float4 pos : SV_Position; float2 uv : T; };\n"
     "BO bvs(uint id : SV_VertexID) { BO o; o.uv = float2((id << 1) & 2, id & 2);\n"
     "  o.pos = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
@@ -172,12 +187,14 @@ static int make_states(void)
     bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO, bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
     bl.RenderTarget[0].BlendOp = bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
     ID3D11Device_CreateBlendState(dev, &bl, &darken);
+    bl.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE, bl.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    ID3D11Device_CreateBlendState(dev, &bl, &cover);     /* covers with alpha 1, adds light with alpha 0 */
     z.DepthEnable = TRUE, z.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL;
     ID3D11Device_CreateDepthStencilState(dev, &z, &ds_test);
     d.ByteWidth = DYN_MAX * sizeof(draw_vertex), d.Usage = D3D11_USAGE_DYNAMIC, d.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     ID3D11Device_CreateBuffer(dev, &d, NULL, &dyn);
-    return darken && ds_test && dyn && cb && aniso && linear_clamp && rs_cull && rs_both && ds_on && ds_off && a2c ? 1 : fail("state objects", E_FAIL);
+    return cover && darken && ds_test && dyn && cb && aniso && linear_clamp && rs_cull && rs_both && ds_on && ds_off && a2c ? 1 : fail("state objects", E_FAIL);
 }
 
 static void drop_targets(void)
@@ -254,7 +271,8 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     holes_ps = make_ps("hps");
     blit_ps = make_ps("bps");
     shadow_ps = make_ps("sps");
-    if (!vs || !blit_vs || !ps || !holes_ps || !blit_ps || !shadow_ps || !layout)
+    glow_ps = make_ps("gps");
+    if (!vs || !blit_vs || !ps || !holes_ps || !blit_ps || !shadow_ps || !glow_ps || !layout)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
     return make_targets() && make_states();
 }
@@ -275,6 +293,8 @@ void draw_quit(void)
     REL(blit_vs);
     REL(blit_ps);
     REL(shadow_ps);
+    REL(glow_ps);
+    REL(cover);
     REL(dyn);
     REL(darken);
     REL(ds_test);
@@ -414,6 +434,12 @@ void draw_begin(const draw_view *v)
     memcpy(cbv.sun, v->sun, 12), cbv.sun[3] = v->sun_scale;
     memcpy(cbv.eye, v->eye, 12), cbv.eye[3] = v->ambient;
     memcpy(cbv.fog, v->fog_color, 12), cbv.fog[3] = v->fog_density;
+    memcpy(cbv.tint, v->tint, 12), cbv.tint[3] = (float)v->nlamps;
+    memcpy(cbv.sky, v->sky, 12), cbv.flags[3] = (float)v->night;
+    for (i = 0; i < v->nlamps; i++) {
+        memcpy(cbv.lamp[i].pos, v->lamp[i].pos, 12), memcpy(cbv.lamp[i].right, v->lamp[i].right, 12);
+        memcpy(cbv.lamp[i].up, v->lamp[i].up, 12), memcpy(cbv.lamp[i].fwd, v->lamp[i].fwd, 12);
+    }
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &scene_rtv, dsv);
     ID3D11DeviceContext_ClearRenderTargetView(ctx, scene_rtv, clear);
     ID3D11DeviceContext_ClearDepthStencilView(ctx, dsv, D3D11_CLEAR_DEPTH, 0.0f, 0);
@@ -472,22 +498,25 @@ void draw_mesh_draw(const draw_mesh *m, const float world[12])
 
 void draw_reflection(int tex) { env_tex = tex < ntex ? tex : -1; }
 
-void draw_shadow(const draw_vertex *v, int nv, int tex)
+static void draw_loose(const draw_vertex *v, int nv, int tex, ID3D11PixelShader *with, ID3D11BlendState *blend)
 {
     UINT stride = sizeof *v, off = 0;
     D3D11_MAPPED_SUBRESOURCE m;
-    if (tex < 0 || tex >= ntex || nv < 3 || nv > DYN_MAX || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
+    for (; nv > DYN_MAX; v += DYN_MAX, nv -= DYN_MAX)
+        draw_loose(v, DYN_MAX, tex, with, blend);
+    if (tex >= ntex || nv < 3 || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
         return;
     memcpy(m.pData, v, sizeof *v * (size_t)nv);
     ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)dyn, 0);
     memset(cbv.world, 0, sizeof cbv.world);
     cbv.world[0] = cbv.world[5] = cbv.world[10] = cbv.world[15] = 1;
-    cbv.flags[0] = 1, cbv.flags[1] = 0;
+    cbv.flags[0] = tex >= 0 ? 1.0f : 0.0f, cbv.flags[1] = 0;
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
-    ID3D11DeviceContext_PSSetShader(ctx, shadow_ps, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(ctx, with, NULL, 0);
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &linear_clamp);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
-    ID3D11DeviceContext_OMSetBlendState(ctx, darken, NULL, 0xffffffff);
+    if (tex >= 0)
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
+    ID3D11DeviceContext_OMSetBlendState(ctx, blend, NULL, 0xffffffff);
     ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_test, 0);
     ID3D11DeviceContext_RSSetState(ctx, rs_both);
     ID3D11DeviceContext_IASetVertexBuffers(ctx, 0, 1, &dyn, &stride, &off);
@@ -495,6 +524,14 @@ void draw_shadow(const draw_vertex *v, int nv, int tex)
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &aniso);
     ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);
 }
+
+void draw_shadow(const draw_vertex *v, int nv, int tex)
+{
+    if (tex >= 0)
+        draw_loose(v, nv, tex, shadow_ps, darken);
+}
+
+void draw_glow(const draw_vertex *v, int nv, int tex) { draw_loose(v, nv, tex, glow_ps, cover); }
 
 void draw_sky(const draw_mesh *m, float s)
 {

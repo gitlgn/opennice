@@ -397,7 +397,7 @@ static int car_load(const char *code, n2d_car *c)
             *next++ = 0;
         line += *line == '"';                           /* some files quote everything */
         if (line[0] == '#') {
-            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : 0;
+            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : 0;
             continue;
         }
         if (!key || !*line || *line == '!')
@@ -410,6 +410,8 @@ static int car_load(const char *code, n2d_car *c)
             f[strcspn(f, " \"\t")] = 0;
             if (key == 2 && i < 16 && *f)
                 snprintf(c->paint[c->npaints++].name, 33, "%s", f);
+            if (key == 3 && i < 6)
+                c->lights[i] = (float)atof(f);
             if (key == 1) {
                 if (i == 5)
                     snprintf(c->wheel_mesh, sizeof c->wheel_mesh, "%s", f);
@@ -447,6 +449,81 @@ int n2d_car_load(const char *code, n2d_car *c)
 }
 
 /* ---- replays ---- */
+static void two_axes(const uint8_t *s, float *rot)       /* i16 / 16384; the third axis is their cross product */
+{
+    int k;
+    for (k = 0; k < 6; k++)
+        rot[k] = (int16_t)le16(s + 2 * k) / 16384.0f;
+    rot[6] = rot[1] * rot[5] - rot[2] * rot[4];
+    rot[7] = rot[2] * rot[3] - rot[0] * rot[5];
+    rot[8] = rot[0] * rot[4] - rot[1] * rot[3];
+}
+
+static void floats(const uint8_t *s, float *f, int n)
+{
+    while (n-- > 0)
+        *f++ = lef(s), s += 4;
+}
+
+/* the event parts after the frames (docs/formats.md) */
+static void replay_events(n2d_replay *r, const uint8_t *b, size_t n, size_t o)
+{
+    while (o + 8 <= n) {
+        size_t size = le32(b + o + 4), left = n - o - 8;
+        const uint8_t *s = b + o + 8;
+        int i, k, m;
+        if (size < 4)
+            return;
+        size = size - 4 < left ? size - 4 : left;
+        if (!memcmp(b + o, "RUPS", 4) && !r->skid && (r->skid = calloc(size / 80 + 1, sizeof *r->skid)) != NULL)
+            for (i = 0, m = r->nskids = (int)(size / 80); i < m; i++, s += 80)
+                for (r->skid[i].time = lef(s), k = 0; k < 4; k++)
+                    floats(s + 16 + 16 * k, r->skid[i].p[k], 3), r->skid[i].dark[k] = lef(s + 28 + 16 * k);
+        if (!memcmp(b + o, "KLOW", 4) && !r->cloud && (r->cloud = calloc(size / 40 + 1, sizeof *r->cloud)) != NULL)
+            for (i = 0, m = r->nclouds = (int)(size / 40); i < m; i++, s += 40) {
+                n2d_cloud *c = &r->cloud[i];
+                floats(s, &c->time, 8);                  /* time, life, pos, vel */
+                c->angle = (int16_t)le16(s + 32) / 4096.0f, c->spin = (int16_t)le16(s + 34) / 4096.0f;
+                c->size = (int16_t)le16(s + 36) / 256.0f, c->color = le16(s + 38);
+            }
+        if (!memcmp(b + o, "STUC", 4) && !r->cut && (r->cut = calloc(size / 64 + 1, sizeof *r->cut)) != NULL)
+            for (i = 0, m = r->ncuts = (int)(size / 64); i < m; i++, s += 64) {
+                n2d_cut *c = &r->cut[i];
+                two_axes(s + 8, c->r0), two_axes(s + 20, c->r1);
+                floats(s + 32, &c->t0, 8);
+            }
+        o += 8 + size;
+    }
+}
+
+/* the sparks of a race recording's frame (s: behind the cars): after the item pools, 40 bytes each */
+static int replay_sparks(n2d_replay *r, const uint8_t *s, const uint8_t *end)
+{
+    static const int bytes[5] = {28, 28, 20, 20, 20};
+    n2d_spark *p;
+    size_t skip = 8;
+    int i, n;
+    if (end - s < 8 || !s[5])
+        return 1;
+    for (i = 0, n = s[5]; i < 5; i++)
+        skip += (size_t)bytes[i] * s[i];
+    if ((size_t)(end - s) < skip + 40u * (size_t)n)
+        return 1;
+    if ((p = realloc(r->spark, sizeof *p * (size_t)(r->nsparks + n))) == NULL)
+        return 0;
+    r->spark = p;
+    for (s += skip, p += r->nsparks, i = 0; i < n; i++, p++, s += 40) {
+        float f[9];                                      /* total life, life left, size, position, position before */
+        floats(s + 4, f, 9);
+        p->alpha = f[0] > 0 ? f[1] / f[0] * 1.4f : 0;    /* 0x4111c0 */
+        p->alpha = p->alpha > 1 ? 1 : p->alpha < 0.2f ? p->alpha * 5 : p->alpha;
+        p->size = f[2];
+        memcpy(p->pos, f + 3, 12), memcpy(p->prev, f + 6, 12);
+    }
+    r->nsparks += n;
+    return 1;
+}
+
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
 {
     n2d_replay *r = calloc(1, sizeof *r);
@@ -472,10 +549,12 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
     end = o + 4 + (size_t)le32(b + o + 4);
     if (end > n)
         end = n;
+    replay_events(r, b, n, end);
     o += 8;
     r->tick = calloc(total, sizeof *r->tick);
     r->pose = calloc((size_t)total * r->ncars, sizeof *r->pose);
-    if (!r->tick || !r->pose)
+    r->spark_at = calloc((size_t)total + 1, sizeof *r->spark_at);
+    if (!r->tick || !r->pose || !r->spark_at)
         goto bad;
     while (r->nframes < (int)total && o + 8 + 56u * r->ncars <= end) {
         uint32_t size = le16(b + o + 6);
@@ -483,18 +562,17 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
         for (i = 0; i < r->ncars; i++) {
             const uint8_t *s = b + o + 8 + 56 * i;
             n2d_pose *p = &r->pose[(size_t)r->nframes * r->ncars + i];
-            for (k = 0; k < 6; k++)
-                p->rot[k] = (int16_t)le16(s + 2 * k) / 16384.0f;
-            p->rot[6] = p->rot[1] * p->rot[5] - p->rot[2] * p->rot[4];
-            p->rot[7] = p->rot[2] * p->rot[3] - p->rot[0] * p->rot[5];
-            p->rot[8] = p->rot[0] * p->rot[4] - p->rot[1] * p->rot[3];
+            two_axes(s, p->rot);
+            p->steer = (int16_t)le16(s + 12) / 1024.0f, p->brake = (int16_t)le16(s + 20) / 16384.0f;
             for (q = 0; q < 4; q++)
                 for (k = 0; k < 2; k++)
                     p->wheel[q][k] = (int16_t)le16(s + 28 + 4 * q + 2 * k) / 1024.0f;
             for (k = 0; k < 3; k++)
                 p->pos[k] = lef(s + 44 + 4 * k);
         }
-        r->nframes++;
+        if (!replay_sparks(r, b + o + 8 + 56 * r->ncars, size && o + size <= end ? b + o + size : b + end))
+            goto bad;
+        r->spark_at[++r->nframes] = r->nsparks;
         if (!size)
             break;
         o += size;

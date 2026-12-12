@@ -145,7 +145,7 @@ static car_model g_car[16];
 enum { MESH_OBJECT, MESH_BILLBOARD, MESH_WHEEL, MESH_BODY };
 
 /* an OIF mesh, placed if pos is given, with one stored light per vertex.
- * Light values and shine follow the loader 0x42cfe0 by day (night: flag 0x800 lights up, no gloss), paint effects on */
+ * Light values and shine follow the loader 0x42cfe0 (flag 0x800: lit at night), paint effects on */
 static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_object *at, const float *shadow,
                      int type, int paint, const char *paint_name)
 {
@@ -167,6 +167,8 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
             shine = SHINE_REFLECT;
             a = type == MESH_BODY ? 0.2f : 1, b = type == MESH_BODY ? 0.3f : 0;
         }
+        if (p->flags & 0x800)
+            shine = SHINE_LAMP;
         for (k = 0; k < p->n; k++) {
             const float *s = m->pos[p->c[k].vert], *n = m->normal[p->c[k].vert], *r = at->rot;
             draw_vertex *d = &c[k];
@@ -336,6 +338,7 @@ static n2d_pose pose_at(int car, double frame)
         a.wheel[q][0] += d * t;
         a.wheel[q][1] += (b.wheel[q][1] - a.wheel[q][1]) * t;
     }
+    a.steer += (b.steer - a.steer) * t;
     return a;
 }
 
@@ -427,11 +430,14 @@ static void draw_cars(double frame)
         for (q = 0; q < 4; q++) {                        /* assumed: front left, front right, rear left, rear right */
             float side = q & 1 ? 1.0f : -1.0f, s = sinf(p.wheel[q][0]), k = cosf(p.wheel[q][0]);
             float x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear;
-            float y = c->info.wheel_y + p.wheel[q][1];
+            float y = c->info.wheel_y + p.wheel[q][1], axle[3], roll[3];
+            float ts = q < 2 ? sinf(p.steer) : 0, tk = q < 2 ? cosf(p.steer) : 1;
+            for (j = 0; j < 3; j++)
+                axle[j] = tk * r[j] - ts * r[6 + j], roll[j] = ts * r[j] + tk * r[6 + j];
             for (j = 0; j < 3; j++) {
-                w[j] = side * r[j];
-                w[3 + j] = k * r[3 + j] - s * r[6 + j];
-                w[6 + j] = s * r[3 + j] + k * r[6 + j];
+                w[j] = side * axle[j];
+                w[3 + j] = k * r[3 + j] - s * roll[j];
+                w[6 + j] = s * r[3 + j] + k * roll[j];
                 w[9 + j] = p.pos[j] + x * r[j] + y * r[3 + j] + z * r[6 + j];
             }
             draw_mesh_draw(c->wheel, w);
@@ -439,9 +445,265 @@ static void draw_cars(double frame)
     }
 }
 
+/* ---- race conditions and effects (docs/renderer.md) ---- */
+enum { DAY, NIGHT, RAIN, SNOW, FOG, EVENING, MORNING, WEATHERS };
+static const char *const weather_name[WEATHERS] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
+static int g_weather, g_flare_tex;
+
+static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee57 */
+{
+    static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f};
+    static const float high[3] = {-100, 120, -60}, low[3] = {-100, 60, -60};
+    static const float white[3] = {1, 1, 1}, warm[3] = {1, 186 / 255.0f, 128 / 255.0f}, dark[3] = {0.10f, 0.10f, 0.14f};
+    int k, dusk = g_weather == EVENING || g_weather == MORNING;
+    v->night = g_weather == NIGHT;
+    v->sun_scale = 1.25f, v->ambient = v->night ? 0.015f : 0.15f;
+    memcpy(v->sun, dusk ? low : high, 12);
+    unit(v->sun);
+    memcpy(v->tint, dusk ? warm : white, 12);
+    memcpy(v->sky, v->night ? dark : v->tint, 12);
+    v->fog_density = fog[g_weather];
+    for (k = 0; k < 3; k++)
+        v->fog_color[k] = 0.5f * v->tint[k];
+}
+
+typedef struct { draw_vertex *v; int n, cap; } quads;
+static quads g_cover, g_shine, g_spark, g_lines, g_marks; /* smoke and snow; lights; sparks; rain; tyre marks */
+
+/* four corners in order, uv of the corners u0 v0, u1 v0, u1 v1, u0 v1 */
+static draw_vertex *quad(quads *q, const float p[4][3], const float uv[4], const float *color, float a, float add)
+{
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    int i;
+    if (q->n + 6 > q->cap) {
+        int c = q->cap ? q->cap * 2 : 6144;
+        draw_vertex *v = realloc(q->v, sizeof *v * (size_t)c);
+        if (!v)
+            return NULL;
+        q->v = v, q->cap = c;
+    }
+    for (i = 0; i < 6; i++) {
+        draw_vertex *d = &q->v[q->n++];
+        int c = corner[i];
+        memset(d, 0, sizeof *d);
+        memcpy(d->pos, p[c], 12), memcpy(d->color, color, 12);
+        d->uv[0] = uv[c == 1 || c == 2 ? 2 : 0], d->uv[1] = uv[c > 1 ? 3 : 1];
+        d->a = a, d->b = add;
+    }
+    return &q->v[q->n - 6];
+}
+
+/* a picture facing the camera, turned by angle */
+static void sprite(quads *q, const draw_view *v, const float *at, float half, float angle, const float uv[4], const float *color, float a, float add)
+{
+    float p[4][3], s = half * sinf(angle), c = half * cosf(angle);
+    const float x[4] = {-c - s, c - s, c + s, -c + s}, y[4] = {c - s, c + s, -c + s, -c - s};
+    int i, k;
+    for (i = 0; i < 4; i++)
+        for (k = 0; k < 3; k++)
+            p[i][k] = at[k] + x[i] * v->right[k] + y[i] * v->up[k];
+    quad(q, p, uv, color, a, add);
+}
+
+static float depth_of(const draw_view *v, const float *p)
+{
+    return (p[0] - v->eye[0]) * v->fwd[0] + (p[1] - v->eye[1]) * v->fwd[1] + (p[2] - v->eye[2]) * v->fwd[2];
+}
+
+/* a glow with a fixed size on the screen (half size in 1/1024 of the picture's width at 4:3), drawn `nearer` times
+ * as far away, so that the lamp's own car does not hide it */
+static void glow(const draw_view *v, const float *at, float size, const float *color, float a, float nearer)
+{
+    static const float uv[4] = {0.5f, 0.75f, 0.75f, 0.996f};
+    float p[3], z = depth_of(v, at) * nearer;
+    int k;
+    for (k = 0; k < 3; k++)
+        p[k] = v->eye[k] + (at[k] - v->eye[k]) * nearer;
+    if (z > v->znear && a > 0)
+        sprite(&g_shine, v, p, size * z * (v->tan_y / 0.75f) / 512, 0, uv, color, a > 1 ? 1 : a, 1);
+}
+
+static void car_point(const n2d_pose *p, float x, float y, float z, float *out)
+{
+    int k;
+    for (k = 0; k < 3; k++)
+        out[k] = p->pos[k] + x * p->rot[k] + y * p->rot[3 + k] + z * p->rot[6 + k];
+}
+
+static void lamps(draw_view *v, double frame)            /* headlights on the road, 0x421e00 and 0x417dc0 */
+{
+    int i;
+    v->nlamps = 0;
+    for (i = 0; v->night && g_rep && i < g_rep->ncars && v->nlamps < DRAW_LAMPS; i++) {
+        n2d_pose p = pose_at(i, frame);
+        if (g_car[i].info.lights[3] == 0)
+            continue;
+        car_point(&p, 0, g_car[i].info.radius, 0, v->lamp[v->nlamps].pos);
+        memcpy(v->lamp[v->nlamps].right, p.rot, 12), memcpy(v->lamp[v->nlamps].up, p.rot + 3, 12);
+        memcpy(v->lamp[v->nlamps++].fwd, p.rot + 6, 12);
+    }
+}
+
+static void car_glows(const draw_view *v, double frame)
+{
+    static const float red[3] = {1, 0, 0}, white[3] = {1, 1, 1};
+    int i, side;
+    for (i = 0; g_rep && i < g_rep->ncars; i++) {
+        n2d_pose p = pose_at(i, frame);
+        const float *l = g_car[i].info.lights, r = g_car[i].info.radius;
+        float at[3], z, t;
+        for (side = -1; side < 2; side += 2) {
+            if (v->night || p.brake >= 0.2f) {           /* 0x4122a0 */
+                car_point(&p, side * l[0], l[1] + r, l[2], at);
+                z = depth_of(v, at);
+                if (z > 0 && z < 1200 && (at[0] - v->eye[0]) * p.rot[6] + (at[1] - v->eye[1]) * p.rot[7] + (at[2] - v->eye[2]) * p.rot[8] > 0)
+                    glow(v, at, 32, red, (p.brake >= 0.2f ? 2.0f : 0.8f) * 50 / (z + 50), 0.97f);
+            }
+            if (v->night && l[3] != 0) {                 /* 0x412610 */
+                car_point(&p, side * l[3], l[4] + r, l[5], at);
+                z = depth_of(v, at);
+                t = 1 - 0.5f * (1 + p.rot[6] * v->fwd[0] + p.rot[7] * v->fwd[1] + p.rot[8] * v->fwd[2]);
+                t = (t * t * t * 0.8f + 0.2f) * 100 / (z + 100);
+                if (z > 0 && z < 2400)
+                    glow(v, at, 160, white, t, 1 / 1.2f), glow(v, at, 64, white, 2 * t, 1 / 1.1f);
+            }
+        }
+    }
+}
+
+static void tyre_marks(const draw_view *v, double now)
+{
+    static const float uv[4] = {0.28f, 0.004f, 0.28f, 0.004f}, black[3] = {0};
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    int i, k;
+    for (i = 0; g_rep && i < g_rep->nskids && g_rep->skid[i].time <= now; i++) {
+        const n2d_skid *s = &g_rep->skid[i];
+        float p[4][3], d = 0;
+        draw_vertex *q;
+        for (k = 0; k < 3; k++)
+            d += (s->p[0][k] - v->eye[k]) * (s->p[0][k] - v->eye[k]);
+        if (d > 3000.0f * 3000.0f)
+            continue;
+        memcpy(p, s->p, sizeof p);
+        for (k = 0; k < 4; k++)
+            p[k][1] += 0.06f + 0.0004f * sqrtf(d);       /* keeps clear of the road far away */
+        if ((q = quad(&g_marks, p, uv, black, 0, 0)) != NULL)
+            for (k = 0; k < 6; k++)
+                q[k].b = 0.75f * s->dark[corner[k]];
+    }
+}
+
+static const draw_view *g_sort_view;
+static int far_first(const void *a, const void *b)
+{
+    const n2d_cloud *const *x = a, *const *y = b;
+    float p = depth_of(g_sort_view, (*x)->pos), q = depth_of(g_sort_view, (*y)->pos);
+    return (p < q) - (p > q);
+}
+
+static void clouds_and_sparks(const draw_view *v, double frame, double now)
+{
+    static const float puff[4] = {0.0f, 0.5f, 0.1836f, 0.6836f}, star[4] = {0.0469f, 0.75f, 0.1875f, 0.8906f};
+    const n2d_cloud *live[1024];
+    int i, k, f, n = 0;
+    float dim = v->night ? 0.12f : 1;
+    for (i = 0; i < g_rep->nclouds && n < 1024 && g_rep->cloud[i].time <= now; i++)
+        if (g_rep->cloud[i].time + g_rep->cloud[i].life > now)
+            live[n++] = &g_rep->cloud[i];
+    g_sort_view = v;
+    qsort((void *)live, (size_t)n, sizeof *live, far_first);
+    for (i = 0; i < n; i++) {                            /* path 0x4413b0, look 0x4115e0 */
+        const n2d_cloud *c = live[i];
+        float age = (float)(now - c->time), left = 1 - age / c->life, s = 0.5f * logf(age + 1), p[3], col[3];
+        for (k = 0; k < 3; k++)
+            p[k] = c->pos[k] + s * (c->vel[k] + (k == 1 ? 3 * age : 0));
+        color565(c->color, col);
+        for (k = 0; k < 3; k++)
+            col[k] *= dim;
+        if (depth_of(v, p) > v->znear)
+            sprite(&g_cover, v, p, c->size / (0.2f + 0.8f * left), c->angle + age * c->spin, puff, col, left, 0);
+    }
+    f = (int)frame < g_rep->nframes ? (int)frame : g_rep->nframes - 1;
+    for (i = g_rep->spark_at[f]; i < g_rep->spark_at[f + 1]; i++) {         /* 0x4111c0: a star with a tail */
+        const n2d_spark *s = &g_rep->spark[i];
+        static const float white[3] = {1, 1, 1};
+        float p[3], size = s->size, a = s->alpha;
+        int t;
+        for (t = 0; t < 8; t++, a *= 0.9f) {
+            for (k = 0; k < 3; k++)
+                p[k] = s->pos[k] + (s->prev[k] - s->pos[k]) * t * 0.125f;
+            if (depth_of(v, p) > v->znear)
+                sprite(&g_spark, v, p, t ? size * 0.4f : size, 0, star, white, a, 1);
+        }
+    }
+}
+
+/* rain 0x412f20: streaks of 8 units along the way the drops move past the camera; snow 0x413120: flakes.
+ * Own drops in a box that moves with the eye, more of them than the original's 256 */
+static void fall(const draw_view *v, double now, const float *speed)
+{
+    static const float flake[2][4] = {{0.1914f, 0.5f, 0.375f, 0.6836f}, {0.3828f, 0.5078f, 0.5664f, 0.6914f}}, plain[4] = {0};
+    static const float grey[3] = {0.75f, 0.78f, 0.82f}, white[3] = {1, 1, 1};
+    const int rain = g_weather == RAIN, count = rain ? 2500 : 4000;
+    const float box = rain ? 240.0f : 300.0f, down = rain ? 220.0f : 22.0f, dim = v->night ? 0.2f : 1;
+    float dir[3] = {-speed[0], -speed[1] - down, -speed[2]};
+    uint32_t seed = 12345;
+    int i, k;
+    unit(dir);
+    for (i = 0; i < count; i++) {
+        float p[3], d, t = (float)fmod(now, 1000), side[3], q[4][3], to[3];
+        for (k = 0; k < 3; k++) {
+            float r;
+            seed = seed * 1664525u + 1013904223u;
+            r = (seed >> 8) / 16777216.0f * box;
+            r += k == 1 ? -down * t : rain ? 0 : 5 * sinf(t * 1.3f + i + 2 * k);
+            r -= v->eye[k] + v->fwd[k] * box * 0.4f;
+            p[k] = v->eye[k] + v->fwd[k] * box * 0.4f + (r - box * floorf(r / box)) - box / 2;
+        }
+        d = depth_of(v, p);
+        if (d < 6)
+            continue;
+        if (!rain) {
+            sprite(&g_cover, v, p, 0.8f, t + i, flake[i & 1], white, 0.8f * dim * fminf(1, 2 - 2 * d / box), 0);
+            continue;
+        }
+        for (k = 0; k < 3; k++)
+            to[k] = p[k] - v->eye[k];
+        cross(dir, to, side);
+        unit(side);
+        for (k = 0; k < 3; k++) {
+            float w = side[k] * (0.05f + 0.0006f * d);
+            q[0][k] = p[k] - w, q[1][k] = p[k] + w, q[2][k] = q[1][k] + 8 * dir[k], q[3][k] = q[0][k] + 8 * dir[k];
+        }
+        quad(&g_lines, q, plain, grey, 0.35f * dim * fminf(1, 2 - 2 * d / box), 0);
+    }
+}
+
+static void sun_star(const draw_view *v)                 /* 0x411e60, only the star; hidden by the depth test */
+{
+    static const float uv[4] = {0, 0.5f, 0.498f, 0.998f};
+    float p[3];
+    int k;
+    if (v->night || v->fog_density > 0)
+        return;
+    for (k = 0; k < 3; k++)
+        p[k] = v->eye[k] + v->sun[k] * 30000;
+    if (depth_of(v, p) > 0)
+        sprite(&g_shine, v, p, 7000, 0, uv, v->tint, 0.8f, 1);
+}
+
 /* ---- camera ---- */
 static int g_view, g_follow;
 static float g_free[3], g_yaw, g_pitch;
+
+static double replay_time(double frame)                  /* seconds on the recording's clock */
+{
+    int i = (int)frame;
+    if (!g_rep || !g_rep->nskids + !g_rep->nclouds + !g_rep->ncuts == 3)
+        return frame / 15;
+    i = i < g_rep->nframes ? i : g_rep->nframes - 1;
+    return (g_rep->tick[i] + (frame - i)) / 15;
+}
 
 static void look(draw_view *v, const float *fwd)
 {
@@ -469,6 +731,27 @@ static void camera(draw_view *v, double frame)
     }
     dir[1] *= 0.5f;
     unit(dir);
+    if (g_view == 3 && g_rep && g_rep->ncuts) {          /* the replay's TV cameras */
+        double now = replay_time(frame);
+        for (i = 0; i < g_rep->ncuts; i++) {
+            const n2d_cut *c = &g_rep->cut[i];
+            float t = (float)(now - c->t0) / fmaxf(c->t1 - c->t0, 0.001f);
+            int k;
+            if (now < c->t0 || now > c->t1)
+                continue;
+            for (k = 0; k < 3; k++) {
+                v->eye[k] = c->p0[k] + (c->p1[k] - c->p0[k]) * t;
+                v->up[k] = c->r0[3 + k] + (c->r1[3 + k] - c->r0[3 + k]) * t;
+                f[k] = c->r0[6 + k] + (c->r1[6 + k] - c->r0[6 + k]) * t;
+            }
+            memcpy(v->fwd, f, 12);
+            unit(v->fwd);
+            cross(v->up, v->fwd, v->right);
+            unit(v->right);
+            cross(v->fwd, v->right, v->up);
+            return;
+        }
+    }
     if (g_view == 1) {
         f[0] = sinf(g_yaw) * cosf(g_pitch), f[1] = sinf(g_pitch), f[2] = cosf(g_yaw) * cosf(g_pitch);
         memcpy(v->eye, g_free, 12);
@@ -503,13 +786,37 @@ static void view_defaults(draw_view *v)                  /* day values of the or
     v->fog_color[0] = 0.55f, v->fog_color[1] = 0.65f, v->fog_color[2] = 0.75f;
 }
 
-static void draw_scene(const draw_view *v, double frame, int vsync)
+static void draw_scene(draw_view *v, double frame, int vsync)
 {
+    double now = replay_time(frame);
+    float speed[3] = {0};
+    int k;
+    conditions(v);
+    lamps(v, frame);
+    g_cover.n = g_shine.n = g_spark.n = g_lines.n = g_marks.n = 0;
+    tyre_marks(v, now);
     draw_begin(v);
     draw_mesh_draw(g_ground, NULL);
+    draw_shadow(g_marks.v, g_marks.n, g_shadow_tex);
     draw_mesh_draw(g_things, NULL);
     draw_cars(frame);
     draw_sky(g_sky, 30);
+    sun_star(v);
+    if (g_rep) {
+        n2d_pose a = pose_at(g_follow, frame > 1 ? frame - 1 : 0), b = pose_at(g_follow, frame);
+        for (k = 0; k < 3 && g_view != 1; k++)
+            speed[k] = (b.pos[k] - a.pos[k]) * 15;
+        if (fabsf(speed[0]) + fabsf(speed[1]) + fabsf(speed[2]) > 2500)
+            speed[0] = speed[1] = speed[2] = 0;          /* a jump in the recording */
+        clouds_and_sparks(v, frame, now);
+        car_glows(v, frame);
+    }
+    if (g_weather == RAIN || g_weather == SNOW)
+        fall(v, g_rep ? now : frame / 8, speed);
+    draw_glow(g_cover.v, g_cover.n, g_shadow_tex);
+    draw_glow(g_lines.v, g_lines.n, -1);
+    draw_glow(g_spark.v, g_spark.n, g_shadow_tex);
+    draw_glow(g_shine.v, g_shine.n, g_flare_tex);
     draw_end(vsync);
 }
 
@@ -543,7 +850,8 @@ static void key(HWND h, WPARAM k)
     case VK_LEFT: g_frame = g_frame > 75 ? g_frame - 75 : 0; break;
     case VK_RIGHT: g_frame += 75; break;
     case 'C': if (g_rep) g_follow = (g_follow + 1) % g_rep->ncars; break;
-    case 'V': g_view = (g_view + 1) % 3; break;
+    case 'V': g_view = (g_view + 1) % (g_rep && g_rep->ncuts ? 4 : 3); break;
+    case 'T': g_weather = (g_weather + 1) % WEATHERS; break;
     case VK_F11: fullscreen(h); break;
     case VK_OEM_PLUS: case VK_ADD: draw_scale(g_scale = g_scale + 0.25f > 4 ? 4 : g_scale + 0.25f); break;
     case VK_OEM_MINUS: case VK_SUBTRACT: draw_scale(g_scale = g_scale - 0.25f < 0.25f ? 0.25f : g_scale - 0.25f); break;
@@ -620,7 +928,7 @@ static void run(HWND h, draw_view *view, const char *level)
         fps_t += dt, fps_n++;
         if (fps_t > 0.5) {
             char s[128];
-            snprintf(s, sizeof s, "opeNice2 - %s - %.0f fps - render scale %.2f", level, fps_n / fps_t, g_scale);
+            snprintf(s, sizeof s, "opeNice2 - %s, %s - %.0f fps - render scale %.2f", level, weather_name[g_weather], fps_n / fps_t, g_scale);
             SetWindowTextA(h, s);
             fps_t = 0, fps_n = 0;
         }
@@ -632,7 +940,8 @@ static n2d_replay *standing_car(const char *code, int paint)
 {
     n2d_replay *r = calloc(1, sizeof *r);
     const n2d_road *at = &g_level->road[(int)g_frame % g_level->nroad];
-    if (!r || (r->tick = calloc(1, sizeof *r->tick)) == NULL || (r->pose = calloc(1, sizeof *r->pose)) == NULL)
+    if (!r || (r->tick = calloc(1, sizeof *r->tick)) == NULL || (r->pose = calloc(1, sizeof *r->pose)) == NULL
+        || (r->spark_at = calloc(2, sizeof *r->spark_at)) == NULL)
         return NULL;
     r->ncars = r->nframes = 1;
     snprintf(r->driver[0].car, sizeof r->driver[0].car, "%s", code);
@@ -668,7 +977,7 @@ int main(int argc, char **argv)
     HWND h = NULL;
     if (argc < 2) {
         printf("usage: opennice2 <game dir> [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH] [--scale S]\n"
-               "       [--aa N] [--frame N] [--view 0..2] [--cam x,y,z,r0..r8,fov] [--shot f.tga] [--bench N]\n");
+               "       [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga] [--bench N]\n");
         return 2;
     }
     n2d_set_root(argv[1]);
@@ -680,7 +989,14 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--scale")) g_scale = (float)atof(a);
         else if (!strcmp(o, "--aa")) aa = atoi(a);
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
-        else if (!strcmp(o, "--view")) g_view = atoi(a);
+        else if (!strcmp(o, "--weather")) {
+            for (g_weather = 0; g_weather < WEATHERS && strcmp(a, weather_name[g_weather]); g_weather++)
+                ;
+            if (g_weather == WEATHERS) {
+                fprintf(stderr, "--weather: day, night, rain, snow, fog, evening or morning\n");
+                return 2;
+            }
+        } else if (!strcmp(o, "--view")) g_view = atoi(a);
         else if (!strcmp(o, "--shot")) shot = a;
         else if (!strcmp(o, "--car")) car = a;
         else if (!strcmp(o, "--paint")) paint = atoi(a);
@@ -733,6 +1049,7 @@ int main(int argc, char **argv)
     for (i = 0; g_rep && i < g_rep->ncars; i++)
         load_car(&g_rep->driver[i], &g_car[i]);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
+    g_flare_tex = texture_as("Div", "flare", 1);
     draw_reflection(texture_as("Div", "chrome2", 1));
     view_defaults(&view);
     if (shot) {
