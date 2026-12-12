@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -29,6 +29,8 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"german", &g_set.german, 0, 1}, {"manualgears", &g_set.manual, 0, 1},
     {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
     {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
+    {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
+    {"display", &g_set.display, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -74,7 +76,7 @@ void settings_save(void)
 /* ---- pictures and text ---- */
 typedef struct { int tex; float u[256][4]; float adv[256], w[256], lead[256], height; } face;
 static face g_text, g_title;
-static int g_bar[5] = {-1, -1, -1, -1, -1}, g_big = -1;
+static int g_bar[5] = {-1, -1, -1, -1, -1}, g_big = -1, g_disc = -1;
 static float g_wide = 1280, g_px = 1;                    /* window width in units; window pixels per unit */
 
 #define CELL 64                                          /* font height in the glyph picture */
@@ -366,6 +368,7 @@ static const char *title_of(int s)
     case SCREEN_FAILED: return T("No race", "Kein Rennen");
     case SCREEN_KEYS: return T("Controls", "Steuerung");
     case SCREEN_SOUND: return T("Sound", "Ton");
+    case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
     }
     return "opeNice 2";
 }
@@ -435,6 +438,7 @@ static void build(void)
         break;
     case SCREEN_SETTINGS:
         go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Keys and gamepad in the race", "Tasten und Gamepad im Rennen"));
+        go(T("Displays", "Anzeigen"), SCREEN_DISPLAY, T("Map, mirror, names and arrows in the race", "Karte, Spiegel, Namen und Pfeile im Rennen"));
         go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
         onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
@@ -456,6 +460,14 @@ static void build(void)
         onoff(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, 0, "");
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
+    case SCREEN_DISPLAY:
+        onoff(T("All displays", "Alle Anzeigen"), &g_set.display, 0, T("F8 in the race", "F8 im Rennen"));
+        onoff(T("Track map", "Streckenkarte"), &g_set.map, 0, T("F2 in the race", "F2 im Rennen"));
+        onoff(T("Rear-view mirror", "R\xfc" "ckspiegel"), &g_set.mirror, 0, T("F3 in the race", "F3 im Rennen"));
+        onoff(T("Drivers' names", "Fahrernamen"), &g_set.names, 0, T("F4 in the race", "F4 im Rennen"));
+        onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("F7 in the race; red: too fast for the curves ahead", "F7 im Rennen; rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
     case SCREEN_QUIT:
         go(T("No, stay", "Nein, bleiben"), GO_BACK, "");
         go(T("Yes, quit", "Ja, beenden"), GO_DO + MENU_QUIT, "");
@@ -468,7 +480,7 @@ static void build(void)
         info(T("Handbrake", "Handbremse"), T("Space    /  A", "Leertaste    /  A"));
         info(T("Gear up, down", "Gang hoch, runter"), T("E, Q    /  X, B", "E, Q    /  X, B"));
         info(T("Back onto the road", "Zur\xfc" "ck zur Stra\xdf" "e"), T("R    /  Back", "R    /  Back"));
-        info(T("Camera", "Kamera"), T("V    /  Y", "V    /  Y"));
+        info(T("Camera", "Kamera"), T("F1 or V    /  Y", "F1 oder V    /  Y"));
         info("Pause", T("Esc    /  Start", "Esc    /  Start"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -731,7 +743,92 @@ void menu_race(int w, int h, const menu_dash *d)
         snprintf(s, sizeof s, "%d", (int)ceilf(d->left));
         centered(&g_title, 170, 150, s, orange);
     } else if (d->message && d->message[0])
-        centered(&g_title, 130, 44, d->message, orange);
+        centered(&g_title, 222, 44, d->message, orange);  /* below mirror and arrow */
+}
+
+/* the displays around the picture; places and sizes of the original's 640 x 480, times 1.5 */
+void menu_map(int w, int h, int tex, const menu_dot *dot, int n)     /* 0x40d16f */
+{
+    static const float color[3][3] = {{0, 1, 0}, {0.6f, 0.6f, 0.6f}, {1, 0.1f, 0.05f}};
+    static const int order[3] = {1, 0, 2};               /* who is out, the others, own car on top */
+    const float size = 192, y = 48, r = 5.5f;
+    float x;
+    int i, k;
+    measure(w, h);
+    x = g_wide - 198;
+    box(x, y, size, size, tex, 1, 1, 1, 0.9f);
+    for (k = 0; k < 3; k++)
+        for (i = 0; i < n; i++)
+            if (dot[i].kind == order[k]) {
+                const float *c = color[dot[i].kind];
+                float cx = x + dot[i].x * size, cy = y + dot[i].y * size;
+                box(cx - r - 1, cy - r - 1, 2 * r + 2, 2 * r + 2, g_disc, 0, 0, 0, 0.8f);
+                box(cx - r, cy - r, 2 * r, 2 * r, g_disc, c[0], c[1], c[2], 1);
+            }
+}
+
+#define MIRROR_W 229.5f
+#define MIRROR_H 87.0f
+void menu_mirror_size(int w, int h, int *mw, int *mh)
+{
+    measure(w, h);
+    *mw = (int)(MIRROR_W * g_px + 0.5f), *mh = (int)(MIRROR_H * g_px + 0.5f);
+}
+
+void menu_mirror(int w, int h, int frame)                /* 0x40df27 */
+{
+    static const float turned[4] = {1, 0, 0, 1}, full[4] = {1, 1, 1, 1};
+    static const float part[4][8] = {                    /* x, y, w, h on the screen; x, y, w, h in the picture */
+        {-7, -5, 7, 68, 0, 188, 7, 68}, {153, -5, 7, 68, 8, 188, 7, 68}, {0, -9, 153, 9, 17, 239, 153, 9}, {0, 58, 153, 6, 17, 249, 153, 6}};
+    float x, y = 13.5f;
+    int i;
+    measure(w, h);
+    x = (g_wide - MIRROR_W) / 2;
+    box4(x, y, MIRROR_W, MIRROR_H, turned, DRAW_MIRROR, full, full);
+    for (i = 0; i < 4 && frame >= 0; i++) {
+        const float *p = part[i];
+        float uv[4] = {(p[4] + 0.5f) / 256, (p[5] + 0.5f) / 256, (p[4] + p[6] - 0.5f) / 256, (p[5] + p[7] - 0.5f) / 256};
+        box4(x + 1.5f * p[0], y + 1.5f * p[1], 1.5f * p[2], 1.5f * p[3], uv, frame, full, full);
+    }
+}
+
+void menu_name(int w, int h, float x, float y, const char *name, float a)    /* 0x4104d0 */
+{
+    const float size = 21;
+    float wide, left, top;
+    measure(w, h);
+    wide = text_width(&g_text, name, size);
+    left = (x + 1) * g_wide / 2 - wide / 2, top = (1 - y) * 360 - 30;
+    if (left > 0 && left + wide < g_wide && top > 0 && top < 700)
+        text_at(&g_text, left, top, size, name, cyan, a);
+}
+
+void menu_arrow(int w, int h, int tex, int sign, float over, float a)        /* 0x40d356 */
+{
+    int i = abs(sign) - 1;
+    float u = (float)(i >> 2) / 2, v = (i & 3) * 60 / 256.0f, e = 0.5f / 256;
+    float red = (over + 10) / 10, green = (10 - over) / 10, c[4], uv[4];
+    if (i < 0 || i > 7 || tex < 0)
+        return;
+    measure(w, h);
+    uv[0] = u + e, uv[1] = v + e, uv[2] = u + 0.5f - e, uv[3] = v + 60 / 256.0f - e;
+    if (sign < 0)
+        uv[0] = u + 0.5f - e, uv[2] = u + e;
+    c[0] = red < 0 ? 0 : red > 1 ? 1 : red, c[1] = green < 0 ? 0 : green > 1 ? 1 : green, c[2] = 0, c[3] = a;
+    box4(g_wide / 2 - 96, 120, 192, 90, uv, tex, c, c);
+}
+
+static int make_disc(void)
+{
+    static uint8_t p[64 * 64 * 4];
+    int x, y;
+    for (y = 0; y < 64; y++)
+        for (x = 0; x < 64; x++) {
+            float d = 31 - sqrtf((x - 31.5f) * (x - 31.5f) + (y - 31.5f) * (y - 31.5f));
+            uint8_t *o = p + 4 * (64 * y + x);
+            o[0] = o[1] = o[2] = 255, o[3] = (uint8_t)(d <= 0 ? 0 : d >= 1 ? 255 : 255 * d);
+        }
+    return draw_texture(p, 64, 64, 0);
 }
 
 int menu_init(const char *dir)
@@ -741,6 +838,7 @@ int menu_init(const char *dir)
     snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
     if (!make_face(&g_text, "CRILL.TTF", "Crill") || !make_face(&g_title, "REVEL.TTF", "Revel"))
         return 0;
+    g_disc = make_disc();
     g_big = picture("Arcade\\Balken\\big_ol1.TGA");
     for (i = 0; i < 5; i++) {
         snprintf(path, sizeof path, "Arcade\\Balken\\small_l%d.TGA", i + 1);

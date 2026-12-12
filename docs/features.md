@@ -15,13 +15,13 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 
 | Original | Key | Status |
 |---|---|---|
-| Change camera | F1 | part: chase and bonnet, key V |
-| Map of the track | F2 | no |
-| Rear-view mirror | F3 | no |
-| Names above the drivers | F4 | no |
+| Change camera | F1 | part: chase and bonnet, also key V |
+| Map of the track | F2 | yes |
+| Rear-view mirror | F3 | yes |
+| Names above the drivers | F4 | yes |
 | Change control device | F5 | not needed: keyboard and gamepad both work at any time |
-| Arrows that announce curves | F7 | no |
-| Displays on and off | F8 | no |
+| Arrows that announce curves | F7 | yes |
+| Displays on and off | F8 | yes |
 | Reverse by braking, forward by throttle | F9 | no choice in the menu |
 | Trees can be hit or not | F11 | no choice in the menu |
 | Car set-up in training, time attack or at the pit stop | F12 | no |

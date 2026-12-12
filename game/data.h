@@ -57,7 +57,7 @@ typedef struct { float time, p[4][3], dark[4]; } n2d_skid;       /* one quad of 
 typedef struct { float time, life, pos[3], vel[3], angle, spin, size; uint16_t color; } n2d_cloud;
 typedef struct { float alpha, size, pos[3], prev[3]; } n2d_spark;
 typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV camera shot */
-typedef struct { char car[15]; int paint; } n2d_driver;
+typedef struct { char car[15]; int paint; char name[20]; } n2d_driver;
 /* channel -1: plays once at pos; else the car's channel starts to repeat the sound, or ends (sound -1) */
 typedef struct { float time, range, volume, pos[3]; int sound, channel, car; } n2d_noise;
 typedef struct {

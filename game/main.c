@@ -149,6 +149,10 @@ static car_model g_car[16];
 
 enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD };
 static int g_view, g_follow;
+static int g_mirror;                                     /* the scene is drawn for the rear-view mirror */
+static int g_menu, g_play;                               /* menu open; a replay or ride is running */
+static int g_live;                                       /* a race is on: 1 = driving, 2 = the player is through */
+static char g_now_track[24], g_now_level[24];
 enum { MESH_OBJECT, MESH_BILLBOARD, MESH_WHEEL, MESH_BODY };
 
 /* an OIF mesh, placed if pos is given, with one stored light per vertex.
@@ -418,18 +422,21 @@ static void draw_car_shadow(const car_model *c, const n2d_pose *p)
     draw_shadow(v, nv, g_shadow_tex);
 }
 
-static void draw_cars(double frame)
+static void draw_cars(const draw_view *v, double frame)
 {
     int i, q, j;
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
         const car_model *c = &g_car[i];
-        int inside = g_view == VIEW_HOOD && i == g_follow;
+        int inside = (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
         const float *r = p.rot;
         float w[12];
         if (!c->body)
             continue;
-        draw_car_shadow(c, &p);
+        for (w[0] = 0, j = 0; j < 3; j++)                /* finding the ground takes longer than all the rest */
+            w[0] += (p.pos[j] - v->eye[j]) * v->fwd[j];
+        if (w[0] > -150 && w[0] < 4000 && !(g_mirror && i == g_follow))
+            draw_car_shadow(c, &p);
         for (j = 0; j < 3; j++)                          /* the recorded position is on the ground */
             p.pos[j] += c->info.radius * r[3 + j];
         memcpy(w, r, 36);
@@ -895,7 +902,7 @@ static void draw_scene(draw_view *v, double frame)
     draw_mesh_draw(g_ground, NULL);
     draw_shadow(g_marks.v, g_marks.n, g_shadow_tex);
     draw_mesh_draw(g_things, NULL);
-    draw_cars(frame);
+    draw_cars(v, frame);
     draw_sky(g_sky, 30);
     sun_star(v);
     if (g_rep) {
@@ -916,9 +923,166 @@ static void draw_scene(draw_view *v, double frame)
     draw_finish();
 }
 
+/* ---- map, mirror, names, arrows (docs/renderer.md "Displays") ---- */
+static int g_w, g_h;
+static int g_map = -1, g_display_tex = -1, g_arrow_tex = -1;
+static float g_map_mid[2], g_map_scale;                  /* world x, z of its middle; picture widths per unit */
+static int g_arrow;
+static float g_arrow_over, g_arrow_shown;
+
+static void map_line(float *d, int size, const float *a, const float *b)     /* d: distance to the nearest line */
+{
+    const float reach = 16;
+    int x, y, x0 = (int)(min(a[0], b[0]) - reach), x1 = (int)(max(a[0], b[0]) + reach), y0 = (int)(min(a[1], b[1]) - reach), y1 = (int)(max(a[1], b[1]) + reach);
+    float dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy;
+    for (y = max(y0, 0); y <= min(y1, size - 1); y++)
+        for (x = max(x0, 0); x <= min(x1, size - 1); x++) {
+            float px = x + 0.5f - a[0], py = y + 0.5f - a[1], t = l > 0 ? (px * dx + py * dy) / l : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            px -= t * dx, py -= t * dy;
+            d[y * size + x] = min(d[y * size + x], sqrtf(px * px + py * py));
+        }
+}
+
+static void make_map(void)                               /* 0x410000: the road as a line, north up; finer than the original's 128 x 128 */
+{
+    enum { SIZE = 512 };
+    char key[80];
+    float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f}, p[2][2], *d, *s;
+    uint8_t *px;
+    texent *t;
+    int i, k, n = g_level->nroad;
+    for (i = 0; i < n; i++)
+        for (k = 0; k < 2; k++) {
+            float v = g_level->road[i].pos[2 * k];
+            lo[k] = min(lo[k], v), hi[k] = max(hi[k], v);
+        }
+    g_map_mid[0] = (lo[0] + hi[0]) / 2, g_map_mid[1] = (lo[1] + hi[1]) / 2;
+    g_map_scale = 112.0f / 128 / max(max(hi[0] - lo[0], hi[1] - lo[1]), 1);
+    snprintf(key, sizeof key, "map|%s|%s", g_now_track, g_now_level);
+    for (i = 0; i < g_ntex; i++)
+        if (!strcmp(g_tex[i].key, key)) {
+            g_map = g_tex[i].id;
+            return;
+        }
+    g_map = -1;
+    d = malloc(sizeof *d * SIZE * SIZE), s = malloc(sizeof *s * SIZE * SIZE), px = malloc(SIZE * SIZE * 4);
+    if (d && s && px) {
+        const n2d_road *r = g_level->road;
+        float at[2];
+        for (i = 0; i < SIZE * SIZE; i++)
+            d[i] = s[i] = 1e9f;
+        for (i = 0; i < n; i++) {
+            for (k = 0; k < 2; k++) {
+                const float *w = g_level->road[(i + k) % n].pos;
+                p[k][0] = SIZE * (0.5f + (w[0] - g_map_mid[0]) * g_map_scale), p[k][1] = SIZE * (0.5f - (w[2] - g_map_mid[1]) * g_map_scale);
+            }
+            map_line(d, SIZE, p[0], p[1]);
+        }
+        at[0] = SIZE * (0.5f + (r->pos[0] - g_map_mid[0]) * g_map_scale), at[1] = SIZE * (0.5f - (r->pos[2] - g_map_mid[1]) * g_map_scale);
+        for (k = 0; k < 2; k++)                          /* the start line, across the road */
+            p[k][0] = at[0] + (k ? 13 : -13) * r->mat[0], p[k][1] = at[1] - (k ? 13 : -13) * r->mat[2];
+        map_line(s, SIZE, p[0], p[1]);
+        for (i = 0; i < SIZE * SIZE; i++) {
+            float line = 6.5f - d[i], edge = 1 - (d[i] - 6) / 7, start = 4 - s[i], rim = 1 - (s[i] - 3.5f) / 3;
+            line = line < 0 ? 0 : line > 1 ? 1 : line, start = start < 0 ? 0 : start > 1 ? 1 : start;
+            edge = max(edge, rim), edge = edge < 0 ? 0 : edge > 1 ? 1 : edge;
+            px[4 * i] = (uint8_t)(255 * max(line, start)), px[4 * i + 1] = px[4 * i + 2] = (uint8_t)(255 * line * (1 - start) + 40 * start);
+            px[4 * i + 3] = (uint8_t)(255 * max(edge * 0.75f, max(line, start)));
+        }
+        g_map = draw_texture(px, SIZE, SIZE, 0);
+        if ((t = realloc(g_tex, sizeof *t * (size_t)(g_ntex + 1))) != NULL) {
+            g_tex = t;
+            memcpy(t[g_ntex].key, key, sizeof key);
+            t[g_ntex++].id = g_map;
+        }
+    }
+    free(d), free(s), free(px);
+}
+
+static int with_car(void) { return g_rep && g_play && (g_view == VIEW_CHASE || g_view == VIEW_HOOD); }
+
+static void mirror_picture(const draw_view *v, double frame)     /* 0x4218fb, 0x40edac */
+{
+    draw_view m = *v;
+    n2d_pose p = pose_at(g_follow, frame);
+    float up = g_car[g_follow].info.radius + 9.25f;
+    int i, w, h;
+    menu_mirror_size(g_w, g_h, &w, &h);
+    if (!draw_mirror(w, h))
+        return;
+    for (i = 0; i < 3; i++) {
+        m.eye[i] = p.pos[i] + up * p.rot[3 + i] + 4 * p.rot[6 + i];
+        m.right[i] = -p.rot[i], m.up[i] = p.rot[3 + i], m.fwd[i] = -p.rot[6 + i];
+    }
+    m.tan_y = 29 / 204.0f;
+    g_mirror = 1;
+    draw_scene(&m, frame);
+    g_mirror = 0;
+}
+
+static void names(const draw_view *v, double frame)
+{
+    int i, k;
+    for (i = 0; i < g_rep->ncars; i++) {
+        n2d_pose p = pose_at(i, frame);
+        float d[3], x = 0, y = 0, z = 0, dist;
+        const char *name = g_rep->driver[i].name[0] ? g_rep->driver[i].name : g_set.german ? "Du" : "You";
+        if (i == g_follow && with_car())
+            continue;
+        for (k = 0; k < 3; k++)
+            d[k] = p.pos[k] + g_car[i].info.radius * p.rot[3 + k] - v->eye[k];
+        for (k = 0; k < 3; k++)
+            x += d[k] * v->right[k], y += d[k] * v->up[k], z += d[k] * v->fwd[k];
+        dist = z;
+        if (z < 2 || dist > 700)
+            continue;
+        menu_name(g_w, g_h, x / (z * v->tan_y * g_w / g_h), y / (z * v->tan_y), name, min(1, (700 - dist) / 150));
+    }
+}
+
+static void map(const draw_view *v, double frame)
+{
+    menu_dot dot[16];
+    int i, n = 0;
+    for (i = 0; i < (g_rep ? g_rep->ncars : 1) && i < 16; i++) {
+        n2d_pose p;
+        const float *at = v->eye;
+        if (g_rep)
+            p = pose_at(i, frame), at = p.pos;
+        dot[n].x = 0.5f + (at[0] - g_map_mid[0]) * g_map_scale, dot[n].y = 0.5f - (at[2] - g_map_mid[1]) * g_map_scale;
+        dot[n].kind = i == g_follow ? 2 : g_live && race_out(i) ? 1 : 0;
+        n++;
+    }
+    menu_map(g_w, g_h, g_map, dot, n);
+}
+
+static void arrow_time(double dt)                        /* 0x40c1d2: comes quickly, goes slowly */
+{
+    float over;
+    int sign = race_arrow(0, &over);
+    if (sign)
+        g_arrow = sign, g_arrow_over = over, g_arrow_shown = min(g_arrow_shown + 3 * (float)dt, 1);
+    else
+        g_arrow_shown = max(g_arrow_shown - (float)dt, 0);
+}
+
+static void displays(const draw_view *v, double frame)
+{
+    if (!g_set.display || !g_play || g_menu)
+        return;
+    if (g_set.names && g_rep)
+        names(v, frame);
+    if (g_set.map && g_map >= 0)
+        map(v, frame);
+    if (g_set.arrows && g_live && g_arrow_shown > 0)
+        menu_arrow(g_w, g_h, g_arrow_tex, g_arrow, g_arrow_over, g_arrow_shown);
+    if (g_set.mirror && with_car())
+        menu_mirror(g_w, g_h, g_display_tex);
+}
+
 /* ---- window ---- */
 static int g_w = 1280, g_h = 720, g_quit, g_pause, g_drag, g_mx, g_my, g_full;
-static int g_menu, g_play;                               /* menu open; a replay or ride is running */
 static HWND g_window;
 static double g_frame;
 static WINDOWPLACEMENT g_place = {sizeof g_place};
@@ -939,28 +1103,40 @@ static void fullscreen(HWND h)
     }
 }
 
-static int g_live;                                       /* a race is on: 1 = driving, 2 = the player is through */
 static int g_raced;                                      /* g_rep is the race just driven */
 static void results(void);
+
+static int display_key(WPARAM k)                         /* the original's keys */
+{
+    int *v = k == VK_F2 ? &g_set.map : k == VK_F3 ? &g_set.mirror : k == VK_F4 ? &g_set.names : k == VK_F7 ? &g_set.arrows
+             : k == VK_F8 ? &g_set.display : NULL;
+    if (v)
+        *v = !*v;
+    return v != NULL;
+}
 
 static void key(HWND h, WPARAM k)
 {
     if (g_live && k != VK_F11 && k != VK_OEM_PLUS && k != VK_ADD && k != VK_OEM_MINUS && k != VK_SUBTRACT) {
         if (k == VK_ESCAPE)
             g_menu = 1, menu_open(SCREEN_HALT);
-        else if (k == 'V')
+        else if (display_key(k))
+            return;
+        else if (k == 'V' || k == VK_F1)
             g_view = g_view == VIEW_CHASE ? VIEW_HOOD : VIEW_CHASE;
         else if (k == VK_RETURN && g_live == 2)
             results();
         return;
     }
+    if (display_key(k))
+        return;
     switch (k) {
     case VK_ESCAPE: g_menu = 1, menu_open(g_raced ? SCREEN_RESULT : SCREEN_PAUSE); break;
     case VK_SPACE: g_pause = !g_pause; break;
     case VK_LEFT: g_frame = max(g_frame - 5 * rate(), 0), g_ride = max(g_ride - 40, 0); break;
     case VK_RIGHT: g_frame += 5 * rate(), g_ride += 40; break;
     case 'C': if (g_rep && g_view != VIEW_RIDE) g_follow = (g_follow + 1) % g_rep->ncars; break;
-    case 'V': if (g_view != VIEW_RIDE) g_view = (g_view + 1) % (g_rep && g_rep->ncuts ? 4 : 3); break;
+    case 'V': case VK_F1: if (g_view != VIEW_RIDE) g_view = (g_view + 1) % (g_rep && g_rep->ncuts ? 4 : 3); break;
     case 'T': g_set.weather = (g_set.weather + 1) % WEATHERS; break;
     case VK_F11: g_set.full = !g_full; fullscreen(h); break;
     case VK_OEM_PLUS: case VK_ADD: draw_scale((g_set.scale = min(g_set.scale + 1, 16)) / 4.0f); break;
@@ -985,7 +1161,6 @@ static n2d_replay *standing_car(const char *code, int paint, int point)
 }
 
 /* ---- what is on the screen ---- */
-static char g_now_track[24], g_now_level[24];
 
 static int g_stage;                                      /* the engine is set up for the sounds of g_rep */
 
@@ -1010,8 +1185,10 @@ static int show_track(const char *track, const char *level)
     n2d_level_free(g_level);
     g_level = NULL;
     snprintf(g_now_track, sizeof g_now_track, "%s", track), snprintf(g_now_level, sizeof g_now_level, "%s", level);
-    if (load_track(track, level) && g_level->nroad > 0)
+    if (load_track(track, level) && g_level->nroad > 0) {
+        make_map();
         return 1;
+    }
     fprintf(stderr, "cannot load track %s\\%s\n", track, level);
     return 0;
 }
@@ -1113,7 +1290,7 @@ static int start_race(void)
     }
     memset(g_down, 0, sizeof g_down);
     audio_music(music_folder());
-    g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0;
+    g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0, g_arrow_shown = 0;
     if (g_view != VIEW_HOOD)
         g_view = VIEW_CHASE;
     return 1;
@@ -1170,6 +1347,7 @@ static void race_time(double dt)
         race_input in = driver_input(1.0 / RACE_RATE);
         going = race_step(&in);
     }
+    arrow_time(dt);
     g_frame = max(g_rep->nframes - 2 + g_left, 0);
     p = pose_at(g_follow, g_frame);
     for (i = 0; i < 3; i++)
@@ -1279,8 +1457,11 @@ static void picture(draw_view *v, const char *note)
         return;
     camera(v, g_frame);
     race_ears(v->eye, v->right, v->up, v->fwd);
+    if (g_set.mirror && g_set.display && with_car() && !g_menu)
+        mirror_picture(v, g_frame);
     draw_scene(v, g_frame);
-    if (g_live)
+    displays(v, g_frame);
+    if (g_live && g_set.display)
         dashboard();
     if (g_menu)
         menu_draw(g_w, g_h);
@@ -1673,6 +1854,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
+    g_display_tex = texture_as("Div", "Display", 0), g_arrow_tex = texture_as("Div", "pfeile", 0);
     draw_reflection(texture_as("Div", "chrome2", 1));
     view_defaults(&view);
     volumes();
@@ -1743,8 +1925,13 @@ int main(int argc, char **argv)
             draw_read(p, g_w, g_h);                      /* waits for the graphics card */
             QueryPerformanceFrequency(&f);
             QueryPerformanceCounter(&a);
-            for (i = 0; i < bench; i++)
-                draw_scene(&view, g_frame), draw_present(0);
+            for (i = 0; i < bench; i++) {
+                if (fixed)
+                    draw_scene(&view, g_frame);
+                else
+                    picture(&view, NULL);
+                draw_present(0);
+            }
             draw_read(p, g_w, g_h);
             QueryPerformanceCounter(&b);
             printf("%.2f ms per frame\n", 1000.0 * (b.QuadPart - a.QuadPart) / f.QuadPart / bench);

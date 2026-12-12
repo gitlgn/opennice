@@ -10,6 +10,7 @@ typedef struct {
     int track, car, paint, weather, laps, opponents, strength, damage, items;      /* race */
     int full, scale, aa, vsync, fps, sounds, german, manual;     /* scale in quarters, aa as power of two */
     int effects, others, track_sounds, speaker, music;            /* volumes in percent; announcements on or off */
+    int map, mirror, names, arrows, display;                      /* in the race; display: all of it */
 } menu_settings;
 extern menu_settings g_set;
 
@@ -22,7 +23,7 @@ extern int g_nlevels, g_ncars;
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
        MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
-enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND };
+enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY };
 
 int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
 void menu_open(int screen);
@@ -33,6 +34,12 @@ void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
 typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best; const char *message; } menu_dash;
 void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
+typedef struct { float x, y; int kind; } menu_dot;       /* place in the map picture, 0 .. 1; kind 0 other car, 1 out or through, 2 own */
+void menu_map(int w, int h, int tex, const menu_dot *dot, int n);
+void menu_mirror_size(int w, int h, int *mw, int *mh);   /* in window pixels */
+void menu_mirror(int w, int h, int frame);               /* DRAW_MIRROR in its frame; frame: the picture Display.TGA */
+void menu_name(int w, int h, float x, float y, const char *name, float a);          /* x, y: -1 .. 1 of the window */
+void menu_arrow(int w, int h, int tex, int sign, float over, float a);              /* see race_arrow; tex: pfeile.tga */
 typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished */
 void menu_results(const menu_result *r, int n, const char *problem);     /* for SCREEN_RESULT and SCREEN_FAILED */
 int  menu_shows_car(void);                               /* the scene should show the car, not the track */

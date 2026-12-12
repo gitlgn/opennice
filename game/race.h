@@ -33,6 +33,10 @@ typedef struct {
 const char *race_start(const char *game_dir, const race_options *o, n2d_replay *rec);   /* NULL or what went wrong */
 int race_step(const race_input *in);     /* one step of 1 / RACE_RATE s; 0 when the race is over or broke off */
 void race_eye(int car, float *height, float *forward);   /* where the camera on the bonnet sits */
+/* sign for the next curve, like the original's: 0 none, 1..3 wider to tighter, 4 turn round or hairpin, 5 bends, 6 fork, 7 narrow;
+ * negative = to the left. over: km/h above what the curves ahead allow */
+int race_arrow(int car, float *over);
+int race_out(int car);                   /* through or out of the race */
 int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */
 void race_stand(int car, race_standing *out);
 

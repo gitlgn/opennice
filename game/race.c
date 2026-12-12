@@ -467,7 +467,12 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     strncpy(rec->track, o->track, sizeof rec->track - 1), strncpy(rec->level, o->level, sizeof rec->level - 1);
     rec->ncars = o->ncars, rec->rate = RACE_RATE;
     for (c = 0; c < o->ncars; c++)
+    {
         rec->driver[c] = o->car[c];
+        rec->driver[c].name[0] = 0;                      /* the player needs none */
+        if (c)
+            n2_text(N2_DRIVERS + 372u * (uint32_t)c + 0x38, rec->driver[c].name, sizeof rec->driver[c].name);
+    }
     g_rec = rec;
     return record() ? NULL : (g_error = "not enough memory");
 }
@@ -613,6 +618,44 @@ void race_eye(int c, float *height, float *forward)
 {
     *height = (float)n2_f32(car(c) + 0x88), *forward = (float)n2_f32(car(c) + 0x8c);
 }
+
+int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 */
+{
+    uint32_t a = car(c), r;
+    int n, at, i, curve;
+    double speed = 0, along = 0, facing = 0, square = 0, sq, least = 5000;
+    *over = 0;
+    if (!n2_base || (n = n2_i32(ROAD_COUNT)) < 1 || (at = n2_i32(a + 0xec)) < 0 || at >= n)
+        return 0;
+    r = n2_u32(ROAD_BASE) + ROAD_SIZE * (uint32_t)at;
+    for (i = 0; i < 3; i++) {                            /* the matrices hold the forward axis in their third column */
+        double f = n2_f32(r + 0x14 + 12u * (uint32_t)i), v = n2_f32(a + 0x114 + 4u * (uint32_t)i);
+        along += v * f, square += v * v, facing += n2_f32(a + 0xf8 + 12u * (uint32_t)i) * f;
+    }
+    if (facing < 0) {
+        *over = 10;
+        return square >= 0.1 && along < 0 ? 4 : 0;
+    }
+    if (n2_f32(0x4ab814) != 0 || n2_u32(a + 0xa8) & 0x10)
+        return 0;
+    curve = n2_i16(r + 0x4c);
+    if (!curve)
+        return 0;
+    sq = sqrt(n2_f32(a + 0x1b0));
+    for (i = 0; i < 32; i++, at = at + 1 < n ? at + 1 : 0) {
+        double v;
+        r = n2_u32(ROAD_BASE) + ROAD_SIZE * (uint32_t)at;
+        v = n2_f32(r + 0x44) * sq * n2_f32(a + 0x404) * 0.96;
+        if (v < 0 || v > n2_f32(r + 0x48))               /* below 0: straight; the original shows red there */
+            v = n2_f32(r + 0x48);
+        least = v < least ? v : least;
+    }
+    speed = n2_f32(a + 0x238);
+    *over = (float)(speed - 1.1 * least);
+    return n2_i32(0x4b2d98) ? -curve : curve;
+}
+
+int race_out(int c) { return n2_base && (n2_u32(car(c) + 0xa8) & 0x21000) != 0; }
 
 int race_message(char *out, int size)
 {

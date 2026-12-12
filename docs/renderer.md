@@ -96,6 +96,25 @@ Checked: the tables and the logic against Python with `native_check.py --word 83
 for a sound all around the listener in stereo, 5.1 and 7.1; tracks of races and a replay looked through for clicks. Judging
 the balance by ear is open.
 
+## Displays
+
+Places and sizes are the original's on 640 x 480, scaled with the window's height. All can be switched in the menu
+(Settings, Displays) and with the original's keys; F8 switches everything.
+
+* Track map (F2, 0x410000 and 0x40d16f): the road points seen from above, north up, 112 of 128 units long; the start line in red.
+  Own car red, others green, cars through or out grey. Drawn once per track at 512 x 512. Also in replays and on the track
+  tour; the original shows it in races only.
+* Rear-view mirror (F3, 0x4218fb, 0x40edac, 0x40df27): the scene a second time, from 9.25 above and 4 in front of the car's middle
+  backwards, 41 degrees wide, sides swapped, without the own car; frame from `Display.TGA`. Not in the outside views.
+* Names (F4, 0x4104d0): above every other car up to 700 units away, also through hills as in the original; new: they fade in.
+* Curve arrows (F7, 0x421ed0 and 0x40d356): the road point's curve value 1..7 chooses the picture in `pfeile.tga`, negative =
+  mirrored. Colour from green over yellow to red: speed minus 1.1 times the lowest speed the next 32 road points allow, from -10 to +10
+  m/s. Driving the wrong way shows arrow 4 in red. The original also takes the value -1 of exactly straight points as a speed limit,
+  so the arrow turns red near the start line; here those points do not count.
+
+The computing time of car shadows (searching the ground) is now spent only on cars in view. A frame of a
+race with four cars at 2560 x 1440: 2.9 ms with all displays, 2.5 ms before there were any.
+
 ## Rules taken from the original
 
 Addresses: n2_arc German 1.0.4. *Checked* = original code run in `tools/x86emu.py` against the
@@ -172,7 +191,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, mirror, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
+Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

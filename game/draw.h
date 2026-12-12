@@ -44,6 +44,9 @@ int  draw_texture(const uint8_t *rgba, int w, int h, int keyed);   /* id, -1 = f
 draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int np);
 void draw_mesh_free(draw_mesh *m);
 void draw_begin(const draw_view *v);
+/* the scene up to the next draw_finish becomes the picture DRAW_MIRROR for draw_ui (size in window pixels); 0 = failed */
+int  draw_mirror(int w, int h);
+#define DRAW_MIRROR (-2)
 void draw_mesh_draw(const draw_mesh *m, const float world[12]);  /* 3 axis rows + position row; NULL = identity */
 void draw_reflection(int tex);                           /* picture for SHINE_REFLECT */
 /* darkens what is behind: triangles with pos, uv and b = strength */

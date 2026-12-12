@@ -30,10 +30,17 @@ typedef struct {
 static ID3D11Device *dev;
 static ID3D11DeviceContext *ctx;
 static IDXGISwapChain *swap;
-static ID3D11Texture2D *scene, *resolved, *depth, *out_tex;
-static ID3D11RenderTargetView *scene_rtv, *out_rtv;
-static ID3D11DepthStencilView *dsv;
-static ID3D11ShaderResourceView *resolved_srv, **tex_srv;
+typedef struct {
+    int w, h;                    /* 0 = not there */
+    ID3D11Texture2D *scene, *resolved, *depth;
+    ID3D11RenderTargetView *rtv;
+    ID3D11DepthStencilView *dsv;
+    ID3D11ShaderResourceView *srv;
+} target;
+static target whole, mirror, *into = &whole;             /* the scene; the picture for the rear-view mirror */
+static ID3D11Texture2D *out_tex;
+static ID3D11RenderTargetView *out_rtv;
+static ID3D11ShaderResourceView **tex_srv;
 static ID3D11VertexShader *vs, *blit_vs, *ui_vs;
 static ID3D11PixelShader *ps, *holes_ps, *blit_ps, *shadow_ps, *glow_ps, *ui_ps;
 static ID3D11InputLayout *layout;
@@ -216,18 +223,47 @@ static void drop_states(void)
     REL(a2c);
 }
 
+static void drop_target(target *t)
+{
+    REL(t->dsv);
+    REL(t->srv);
+    REL(t->rtv);
+    REL(t->scene);
+    REL(t->resolved);
+    REL(t->depth);
+    t->w = t->h = 0;
+}
+
 static void drop_targets(void)
 {
     if (ctx)
         ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
-    REL(scene_rtv);
     REL(out_rtv);
-    REL(dsv);
-    REL(resolved_srv);
-    REL(scene);
-    REL(resolved);
-    REL(depth);
+    drop_target(&whole);
+    drop_target(&mirror);
     REL(out_tex);
+}
+
+static int make_target(target *t, int w, int h)
+{
+    D3D11_TEXTURE2D_DESC d = {0};
+    d.MipLevels = d.ArraySize = 1, d.SampleDesc.Count = 1, d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    d.Width = (UINT)w, d.Height = (UINT)h, d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    ID3D11Device_CreateTexture2D(dev, &d, NULL, &t->resolved);
+    d.SampleDesc.Count = (UINT)samples, d.BindFlags = D3D11_BIND_RENDER_TARGET;
+    ID3D11Device_CreateTexture2D(dev, &d, NULL, &t->scene);
+    d.Format = DXGI_FORMAT_D32_FLOAT, d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    ID3D11Device_CreateTexture2D(dev, &d, NULL, &t->depth);
+    if (t->resolved && t->scene && t->depth) {
+        ID3D11Device_CreateShaderResourceView(dev, (ID3D11Resource *)t->resolved, NULL, &t->srv);
+        ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)t->scene, NULL, &t->rtv);
+        ID3D11Device_CreateDepthStencilView(dev, (ID3D11Resource *)t->depth, NULL, &t->dsv);
+    }
+    t->w = w, t->h = h;
+    if (t->srv && t->rtv && t->dsv)
+        return 1;
+    drop_target(t);
+    return 0;
 }
 
 static int make_targets(void)
@@ -248,18 +284,20 @@ static int make_targets(void)
     if (FAILED(hr))
         return fail("output picture", hr);
     ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)out_tex, NULL, &out_rtv);
-    d.Width = (UINT)ren_w, d.Height = (UINT)ren_h, d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    ID3D11Device_CreateTexture2D(dev, &d, NULL, &resolved);
-    d.SampleDesc.Count = (UINT)samples, d.BindFlags = D3D11_BIND_RENDER_TARGET;
-    ID3D11Device_CreateTexture2D(dev, &d, NULL, &scene);
-    d.Format = DXGI_FORMAT_D32_FLOAT, d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-    ID3D11Device_CreateTexture2D(dev, &d, NULL, &depth);
-    if (!resolved || !scene || !depth)
-        return fail("render targets", E_OUTOFMEMORY);
-    ID3D11Device_CreateShaderResourceView(dev, (ID3D11Resource *)resolved, NULL, &resolved_srv);
-    ID3D11Device_CreateRenderTargetView(dev, (ID3D11Resource *)scene, NULL, &scene_rtv);
-    ID3D11Device_CreateDepthStencilView(dev, (ID3D11Resource *)depth, NULL, &dsv);
-    return out_rtv && resolved_srv && scene_rtv && dsv ? 1 : fail("render target views", E_FAIL);
+    return out_rtv && make_target(&whole, ren_w, ren_h) ? 1 : fail("render targets", E_OUTOFMEMORY);
+}
+
+int draw_mirror(int w, int h)
+{
+    w = (int)(w * scale + 0.5f), h = (int)(h * scale + 0.5f);
+    w = w < 8 ? 8 : w > 8192 ? 8192 : w, h = h < 8 ? 8 : h > 8192 ? 8192 : h;
+    if (w != mirror.w || h != mirror.h) {
+        drop_target(&mirror);
+        if (!make_target(&mirror, w, h))
+            return 0;
+    }
+    into = &mirror;
+    return 1;
 }
 
 static void pick_samples(int want)
@@ -442,11 +480,11 @@ void draw_mesh_free(draw_mesh *m)
 
 void draw_begin(const draw_view *v)
 {
-    float ty = 1.0f / v->tan_y, tx = ty * win_h / win_w, n = v->znear, f = v->zfar;
+    float ty = 1.0f / v->tan_y, tx = ty * into->h / into->w, n = v->znear, f = v->zfar;
     float za = n / (n - f), zb = -n * f / (n - f);       /* reversed: near -> 1, far -> 0 */
     float clear[4] = {v->fog_color[0], v->fog_color[1], v->fog_color[2], 1};
     float *m = cbv.viewproj, r = 0, u = 0, w = 0;
-    D3D11_VIEWPORT vp = {0, 0, (float)ren_w, (float)ren_h, 0, 1};
+    D3D11_VIEWPORT vp = {0, 0, (float)into->w, (float)into->h, 0, 1};
     int i;
     for (i = 0; i < 3; i++) {
         m[4 * i + 0] = v->right[i] * tx;
@@ -468,9 +506,9 @@ void draw_begin(const draw_view *v)
         memcpy(cbv.lamp[i].pos, v->lamp[i].pos, 12), memcpy(cbv.lamp[i].right, v->lamp[i].right, 12);
         memcpy(cbv.lamp[i].up, v->lamp[i].up, 12), memcpy(cbv.lamp[i].fwd, v->lamp[i].fwd, 12);
     }
-    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &scene_rtv, dsv);
-    ID3D11DeviceContext_ClearRenderTargetView(ctx, scene_rtv, clear);
-    ID3D11DeviceContext_ClearDepthStencilView(ctx, dsv, D3D11_CLEAR_DEPTH, 0.0f, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &into->rtv, into->dsv);
+    ID3D11DeviceContext_ClearRenderTargetView(ctx, into->rtv, clear);
+    ID3D11DeviceContext_ClearDepthStencilView(ctx, into->dsv, D3D11_CLEAR_DEPTH, 0.0f, 0);
     ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
     ID3D11DeviceContext_IASetInputLayout(ctx, layout);
     ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -578,9 +616,13 @@ void draw_finish(void)
     D3D11_VIEWPORT vp = {0, 0, (float)win_w, (float)win_h, 0, 1};
     ID3D11ShaderResourceView *none = NULL;
     if (samples > 1)
-        ID3D11DeviceContext_ResolveSubresource(ctx, (ID3D11Resource *)resolved, 0, (ID3D11Resource *)scene, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+        ID3D11DeviceContext_ResolveSubresource(ctx, (ID3D11Resource *)into->resolved, 0, (ID3D11Resource *)into->scene, 0, DXGI_FORMAT_R8G8B8A8_UNORM);
     else
-        ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)resolved, (ID3D11Resource *)scene);
+        ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)into->resolved, (ID3D11Resource *)into->scene);
+    if (into == &mirror) {
+        into = &whole;
+        return;
+    }
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &out_rtv, NULL);
     ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
     ID3D11DeviceContext_RSSetState(ctx, rs_both);
@@ -590,7 +632,7 @@ void draw_finish(void)
     ID3D11DeviceContext_VSSetShader(ctx, blit_vs, NULL, 0);
     ID3D11DeviceContext_PSSetShader(ctx, blit_ps, NULL, 0);
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &linear_clamp);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &resolved_srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &whole.srv);
     ID3D11DeviceContext_Draw(ctx, 3, 0);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
 }
@@ -599,20 +641,23 @@ void draw_ui(const draw_vertex *v, int nv, int tex)      /* after draw_finish: t
 {
     UINT stride = sizeof *v, off = 0;
     D3D11_MAPPED_SUBRESOURCE m;
-    if (tex >= ntex || nv < 3 || nv > DYN_MAX || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
+    ID3D11ShaderResourceView *pic = tex == DRAW_MIRROR ? mirror.srv : tex >= 0 && tex < ntex ? tex_srv[tex] : NULL, *none = NULL;
+    if (tex >= ntex || nv < 3 || nv > DYN_MAX || (tex == DRAW_MIRROR && !pic) || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
         return;
     memcpy(m.pData, v, sizeof *v * (size_t)nv);
     ID3D11DeviceContext_Unmap(ctx, (ID3D11Resource *)dyn, 0);
-    cbv.flags[0] = tex >= 0 ? 1.0f : 0.0f;
+    cbv.flags[0] = pic ? 1.0f : 0.0f;
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
     ID3D11DeviceContext_IASetInputLayout(ctx, layout);
     ID3D11DeviceContext_IASetVertexBuffers(ctx, 0, 1, &dyn, &stride, &off);
     ID3D11DeviceContext_VSSetShader(ctx, ui_vs, NULL, 0);
     ID3D11DeviceContext_PSSetShader(ctx, ui_ps, NULL, 0);
     ID3D11DeviceContext_OMSetBlendState(ctx, cover, NULL, 0xffffffff);
-    if (tex >= 0)
-        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
+    if (pic)
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &pic);
     ID3D11DeviceContext_Draw(ctx, (UINT)nv, 0);
+    if (tex == DRAW_MIRROR)                              /* the next scene is drawn into it again */
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
 }
 
 void draw_present(int vsync)

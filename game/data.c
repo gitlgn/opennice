@@ -559,6 +559,7 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
         goto bad;
     for (i = 0; i < r->ncars; i++) {
         memcpy(r->driver[i].car, b + 0x58 + 48 * i + 18, 14);
+        memcpy(r->driver[i].name, b + 0x58 + 48 * i, 18);
         r->driver[i].paint = le16(b + 0x58 + 48 * i + 32);
     }
     while (o + 8 <= n && memcmp(b + o, "NIAM", 4))
