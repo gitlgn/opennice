@@ -608,5 +608,5 @@ bad:
 void n2d_replay_free(n2d_replay *r)
 {
     if (r)
-        free(r->tick), free(r->pose), free(r->noise), free(r->skid), free(r->cloud), free(r->cut), free(r->spark), free(r->spark_at), free(r);
+        free(r->tick), free(r->pose), free(r->noise), free(r->skid), free(r->cloud), free(r->cut), free(r->spark), free(r->spark_at), free(r->shot), free(r->shot_at), free(r);
 }

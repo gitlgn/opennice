@@ -466,6 +466,7 @@ enum { DAY, NIGHT, RAIN, SNOW, FOG, EVENING, MORNING, WEATHERS };
 static const char *const weather_name[WEATHERS] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
 static int g_flare_tex;
 
+static void load_weapons(void);
 static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee57 */
 {
     static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f};
@@ -650,6 +651,128 @@ static void clouds_and_sparks(const draw_view *v, double frame, double now)
                 p[k] = s->pos[k] + (s->prev[k] - s->pos[k]) * t * 0.125f;
             if (depth_of(v, p) > v->znear)
                 sprite(&g_spark, v, p, t ? size * 0.4f : size, 0, star, white, a, 1);
+        }
+    }
+}
+
+/* ---- weapons: 0x411a10 .. 0x411bd0, 0x411680, 0x4116e0, 0x4117f0 ---- */
+static quads g_floor, g_bolt, g_fire;                    /* nails; lightning; explosions */
+static int g_bolt_tex = -1, g_fire_tex = -1, g_icon_tex = -1;
+static n2d_mesh *g_shape[SHOTS];                         /* what is drawn as light or as a stain */
+static draw_mesh *g_solid[SHOTS];
+
+static void load_weapons(void)
+{
+    static const char *const name[SHOTS] = {"oelfleck", "nagfleck", "shot", "rakete1", "mine1", "granate1", NULL, "brutz", "bcoll"};
+    int i;
+    for (i = 0; i < SHOTS; i++) {
+        char path[60];
+        tris t = {0};
+        if (!name[i])
+            continue;
+        snprintf(path, sizeof path, "Div\\Objects\\%s.OIF", name[i]);
+        if ((g_shape[i] = n2d_mesh_load(path)) == NULL || i < SHOT_ROCKET || i > SHOT_GRENADE)
+            continue;
+        add_mesh(&t, g_shape[i], "Div", NULL, NULL, MESH_OBJECT, -1, NULL);
+        g_solid[i] = tris_mesh(&t);
+    }
+    g_bolt_tex = texture_as("Div", "brutz_", 1), g_fire_tex = texture_as("Div", "xplani1", 1), g_icon_tex = texture_as("Div", "tuni", 1);
+}
+
+/* a mesh as see-through triangles */
+static void ghost(quads *q, const n2d_mesh *m, const float *at, const float *rot, float scale, const float *color, float a, float add)
+{
+    static const float none[4][3], uv[4];
+    int i, k, j, c;
+    for (i = 0; m && i < m->npolys; i++) {
+        const n2d_poly *p = &m->poly[i];
+        for (c = 2; c < p->n; c += 2) {
+            const int corner[6] = {0, c - 1, c, 0, c, c + 1 < p->n ? c + 1 : c};
+            draw_vertex *d = quad(q, none, uv, color, a, add);
+            for (k = 0; d && k < 6; k++, d++) {
+                const n2d_corner *w = &p->c[corner[k]];
+                const float *s = m->pos[w->vert];
+                for (j = 0; j < 3; j++)
+                    d->pos[j] = at[j] + scale * (s[0] * rot[j] + s[1] * rot[3 + j] + s[2] * rot[6 + j]);
+                d->uv[0] = w->u, d->uv[1] = w->v;
+            }
+        }
+    }
+}
+
+static void shots(const draw_view *v, double frame, int solid)       /* the solid ones with the cars, the others later */
+{
+    static const float white[3] = {1, 1, 1}, yellow[3] = {1, 0.88f, 0.2f}, blue[3] = {0.25f, 0.45f, 1}, black[3];
+    int f = (int)frame, i, j, k;
+    float t = (float)(frame - f), dim = v->night ? 0.12f : 1;
+    if (!g_rep || !g_rep->shot_at || f >= g_rep->nframes)
+        return;
+    for (i = g_rep->shot_at[f]; i < g_rep->shot_at[f + 1]; i++) {
+        const n2d_shot *s = &g_rep->shot[i], *n = NULL;
+        float p[3], w[12], d2 = 0, grow;
+        if ((s->kind >= SHOT_ROCKET && s->kind <= SHOT_GRENADE) != solid)
+            continue;
+        memcpy(p, s->pos, 12);
+        for (j = g_rep->shot_at[f + 1]; f + 1 < g_rep->nframes && j < g_rep->shot_at[f + 2] && !n; j++)
+            n = g_rep->shot[j].kind == s->kind && g_rep->shot[j].slot == s->slot ? &g_rep->shot[j] : NULL;
+        for (k = 0; k < 3; k++)
+            d2 += n ? (n->pos[k] - s->pos[k]) * (n->pos[k] - s->pos[k]) : 0;
+        for (k = 0; n && d2 < 50 * 50 && k < 3; k++)     /* else the place was used again */
+            p[k] += (n->pos[k] - s->pos[k]) * t;
+        if (solid && g_solid[s->kind]) {
+            memcpy(w, s->rot, 36), memcpy(w + 9, p, 12);
+            draw_mesh_draw(g_solid[s->kind], w);
+        }
+        switch (s->kind) {
+        case SHOT_OIL: case SHOT_NAILS:                  /* lies a little above the road */
+            for (d2 = 0, k = 0; k < 3; k++)
+                d2 += (p[k] - v->eye[k]) * (p[k] - v->eye[k]);
+            p[1] += 0.1f + 0.0004f * sqrtf(d2), grow = min(s->size + 0.2f, 1);
+            if (s->kind == SHOT_NAILS) {
+                const float grey[3] = {dim, dim, dim};
+                ghost(&g_floor, g_shape[SHOT_NAILS], p, s->rot, grow, grey, 1, 0);
+            } else {
+                ghost(&g_marks, g_shape[SHOT_OIL], p, s->rot, grow, black, 0, 0.85f);
+            }
+            break;
+        case SHOT_TRACER: ghost(&g_shine, g_shape[SHOT_TRACER], p, s->rot, 1, white, 1, 1); break;
+        case SHOT_BOOM: {                                /* 16 pictures, blended; half size 50 */
+            int a, c;
+            float z = depth_of(v, p), nearer = z > 90 ? 1 - 45 / z : 0.5f;       /* nearer and smaller: the ground does not cut it */
+            for (k = 0; k < 3; k++)
+                p[k] = v->eye[k] + (p[k] - v->eye[k]) * nearer;
+            for (a = 0; a < 2; a++) {
+                float uv[4], part = s->size - floorf(s->size);
+                c = (int)s->size + a;
+                if (c > 15)
+                    break;
+                uv[0] = (c & 3) / 4.0f + 0.002f, uv[1] = (c >> 2) / 4.0f + 0.002f, uv[2] = uv[0] + 0.246f, uv[3] = uv[1] + 0.246f;
+                if (z > v->znear)
+                    sprite(&g_fire, v, p, 50 * nearer, 0, uv, white, a ? part : 1 - part, 1);
+            }
+            break;
+        }
+        case SHOT_LIGHTNING:
+            if (s->car >= 0 && s->car < g_rep->ncars && !(s->car == g_follow && g_view == VIEW_HOOD)) {
+                const car_model *c = &g_car[s->car];
+                n2d_pose q = pose_at(s->car, frame);
+                car_point(&q, 0, c->info.radius, 0, p);
+                ghost(&g_bolt, g_shape[SHOT_LIGHTNING], p, s->rot, max(c->front, -c->back) * 1.05f / 64, white, s->size > 1.5f ? 2 - s->size : min(s->size, 1), 1);
+            }
+            break;
+        case SHOT_BEAM: {                                /* two of them, turning against each other */
+            float fade = min(min(2 * s->size, (10 - s->size) / 3), 1);
+            if (s->car >= 0 && s->car < g_rep->ncars) {
+                n2d_pose q = pose_at(s->car, frame);
+                for (k = 0; k < 3; k++)
+                    p[k] += q.pos[k];
+            }
+            for (j = 0; j < 2 && fade > 0; j++) {
+                float a = s->size * (j ? -0.03f : 0.04f), r[9] = {cosf(a), 0, -sinf(a), 0, 1, 0, sinf(a), 0, cosf(a)};
+                ghost(&g_lines, g_shape[SHOT_BEAM], p, r, s->size * 16 / 45.5f, j ? blue : yellow, 0.39f * fade * (j ? 0.9f : 0.6f), 1);
+            }
+            break;
+        }
         }
     }
 }
@@ -896,13 +1019,15 @@ static void draw_scene(draw_view *v, double frame)
         memcpy(v->lamp[v->nlamps].pos, v->eye, 12), memcpy(v->lamp[v->nlamps].right, v->right, 12);
         memcpy(v->lamp[v->nlamps].up, v->up, 12), memcpy(v->lamp[v->nlamps++].fwd, v->fwd, 12);
     }
-    g_cover.n = g_shine.n = g_spark.n = g_lines.n = g_marks.n = 0;
+    g_cover.n = g_shine.n = g_spark.n = g_lines.n = g_marks.n = g_floor.n = g_bolt.n = g_fire.n = 0;
     tyre_marks(v, now);
+    shots(v, frame, 0);
     draw_begin(v);
     draw_mesh_draw(g_ground, NULL);
     draw_shadow(g_marks.v, g_marks.n, g_shadow_tex);
     draw_mesh_draw(g_things, NULL);
     draw_cars(v, frame);
+    shots(v, frame, 1);
     draw_sky(g_sky, 30);
     sun_star(v);
     if (g_rep) {
@@ -916,9 +1041,12 @@ static void draw_scene(draw_view *v, double frame)
     }
     if (g_set.weather == RAIN || g_set.weather == SNOW)
         fall(v, g_rep ? now : frame / 8, speed);
+    draw_glow(g_floor.v, g_floor.n, g_shadow_tex);
     draw_glow(g_cover.v, g_cover.n, g_shadow_tex);
     draw_glow(g_lines.v, g_lines.n, -1);
     draw_glow(g_spark.v, g_spark.n, g_shadow_tex);
+    draw_glow(g_fire.v, g_fire.n, g_fire_tex);
+    draw_glow(g_bolt.v, g_bolt.n, g_bolt_tex);
     draw_glow(g_shine.v, g_shine.n, g_flare_tex);
     draw_finish();
 }
@@ -1067,6 +1195,22 @@ static void arrow_time(double dt)                        /* 0x40c1d2: comes quic
         g_arrow_shown = max(g_arrow_shown - (float)dt, 0);
 }
 
+static void weapon(const draw_view *v)
+{
+    int slot[3], active, how, k;
+    float left, at[3], x = 0, y = 0, z = 0;
+    if (!race_items(0, slot, &left, &active))
+        return;
+    menu_weapon(g_w, g_h, slot, left, active, g_icon_tex, g_display_tex);
+    if ((how = race_aim(at)) == 2) {
+        for (k = 0; k < 3; k++)
+            x += (at[k] - v->eye[k]) * v->right[k], y += (at[k] - v->eye[k]) * v->up[k], z += (at[k] - v->eye[k]) * v->fwd[k];
+        if (z > 2)
+            menu_cross(g_w, g_h, x / (z * v->tan_y * g_w / g_h), y / (z * v->tan_y), 1, g_display_tex);
+    } else if (how == 1 && g_view == VIEW_HOOD)
+        menu_cross(g_w, g_h, 0, 0, 0, g_display_tex);
+}
+
 static void displays(const draw_view *v, double frame)
 {
     if (!g_set.display || !g_play || g_menu)
@@ -1084,6 +1228,8 @@ static void displays(const draw_view *v, double frame)
             d[i] = race_damage(0, i);
         menu_damage(g_w, g_h, g_shadow_tex, g_display_tex, d, (float)fmod(frame / rate(), 1));
     }
+    if (g_live)
+        weapon(v);
     if (g_set.mirror && with_car())
         menu_mirror(g_w, g_h, g_display_tex);
 }
@@ -1273,7 +1419,7 @@ static int start_race(void)
     srand((unsigned)t.QuadPart);
     leave_replay();
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
-    o.weather = weather[g_set.weather], o.laps = g_set.laps, o.strength = g_set.strength, o.damage = g_set.damage;
+    o.weather = weather[g_set.weather], o.laps = g_set.laps, o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     for (i = 0; i < g_ncars; i++)
         same += g_cars[i].klass == klass;
@@ -1339,7 +1485,8 @@ static race_input driver_input(double dt)                /* keys move the steeri
     if (g_down[VK_DOWN] || g_down['S'])
         in.pedal = -1;
     in.keys |= (g_down['E'] ? RACE_GEAR_UP : 0) | (g_down['Q'] ? RACE_GEAR_DOWN : 0) | (g_down[VK_SPACE] ? RACE_HANDBRAKE : 0)
-               | (g_down['R'] ? RACE_RESET : 0) | (g_down['H'] ? RACE_HORN : 0);
+               | (g_down['R'] ? RACE_RESET : 0) | (g_down['H'] ? RACE_HORN : 0) | (g_down[VK_CONTROL] || g_down['F'] ? RACE_FIRE : 0)
+               | (g_down['X'] ? RACE_NEXT_ITEM : 0) | (g_down['C'] ? RACE_LAST_ITEM : 0);
     return in;
 }
 
@@ -1511,13 +1658,14 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     b = s.Gamepad.wButtons;
     if (g_live && !g_menu) {
         static const struct { int button, key; } use[] = {{XINPUT_GAMEPAD_A, RACE_HANDBRAKE}, {XINPUT_GAMEPAD_X, RACE_GEAR_UP}, {XINPUT_GAMEPAD_B, RACE_GEAR_DOWN},
-            {XINPUT_GAMEPAD_BACK, RACE_RESET}, {XINPUT_GAMEPAD_LEFT_SHOULDER, RACE_HORN}};
+            {XINPUT_GAMEPAD_BACK, RACE_RESET}, {XINPUT_GAMEPAD_LEFT_SHOULDER, RACE_HORN},
+            {XINPUT_GAMEPAD_RIGHT_SHOULDER, RACE_FIRE}, {XINPUT_GAMEPAD_DPAD_RIGHT, RACE_NEXT_ITEM}, {XINPUT_GAMEPAD_DPAD_LEFT, RACE_LAST_ITEM}};
         static int before;
         float x = s.Gamepad.sThumbLX / 32767.0f, dead = 0.15f;
         int i;
         g_pad.steer = fabsf(x) < dead ? 0 : (x - (x > 0 ? dead : -dead)) / (1 - dead);
         g_pad.pedal = (s.Gamepad.bRightTrigger - s.Gamepad.bLeftTrigger) / 255.0f;
-        for (i = 0; i < 5; i++)
+        for (i = 0; i < (int)(sizeof use / sizeof *use); i++)
             g_pad.keys |= b & use[i].button ? use[i].key : 0;
         if (b & ~before & XINPUT_GAMEPAD_Y)
             key(h, 'V');
@@ -1861,6 +2009,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
+    load_weapons();
     g_display_tex = texture_as("Div", "Display", 0), g_arrow_tex = texture_as("Div", "pfeile", 0);
     draw_reflection(texture_as("Div", "chrome2", 1));
     view_defaults(&view);

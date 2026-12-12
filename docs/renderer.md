@@ -115,9 +115,31 @@ Places and sizes are the original's on 640 x 480, scaled with the window's heigh
 * Damage (0x40f030, table 0x46be48): the car drawn from 17 parts of `Shadow_.tga` and `Display.TGA`. Each part takes its colour from one
   of the damage values (hook.md "Damage consequences"): 0 engine, 1 tyres, 2 brakes, 4 body, 7 shock absorbers, 8 gearbox. White up to
   50 %, then red more and more up to 90 %, above that flashing once a second. Only in races with damage.
+* Weapon (0x40d497): the chosen one as a picture from `tuni.TGA` (4 x 4, 64 x 48 each; items above 14 share pictures 13 and 15), its
+  name, orange while at work, its supply as a bar, left of it up to two others at work. The name, count and state come from the item
+  slots (hook.md "Items"). Sight (0x40fdf0, 0x40d451): red on the target locked, white in the middle seen from the bonnet.
 
 The computing time of car shadows (searching the ground) is now spent only on cars in view. A frame of a
 race with four cars at 2560 x 1440: 2.9 ms with all displays, 2.5 ms before there were any.
+
+## Weapons
+
+The cars carry no visible weapon, in the original neither. A live race writes what the eight item pools hold into every frame of its
+recording (`n2d_shot`), so the replay after the race shows it too. The meshes are in `Div\Objects`.
+
+| Pool | Shown as | Original |
+|---|---|---|
+| 0x4c3998 | `oelfleck` (darkens), `nagfleck` (covers); grow from 0.2 to full size in 0.8 s | 0x411a10 |
+| 0x4c47f8 | `shot`, light | 0x411ab0 |
+| 0x4c42b0, 0x4c3198, 0x4c50f8 | `rakete1`, `mine1`, `granate1`, solid | 0x411b10, 0x411b70, 0x411bd0 |
+| 0x49c788 | explosion: 16 pictures of `xplani1`, 12 per second, half size 50 | 0x411680 |
+| 0x49ca90 | `brutz`: a ball of lightning around the car, 2 s | 0x4116e0 |
+| 0x49c710 | `bcoll`: two beams growing out of the place, turning against each other | 0x4117f0 |
+
+The original picks the way of mixing by the texture (0x409c00): pictures with alpha cover, flare, lightning and explosion add light. Own
+choices: explosion pictures fade into each other and stand a little nearer so that the road does not cut them; the beams add light in
+yellow and blue (the original sets such colours, but its untextured faces do not seem to use them). Recordings from files do not show
+weapons yet (the shipped ones have none).
 
 ## Rules taken from the original
 

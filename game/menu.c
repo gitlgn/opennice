@@ -425,6 +425,7 @@ static void build(void)
         value(T("Opponents", "Gegner"), &g_set.opponents, 0, 7, 1, 0, T("Cars of the same class, you start from the last place", "Autos derselben Klasse, du startest vom letzten Platz"));
         strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, T("How fast the opponents drive", "Wie schnell die Gegner fahren"))->shown, " %");
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
+        onoff(T("Weapons", "Waffen"), &g_set.items, 0, T("From 15 seconds after the start, for all cars", "Ab 15 Sekunden nach dem Start, f\xfcr alle Autos"));
         go(T("Start race", "Rennen starten"), GO_DO + MENU_START, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"));
         go(T("Track tour", "Streckenfahrt"), GO_DO + MENU_RIDE, T("A camera ride along the whole track", "Kamerafahrt \xfc" "ber die ganze Strecke"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -480,6 +481,7 @@ static void build(void)
         info(T("Brake, reverse", "Bremse, r\xfc" "ckw\xe4rts"), T("Down or S    /  left trigger", "Runter oder S    /  linker Trigger"));
         info(T("Handbrake", "Handbremse"), T("Space    /  A", "Leertaste    /  A"));
         info(T("Gear up, down", "Gang hoch, runter"), T("E, Q    /  X, B", "E, Q    /  X, B"));
+        info(T("Weapon: fire, choose", "Waffe: feuern, w\xe4hlen"), T("Ctrl or F, X, C    /  RB, cross", "Strg oder F, X, C    /  RB, Steuerkreuz"));
         info(T("Back onto the road", "Zur\xfc" "ck zur Stra\xdf" "e"), T("R    /  Back", "R    /  Back"));
         info(T("Camera", "Kamera"), T("F1 or V    /  Y", "F1 oder V    /  Y"));
         info("Pause", T("Esc    /  Start", "Esc    /  Start"));
@@ -817,6 +819,48 @@ void menu_arrow(int w, int h, int tex, int sign, float over, float a)        /* 
         uv[0] = u + 0.5f - e, uv[2] = u + e;
     c[0] = red < 0 ? 0 : red > 1 ? 1 : red, c[1] = green < 0 ? 0 : green > 1 ? 1 : green, c[2] = 0, c[3] = a;
     box4(g_wide / 2 - 96, 120, 192, 90, uv, tex, c, c);
+}
+
+/* the chosen weapon with its supply, and two others at work: 0x40d497; pictures: 4 x 4, 64 x 48 each */
+void menu_weapon(int w, int h, const int slot[3], float left, int active, int icons, int parts)
+{
+    static const char *const name[22][2] = {{"Gatling gun", "Gatling"}, {"Oil", "\xd6lwerfer"}, {"Nails", "Nagelwerfer"}, {"Nail gun", "Nagelkanone"},
+        {"Slicer", "Schlitzer"}, {"Mines", "Minen"}, {"Homing missile", "Suchrakete"}, {"EMP missile", "EMP-Rakete"}, {"Grenades", "Granaten"},
+        {"Repair", "Reparatur"}, {"Carrera", "Carrera"}, {"Ground effect", "Bodensauger"}, {"ACDC", "ACDC"}, {"Marionator", "Marionator"},
+        {"Remote", "Remote"}, {"Bungee", "Bungee"}, {"Power steering", "Servolenkung"}, {"Motor manager", "Motormanager"}, {"Brake assistant", "Bremsassistent"},
+        {"Turbotron", "Turbotron"}, {"Missile control", "Raketenleitung"}, {"Dark night", "Dark Night"}};
+    static const float place[3][4] = {{-130, 616, 96, 72}, {-222, 638, 80, 60}, {-306, 638, 80, 60}};      /* from the right edge of the box */
+    const float full[4] = {1, 1, 1, 1}, part = left < 0 ? 0 : left > 1 ? 1 : left;
+    float x, r;
+    int i;
+    measure(w, h);
+    r = g_wide - 264;                                    /* left of the speed */
+    if (slot[0] >= 0)
+        box(r - 138, 612, 138, 96, -1, 0, 0, 0.03f, 0.45f);
+    for (i = 0; i < 3; i++) {
+        int c = slot[i] > 14 ? slot[i] == 20 ? 15 : 13 : slot[i];
+        float uv[4] = {((c & 3) * 64 + 0.5f) / 256, ((c >> 2) * 48 + 0.5f) / 256, ((c & 3) * 64 + 63.5f) / 256, ((c >> 2) * 48 + 47.5f) / 256};
+        if (slot[i] >= 0)
+            box4(r + place[i][0], place[i][1], place[i][2], place[i][3], uv, icons, full, full);
+    }
+    if (slot[0] < 0)
+        return;
+    {
+        float uv[4] = {49.5f / 256, 103.5f / 256, 58.5f / 256, (103.5f + 47 * part) / 256};
+        box(r - 20, 616, 12, 72, -1, 0.3f, 0.3f, 0.3f, 0.6f);
+        if (part > 0)
+            box4(r - 20, 616 + 72 * (1 - part), 12, 72 * part, uv, parts, full, full);
+    }
+    x = text_width(&g_text, name[slot[0]][g_set.german != 0], 19);
+    text_at(&g_text, r - 69 - x / 2, 687, 19, name[slot[0]][g_set.german != 0], active ? orange : white, 1);
+}
+
+void menu_cross(int w, int h, float x, float y, int locked, int parts)       /* 0x40d451, 0x40fdf0 */
+{
+    static const float uv[4] = {0.25f / 256, 65.25f / 256, 18.75f / 256, 83.75f / 256};
+    const float color[4] = {1, locked ? 0.15f : 1, locked ? 0.1f : 1, 1};
+    measure(w, h);
+    box4((x + 1) / 2 * g_wide - 16, (1 - y) * 360 - 16, 32, 32, uv, parts, color, color);
 }
 
 /* the car seen from above, part by part, 0x40f030 and its table 0x46be48: width, height, x, y (from 84 above the lower

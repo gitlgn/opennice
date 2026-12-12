@@ -56,6 +56,10 @@ typedef struct { float rot[9], pos[3], wheel[4][2], steer, brake, rpm, throttle,
 typedef struct { float time, p[4][3], dark[4]; } n2d_skid;       /* one quad of a tyre mark */
 typedef struct { float time, life, pos[3], vel[3], angle, spin, size; uint16_t color; } n2d_cloud;
 typedef struct { float alpha, size, pos[3], prev[3]; } n2d_spark;
+/* what the weapons leave in the world; slot: the same thing keeps it from frame to frame. size: age for oil and nails (they
+ * spread), picture 0 .. 16 for explosions, age for lightning and beams; car: whom lightning and beams are about, or -1 */
+enum { SHOT_OIL, SHOT_NAILS, SHOT_TRACER, SHOT_ROCKET, SHOT_MINE, SHOT_GRENADE, SHOT_BOOM, SHOT_LIGHTNING, SHOT_BEAM, SHOTS };
+typedef struct { int kind, slot, car; float size, pos[3], rot[9]; } n2d_shot;
 typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV camera shot */
 typedef struct { char car[15]; int paint; char name[20]; } n2d_driver;
 /* channel -1: plays once at pos; else the car's channel starts to repeat the sound, or ends (sound -1) */
@@ -71,6 +75,7 @@ typedef struct {
     n2d_skid *skid;                      /* these in order of time (seconds = tick / rate) */
     n2d_cloud *cloud;
     n2d_cut *cut;
+    int nshots; n2d_shot *shot; int *shot_at;        /* as the sparks; NULL in recordings from files */
     n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */
 } n2d_replay;
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);

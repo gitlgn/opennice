@@ -39,6 +39,8 @@ void menu_map(int w, int h, int tex, const menu_dot *dot, int n);
 void menu_mirror_size(int w, int h, int *mw, int *mh);   /* in window pixels */
 void menu_mirror(int w, int h, int frame);               /* DRAW_MIRROR in its frame; frame: the picture Display.TGA */
 void menu_name(int w, int h, float x, float y, const char *name, float a);          /* x, y: -1 .. 1 of the window */
+void menu_weapon(int w, int h, const int slot[3], float left, int active, int icons, int parts);  /* tuni.TGA, Display.TGA; race_items */
+void menu_cross(int w, int h, float x, float y, int locked, int parts);      /* -1 .. 1 over the picture */
 void menu_damage(int w, int h, int body, int parts, const float *damage, float now);          /* 9 values; shadow_.tga, Display.TGA; seconds */
 void menu_arrow(int w, int h, int tex, int sign, float over, float a);              /* see race_arrow; tex: pfeile.tga */
 typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished */

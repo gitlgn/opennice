@@ -69,7 +69,7 @@ bad:
 
 /* ---- what the engine calls: the rest of the original program ---- */
 static n2d_replay *g_rec;
-static int g_room, g_skid_room, g_cloud_room, g_spark_room, g_noise_room;
+static int g_room, g_skid_room, g_cloud_room, g_spark_room, g_noise_room, g_shot_room;
 static race_input g_in;
 static int g_before;                                     /* keys of the step before */
 static const char *g_error;
@@ -325,6 +325,38 @@ static void put_name(uint32_t a, const char *s)
     n2_wr(a, b, 12);
 }
 
+/* the item pools (docs/hook.md "Items"): address, number, size, live ones, place, matrix, shown as */
+static const struct { uint32_t at; int n; uint32_t size, count, pos, rot, value; int kind; } pool[8] = {
+    {0x4c3998, 32, 0x48, 0x4c47f4, 0x14, 0x24, 0x20, SHOT_OIL}, {0x4c47f8, 32, 0x48, 0x4c47f0, 8, 0x24, 0, SHOT_TRACER},
+    {0x4c42b0, 16, 0x54, 0x4c42a4, 0x10, 0x30, 0, SHOT_ROCKET}, {0x4c3198, 32, 0x40, 0x4c3194, 0xc, 0x1c, 0, SHOT_MINE},
+    {0x4c50f8, 32, 0x50, 0x4c42a8, 0x10, 0x2c, 0, SHOT_GRENADE}, {0x49c788, 32, 0x18, 0x49930c, 0xc, 0, 4, SHOT_BOOM},
+    {0x49ca90, 8, 0x38, 0x4a3a80, 0, 8, 4, SHOT_LIGHTNING}, {0x49c710, 6, 0x14, 0x49ca8c, 4, 0, 0x10, SHOT_BEAM}};
+
+static void record_shots(n2d_replay *r)
+{
+    int p, i, j, k, n = r->shot_at[r->nframes];
+    for (p = 0; p < 8; p++)
+        for (i = 0; i < pool[p].n && n2_i32(pool[p].count) > 0; i++) {
+            uint32_t s = pool[p].at + pool[p].size * (uint32_t)i;
+            n2d_shot *o;
+            if (n2_i16(s) < 0)
+                continue;
+            if ((o = grow(r->shot, &g_shot_room, n + 1, sizeof *o)) == NULL)
+                return;
+            r->shot = o, o += n++;
+            memset(o, 0, sizeof *o);
+            o->kind = pool[p].kind + (p == 0 && n2_i16(s)), o->slot = i, o->car = p > 5 ? n2_i16(s + 2) : -1;
+            if (pool[p].pos)
+                n2_rd(s + pool[p].pos, o->pos, 12);
+            if (pool[p].value)
+                o->size = (float)n2_f32(s + pool[p].value);
+            for (j = 0; j < 3 && pool[p].rot; j++)
+                for (k = 0; k < 3; k++)
+                    o->rot[3 * j + k] = (float)n2_f32(s + pool[p].rot + 4u * (uint32_t)(3 * k + j));
+            r->shot_at[r->nframes + 1] = n;
+        }
+}
+
 static int record(void)                                  /* one frame of the recording */
 {
     n2d_replay *r = g_rec;
@@ -334,6 +366,8 @@ static int record(void)                                  /* one frame of the rec
     r->tick = p, room = g_room;
     if ((p = grow(r->spark_at, &room, need, sizeof *r->spark_at)) == NULL) return 0;
     r->spark_at = p, room = g_room;
+    if ((p = grow(r->shot_at, &room, need, sizeof *r->shot_at)) == NULL) return 0;
+    r->shot_at = p, room = g_room;
     if ((p = grow(r->pose, &room, need, sizeof *r->pose * (size_t)r->ncars)) == NULL) return 0;
     r->pose = p, g_room = room;
     r->tick[r->nframes] = (uint32_t)r->nframes;
@@ -350,7 +384,10 @@ static int record(void)                                  /* one frame of the rec
         q->rpm = (float)n2_f32(a + 0x224), q->throttle = (float)n2_f32(a + 0x278), q->slip = (float)n2_f32(a + 0x1a8);
     }
     if (!r->nframes)
-        r->spark_at[0] = 0;
+        r->spark_at[0] = r->shot_at[0] = 0;
+    r->shot_at[r->nframes + 1] = r->shot_at[r->nframes];
+    record_shots(r);
+    r->nshots = r->shot_at[r->nframes + 1];
     for (i = 0; i < 256 && n2_i32(0x4a3a78); i++) {
         uint32_t s = N2_SPARKS + 0x34u * (uint32_t)i;
         n2d_spark *o;
@@ -441,7 +478,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
     int c;
     g_rec = NULL, g_error = NULL;
-    g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_before = 0;
+    g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_before = 0;
     audio_silence();
     g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;
     memset(g_channel, 0, sizeof g_channel);
@@ -653,6 +690,32 @@ int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 *
     speed = n2_f32(a + 0x238);
     *over = (float)(speed - 1.1 * least);
     return n2_i32(0x4b2d98) ? -curve : curve;
+}
+
+int race_items(int c, int slot[3], float *left, int *active)      /* 0x421e50, 0x40d497 */
+{
+    uint32_t d = N2_DRIVERS + 372u * (uint32_t)c + 0x96;
+    int i, n = 1, at, full;
+    slot[0] = slot[1] = slot[2] = -1, *left = 0, *active = 0;
+    if (!n2_base || !(n2_u32(0x4d3e3c) & 0x40) || n2_i16(car(c) + 0x3dc) <= 0)
+        return 0;
+    at = n2_i16(car(c) + 0x3da);
+    for (i = 0; i < 22 && n < 3; i++)
+        if (i != at && n2_i16(d + 8u * (uint32_t)i) == 1)
+            slot[n++] = i;
+    if (at >= 0 && at < 22) {
+        slot[0] = at, *active = n2_i16(d + 8u * (uint32_t)at) == 1, full = n2_i16(0x46e358 + 2u * (uint32_t)at);
+        *left = full > 0 ? (float)n2_i16(d + 8u * (uint32_t)at + 2) / full : 0;
+    }
+    return 1;
+}
+
+int race_aim(float *pos)                                 /* 0x40d42b */
+{
+    int how = n2_base ? n2_base[0x4c42ac] : 0;
+    if (how & 2 && n2_i32(0x4c3190) >= 0)
+        return n2_rd(0x4c4298, pos, 12), 2;
+    return how & 1;
 }
 
 float race_damage(int c, int part) { return n2_base ? (float)n2_f32(car(c) + 0x514 + 4u * (uint32_t)part) : 0; }

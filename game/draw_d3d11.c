@@ -568,6 +568,7 @@ static void draw_loose(const draw_vertex *v, int nv, int tex, ID3D11PixelShader 
 {
     UINT stride = sizeof *v, off = 0;
     D3D11_MAPPED_SUBRESOURCE m;
+    int i, again = 0;                                    /* the picture repeats (lightning) */
     for (; nv > DYN_MAX; v += DYN_MAX, nv -= DYN_MAX)
         draw_loose(v, DYN_MAX, tex, with, blend);
     if (tex >= ntex || nv < 3 || FAILED(ID3D11DeviceContext_Map(ctx, (ID3D11Resource *)dyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &m)))
@@ -579,7 +580,9 @@ static void draw_loose(const draw_vertex *v, int nv, int tex, ID3D11PixelShader 
     cbv.flags[0] = tex >= 0 ? 1.0f : 0.0f, cbv.flags[1] = 0;
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
     ID3D11DeviceContext_PSSetShader(ctx, with, NULL, 0);
-    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &linear_clamp);
+    for (i = 0; i < nv && !again; i++)
+        again = v[i].uv[0] < -0.01f || v[i].uv[0] > 1.01f || v[i].uv[1] < -0.01f || v[i].uv[1] > 1.01f;
+    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, again ? &aniso : &linear_clamp);
     if (tex >= 0)
         ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
     ID3D11DeviceContext_OMSetBlendState(ctx, blend, NULL, 0xffffffff);
