@@ -248,7 +248,7 @@ A list of names in 32-byte NUL-padded slots, terminated by an empty slot
 * TXI: texture names, looked up as `<Track>\Textures\<name>.TGA`. The name
   `REIFEN` is special: it is loaded from the shared folder (`Div`).
 * OBI: object names, looked up as `<Track>\Objects\<name>.OIF`. A leading
-  `&` marks some names (meaning unknown, maybe billboards/sprites).
+  `&` marks billboards (plants): drawn without their rotation, turned to the camera.
   After the track objects the engine loads fixed objects (SkyBall,
   car shadow, oil stains, rocket, mine, grenade, flame, numbers 1-8, …).
 
@@ -265,13 +265,15 @@ the FORM size is **little** endian, chunk sizes and all data are **big** endian.
 'POLY' u32be nPolys*96   <- size field counts 96 per polygon, but each record
                             is 88 bytes; the next chunk starts after nPolys*88
        +0  u16 flags (0x0120 most common); loader 0x42cfe0 clears 0x0201,
-           turns 0x0100 into 0x0080 for some objects, and 0x0800 forces a = 1.0,
-           b = 0 when an engine option is on (chrome / environment map?)
+           sets 0x0080 (gloss) beside 0x0100 for cars (name prefix `%`, not at night);
+           0x0800 = lit at night (offset 1, scale 0)
        +2  u16 corner count (3..12; capped at 10, quads split into triangles)
        +4  u16 flat colour (RGB565), as in .LVL faces
        +6  u16 texture index into TXPG
-       +8  i16 a, +10 i16 b   material values / 255, same slots as in .LVL faces
-                              (objects: a mostly 0, b mostly 255)
+       +8  i16 light offset, +10 i16 light scale   / 255; the other way round than
+                              in .LVL faces (offset mostly 0, scale mostly 255);
+                              `tools/oif.py` calls the fields a and b in file order.
+                              Light rules: renderer.md
        +12 4 bytes unused
        +16 corner[12]: u16 vertex index, i16 u, i16 v   (uv = (value + 8) / 4096)
 'TXPG' u32be nTex*32     texture names in 32-byte slots (garbage after the NUL);
@@ -330,14 +332,14 @@ MBTR OIF→LWO converter reads it the same way (see "Related games").
 | 3 | z of the rear axle |
 | 4 | wheel radius |
 | 5 | wheel mesh name (`R_<car>`, in `Objects\norm`) |
-| 6 | wheel centre height at rest (fits visually; to confirm) |
+| 6 | wheel centre height, relative to the body origin, which is one wheel radius above the car position |
 | 7–9 | not decoded (suspension / grip?) |
 
 Meshes: `Objects\norm\<car>.OIF` (body) and `r_<car>.OIF` (one wheel, mirrored
 for the other side), plus `colli.OIF` and the detail levels `hidt`, `ldt1`, `ldt2`.
 The body uses the texture name `<car>`, which is replaced by one of the eight
-paints in `#TEXT` (`<car>1..8.TGA`); `reifen` and `chrome` come from `Div\Textures`
-(`chrome` = `chrome2.tga`). A replay names a car by code; the code `VAN` has no
+paints in `#TEXT` (`<car>1..8.TGA`); `reifen` comes from `Div\Textures`;
+`chrome` is no texture but marks window glass ([renderer.md](renderer.md)). A replay names a car by code; the code `VAN` has no
 folder of its own and resolves to `Autos\mvan`, whose paints are `Van1..VAN8`.
 
 ### Car physics values

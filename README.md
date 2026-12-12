@@ -20,6 +20,8 @@ the original game data.
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 
+* `game/`: `opennice2.exe`, the native renderer (C, Direct3D 11): draws tracks, objects and
+  cars from the original files and plays replays ([docs/renderer.md](docs/renderer.md)).
 * `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
   autopilot race and log every physics step ([docs/hook.md](docs/hook.md)). Its
   `[swap]` section replaces original routines with the C port in `engine/` (first:

@@ -16,7 +16,8 @@ Polygon record (88 bytes), field meanings from the loader (n2_arc 0x42cfe0):
   +2  u16be corner count (3..12, usually 3/4; quads are split by the engine)
   +4  u16be flat colour (RGB565, same meaning as in .LVL faces)
   +6  u16be texture index into TXPG
-  +8  i16be a, +10 i16be b: material values, engine divides by 255 (as in .LVL faces)
+  +8  i16be a = light offset, +10 i16be b = light scale, engine divides by 255
+      (in .LVL faces a is the scale and b the offset)
   +12 4 bytes unused
   +16 corner[12]: u16be vertex index, i16be u, i16be v; uv = (value + 8) / 4096 in the
       engine (the +8 half-texel offset is left out here)

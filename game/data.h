@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - open reimplementation of N.I.C.E. 2
+ * Readers for the original game files (formats: docs/formats.md). */
+#ifndef N2_DATA_H
+#define N2_DATA_H
+#include <stdint.h>
+#include <stddef.h>
+
+/* ---- files: <dir>\<last folder>.SYN first, then the loose file, like the game ---- */
+void n2d_set_root(const char *game_dir);
+/* contents (unpacked, one extra 0 byte at the end) or NULL; free() it */
+uint8_t *n2d_load(const char *path, size_t *size);
+uint8_t *n2d_load_file(const char *real_path, size_t *size);   /* any file, !SSM unpacked */
+
+/* ---- images ---- */
+typedef struct { int w, h, keyed; uint8_t *rgba; } n2d_image;  /* top row first */
+int n2d_tga(const uint8_t *b, size_t n, n2d_image *out);       /* black = transparent; 32-bit files: their own alpha */
+
+/* ---- meshes ---- */
+typedef struct { int vert; float u, v; } n2d_corner;
+typedef struct { uint16_t flags, color; int tex, n; float a, b; float normal[3]; n2d_corner c[12]; } n2d_poly;
+typedef struct { char name[33]; } n2d_name;
+typedef struct {
+    int nverts, npolys, ntex;
+    float (*pos)[3], (*normal)[3];       /* normals: area-weighted vertex normals */
+    n2d_poly *poly;
+    n2d_name *tex;
+} n2d_mesh;
+n2d_mesh *n2d_mesh_load(const char *path);
+void n2d_mesh_free(n2d_mesh *m);
+
+/* ---- tracks ---- */
+typedef struct { float pos[3], light; } n2d_vert;
+typedef struct { float pos[3], line, dist, mat[9]; } n2d_road;
+typedef struct { float pos[3], scale, rot[9]; int shadow, obi; } n2d_object;
+typedef struct {
+    int nverts, nfaces, nroad, nobjects, nshadow, ntex, nobi;
+    n2d_vert *vert; n2d_poly *face; n2d_road *road; n2d_object *object; float *shadow;
+    n2d_name *tex, *obi;
+} n2d_level;
+n2d_level *n2d_level_load(const char *track, const char *level);
+void n2d_level_free(n2d_level *l);
+
+/* ---- cars ---- */
+typedef struct {
+    char dir[32], wheel_mesh[33];
+    float track_front, track_rear, z_front, z_rear, radius, wheel_y;
+    int npaints; n2d_name paint[16];
+} n2d_car;
+int n2d_car_load(const char *code, n2d_car *out);
+
+/* ---- replays ---- */
+typedef struct { float rot[9], pos[3], wheel[4][2]; } n2d_pose;  /* rot: local axes as rows */
+typedef struct { char car[15]; int paint; } n2d_driver;
+typedef struct {
+    char track[17], level[17];
+    int ncars, nframes;
+    n2d_driver driver[16];
+    uint32_t *tick;                      /* [nframes], 15 per second */
+    n2d_pose *pose;                      /* [nframes][ncars] */
+} n2d_replay;
+n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);
+void n2d_replay_free(n2d_replay *r);
+#endif

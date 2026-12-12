@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - open reimplementation of N.I.C.E. 2
+ * Drawing interface. draw_d3d11.c is the only file that knows the graphics API.
+ * World space as in the game: Y up, left-handed, row vectors (world = local * matrix). */
+#ifndef N2_DRAW_H
+#define N2_DRAW_H
+#include <stdint.h>
+
+/* light of a vertex, as the original computes it (docs/formats.md "Face lighting"):
+ *   a * L + b, saturated at 1, with L by kind */
+enum {
+    DRAW_FLAT,       /* sun on the face normal, 30 % from behind (terrain faces) */
+    DRAW_BAKED,      /* L = the stored vertex light */
+    DRAW_SMOOTH,     /* clamped sun on the vertex normal times the stored light (objects, cars) */
+    DRAW_FLAT_OBJECT, /* sun on the face normal, 10 % from behind, times the stored light */
+    DRAW_BILLBOARD   /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
+};
+enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */ };
+typedef struct { float pos[3], normal[3], uv[2], color[3], a, b, light, kind, shine; } draw_vertex;
+
+typedef struct draw_mesh draw_mesh;
+typedef struct { int tex, first, count; } draw_part;     /* triangle list; tex -1 = untextured */
+
+typedef struct {
+    float eye[3], right[3], up[3], fwd[3];
+    float tan_y;                                         /* half picture height at distance 1 */
+    float znear, zfar;
+    float sun[3], sun_scale, ambient;
+    float fog_density, fog_color[3];                     /* density 0 = off */
+} draw_view;
+
+int  draw_init(void *hwnd, int w, int h, int samples);   /* hwnd NULL = picture only */
+void draw_quit(void);
+void draw_resize(int w, int h);
+void draw_scale(float s);                                /* render size / window size */
+int  draw_texture(const uint8_t *rgba, int w, int h, int keyed);   /* id, -1 = failed */
+draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int np);
+void draw_mesh_free(draw_mesh *m);
+void draw_begin(const draw_view *v);
+void draw_mesh_draw(const draw_mesh *m, const float world[12]);  /* 3 axis rows + position row; NULL = identity */
+void draw_reflection(int tex);                           /* picture for SHINE_REFLECT */
+/* darkens what is behind: triangles with pos, uv and b = strength */
+void draw_shadow(const draw_vertex *v, int nv, int tex);
+void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behind everything: call it last */
+void draw_end(int vsync);
+int  draw_read(uint8_t *rgba, int w, int h);             /* last picture at window size */
+const char *draw_error(void);
+#endif

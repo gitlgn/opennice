@@ -22,3 +22,4 @@ __pycache__/
 open2h_*.bin
 open2h_*.csv
 open2h.log
+/game/build/
