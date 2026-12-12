@@ -39,6 +39,8 @@ int race_arrow(int car, float *over);
 /* weapons: slot[0] the chosen one, [1] and [2] others at work, -1 none; left: what is left of the chosen one, 0 .. 1 */
 int race_items(int car, int slot[3], float *left, int *active);      /* 0 = a race without weapons */
 int race_aim(float *pos);                /* 2: the place aimed at is in pos, 1: straight ahead, 0: nothing to aim */
+/* what the player's hands feel after the last step, 0 .. 1: heavy = blows and rough ground, fine = sliding tyres and small bumps */
+void race_shake(float *heavy, float *fine);
 float race_damage(int car, int part);     /* 0 .. 1; parts see menu_damage */
 int race_out(int car);                   /* through or out of the race */
 int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */

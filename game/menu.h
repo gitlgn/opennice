@@ -12,6 +12,7 @@ typedef struct {
     int effects, others, track_sounds, speaker, music;            /* volumes in percent; announcements on or off */
     int map, mirror, names, arrows, wear, display;                     /* in the race; display: all of it */
     int shadows, corners, glow;                          /* modern light; shadows: off, normal, fine */
+    int rumble;                                          /* strength of the gamepad's motors in percent */
 } menu_settings;
 extern menu_settings g_set;
 
@@ -22,7 +23,7 @@ extern menu_car *g_cars;
 extern int g_nlevels, g_ncars;
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
-       MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
+       MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY };
 

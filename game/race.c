@@ -474,6 +474,9 @@ static const char *set_up(const char *dir, const race_options *o)
     return NULL;
 }
 
+/* ---- what the player's hands feel ---- */
+static struct { float vel[3], turn[3], pos[3], travel[4], blow, ground, slide; int known; } g_feel;
+
 const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
     int c;
@@ -483,6 +486,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;
     memset(g_channel, 0, sizeof g_channel);
     memset(&g_in, 0, sizeof g_in);
+    memset(&g_feel, 0, sizeof g_feel);
     if (o->ncars < 1 || o->ncars > RACE_CARS)
         return g_error = "wrong number of cars";
     if (!n2_base && (n2_base = VirtualAlloc(NULL, SPACE, MEM_RESERVE, PAGE_READWRITE)) == NULL)
@@ -514,6 +518,44 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     return record() ? NULL : (g_error = "not enough memory");
 }
 
+/* The original feeds a force feedback wheel (0x438020: blows, full at a change of speed of 30, and the pull of the front
+ * wheels). A gamepad only has motors, so here: blows = speed changes that driving alone does not make, rough ground =
+ * movement of the suspension, sliding = slip over what the tyres hold. Measured in races: driving stays below 0.48,
+ * a brush along a wall 1 to 2, a crash 4 to 6 and more; suspension 0.1 on a smooth road, 0.5 on sand. Only reads. */
+static void feel(void)
+{
+    uint32_t a = car(0);
+    float v[3], p[3], t[4], jolt = 0, gone = 0, move = 0, hit, rough, slip, dt = 1.0f / RACE_RATE;
+    int i;
+    n2_rd(a + 0x114, v, 12), n2_rd(a + 0xac, p, 12), n2_rd(a + 0x154, t, 16);
+    for (i = 0; i < 3; i++) {
+        float dv = v[i] - g_feel.vel[i], d = dv - g_feel.turn[i];
+        jolt += d * d, gone += (p[i] - g_feel.pos[i]) * (p[i] - g_feel.pos[i]);
+        g_feel.turn[i] += 0.2f * d;
+    }
+    for (i = 0; i < 4; i++)
+        move += fabsf(t[i] - g_feel.travel[i]);
+    if (!g_feel.known || gone > 400) {                    /* the start, or put back onto the road */
+        memset(&g_feel, 0, sizeof g_feel);
+        jolt = move = 0;
+    }
+    memcpy(g_feel.vel, v, 12), memcpy(g_feel.pos, p, 12), memcpy(g_feel.travel, t, 16), g_feel.known = 1;
+    hit = sqrtf(jolt) > 0.5f ? sqrtf(fminf((sqrtf(jolt) - 0.5f) / 10, 1)) : 0;
+    g_feel.blow *= expf(-dt / (0.08f + 0.25f * g_feel.blow));            /* a hard one lasts longer */
+    g_feel.blow = fmaxf(g_feel.blow, hit);
+    rough = fminf(fmaxf(move - 0.25f, 0) * 0.5f, 0.45f);
+    g_feel.ground += (rough - g_feel.ground) * (rough > g_feel.ground ? 0.5f : 0.15f);
+    slip = n2_f32(a + 0x184) > 0 && (n2_u32(a + 0xa8) & 0xf) ? (float)(n2_f32(a + 0x1a8) / n2_f32(a + 0x184)) : 0;
+    slip = fminf(fmaxf(slip - 0.95f, 0) * 0.5f, 0.4f);   /* tyre marks begin at 1.1 */
+    g_feel.slide += (slip - g_feel.slide) * 0.3f;
+}
+
+void race_shake(float *heavy, float *fine)               /* what lasts stays weak, so that a blow stands out */
+{
+    *heavy = fminf(fmaxf(g_feel.blow, 0.7f * g_feel.ground), 1);
+    *fine = fminf(fmaxf(0.6f * g_feel.blow, fmaxf(g_feel.slide, g_feel.ground)), 1);
+}
+
 int race_step(const race_input *in)
 {
     if (g_error || !n2_base)
@@ -525,6 +567,7 @@ int race_step(const race_input *in)
     }
     __try {
         n2_race_frame(1.0f / RACE_RATE);
+        feel();
         if (g_rec && !record())
             g_error = "not enough memory";
     } __except (guard(GetExceptionCode())) {

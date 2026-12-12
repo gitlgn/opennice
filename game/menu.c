@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -31,7 +31,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
-    {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1},
+    {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -481,6 +481,8 @@ static void build(void)
         break;
     case SCREEN_KEYS:
         snprintf(value(T("Gears", "Schaltung"), &g_set.manual, 0, 1, 1, 0, T("From the next race on", "Ab dem n\xe4" "chsten Rennen"))->shown, 64, "%s", g_set.manual ? T("manual", "manuell") : T("automatic", "Automatik"));
+        snprintf(value(T("Gamepad shakes", "Gamepad-Vibration"), &g_set.rumble, 0, 100, 10, MENU_RUMBLE, T("Blows, rough ground and sliding, as strong as they are", "St\xf6\xdf" "e, holpriger Boden und Rutschen, je st\xe4rker, desto mehr"))->shown,
+                 64, g_set.rumble ? "%d %%" : T("off", "aus"), g_set.rumble);
         info(T("Steer", "Lenken"), T("Left, Right or A, D    /  left stick", "Links, Rechts oder A, D    /  linker Stick"));
         info(T("Throttle", "Gas"), T("Up or W    /  right trigger", "Hoch oder W    /  rechter Trigger"));
         info(T("Brake, reverse", "Bremse, r\xfc" "ckw\xe4rts"), T("Down or S    /  left trigger", "Runter oder S    /  linker Trigger"));

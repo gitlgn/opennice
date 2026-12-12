@@ -1415,6 +1415,7 @@ static int menu_scene(void)
 
 /* ---- the live race ---- */
 static uint8_t g_down[256];                              /* keys held, from the window's messages */
+static double g_pulse;                                   /* > 0: the menu shows the strength just chosen */
 static race_input g_pad;                                 /* what the gamepad adds */
 static double g_left;                                    /* time not simulated yet, in steps */
 static double g_after;                                   /* seconds since the player is through */
@@ -1584,6 +1585,7 @@ static void act(int what)                                /* what a menu entry as
         if (g_window && g_set.full != g_full)
             fullscreen(g_window);
         break;
+    case MENU_RUMBLE: g_pulse = 0.35; break;
     case MENU_SOUND: volumes(); break;
     case MENU_RIDE: g_view = VIEW_RIDE, g_ride = 0, g_play = 1, g_menu = g_pause = 0; break;
     case MENU_REPLAY:
@@ -1666,6 +1668,32 @@ static void key_menu(WPARAM k)
         }
 }
 
+static void shake(int on)                                /* the motors; off whenever nobody drives */
+{
+    typedef DWORD (WINAPI *set_state)(DWORD, XINPUT_VIBRATION *);
+    static set_state set;
+    static int tried;
+    static XINPUT_VIBRATION last;
+    XINPUT_VIBRATION now = {0, 0};
+    float m[2] = {0, 0};
+    int i;
+    if (!tried++) {
+        HMODULE d = LoadLibraryA("xinput1_4.dll");
+        set = d ? (set_state)(void *)GetProcAddress(d, "XInputSetState") : NULL;
+    }
+    if (on && g_live && !g_menu)
+        race_shake(&m[0], &m[1]);
+    else if (on && g_menu && g_pulse > 0)
+        m[0] = m[1] = 0.6f;
+    for (i = 0; i < 2; i++) {
+        float s = m[i] * g_set.rumble / 100.0f;
+        s = s < 0.02f ? 0 : 0.06f + 0.94f * s;           /* below that a motor does not start */
+        (i ? &now.wRightMotorSpeed : &now.wLeftMotorSpeed)[0] = (WORD)(s * 64) * 1023;
+    }
+    if (set && (now.wLeftMotorSpeed != last.wLeftMotorSpeed || now.wRightMotorSpeed != last.wRightMotorSpeed))
+        set(0, &now), last = now;
+}
+
 static void gamepad(HWND h, double dt)                   /* cross or left stick, A, B, Start */
 {
     typedef DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
@@ -1679,12 +1707,17 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         get = m ? (get_state)(void *)GetProcAddress(m, "XInputGetState") : NULL;
     }
     memset(&g_pad, 0, sizeof g_pad);
-    if (!get || GetForegroundWindow() != h || (look_again -= dt) > 0)
+    g_pulse -= dt;
+    if (!get || GetForegroundWindow() != h || (look_again -= dt) > 0) {
+        shake(0);
         return;
+    }
     if (get(0, &s) != ERROR_SUCCESS) {
+        shake(0);
         look_again = 2, held = -1;                       /* asking for a missing pad is slow */
         return;
     }
+    shake(1);
     b = s.Gamepad.wButtons;
     if (g_live && !g_menu) {
         static const struct { int button, key; } use[] = {{XINPUT_GAMEPAD_A, RACE_HANDBRAKE}, {XINPUT_GAMEPAD_X, RACE_GEAR_UP}, {XINPUT_GAMEPAD_B, RACE_GEAR_DOWN},
@@ -1805,6 +1838,7 @@ static void run(HWND h, draw_view *view)
         audio_pause(IsIconic(h) || g_menu || !g_play || (g_pause && !g_live));
         audio_music_step();
         if (IsIconic(h)) {
+            shake(0);
             Sleep(50);
             continue;
         }
@@ -2132,6 +2166,7 @@ int main(int argc, char **argv)
     }
     audio_start();
     run(h, &view);
+    shake(0);
     draw_quit();
     return 0;
 }

@@ -73,6 +73,20 @@ Checked with `tools/native_check.py` (same race in Python, whole engine memory c
 with three cars each (every car used) after the set-up and first frame, and 3000 steps with 8 cars on
 Arizona 1: no difference. The Python side is checked against the original ([hook.md](hook.md)).
 
+## Gamepad vibration
+
+Own addition: the original feeds force feedback wheels (DirectInput, since 1.0.2; 0x438020: blows, full at a change of speed of 30, and
+the pull of the front wheels), gamepads have only motors. `feel` in `race.c` reads the player's car after each step and changes nothing:
+
+* blow: how far the change of speed leaves its own running mean; from 0.5 per step on, root of (jolt - 0.5) / 10; a hard one lasts longer (0.08 to 0.33 s).
+  Covers walls, cars, landings and explosions;
+* rough ground: movement of the four springs per step above 0.25; sliding: slip over what the tyres hold, from 0.95 on (tyre marks begin at 1.1).
+  Both stay weak (at most 0.45 and 0.4), so that a blow stands out.
+
+Heavy motor: blows, 0.7 x ground. Fine motor: sliding, ground, 0.6 x blows. Off in menus, pauses, replays and behind other windows.
+Measured over 4000 steps of computer drivers (heavy motor, median / 95 % / most): Austria 0 / 0.11 / 0.58, Kanada 0 / 0.11 / 0.18,
+Egypt 0.12 / 0.19 / 0.74. Not tried with a real gamepad yet.
+
 ## Sound
 
 What is heard when is the original's logic (`engine/sound.c`, the tables by `engine/sound_load.c`; see
