@@ -52,11 +52,19 @@ from the external `N2_Setup.exe` (registry `Setup`), volumes and view distance a
 ## 2. Values, storage and what they feed
 
 **Options block 0x4d3e14..0x4d3e60** (layout in `race.py` `G_OPTS`): track folder +0, level +0xc,
-mirror +0x18 (0x4d3e2c), reversed +0x1a, race conditions +0x1c (0x4d3e30; day, night, rain, snow,
-fog, evening, morning; `race.py` calls the same word "gearbox" in its docstring, open), mode +0x1e,
+mirror +0x18 (0x4d3e2c), reversed +0x1a, race conditions +0x1c (0x4d3e30; 0 day, 1 night, 2 rain,
+3 snow, 4 fog, 5 evening, 6 morning), mode +0x1e,
 laps +0x20, time limit f32 +0x24, options word +0x28 (0x4d3e3c), player slot +0x2c, record
-threshold +0x34, opponent strength +0x3c (0x4d3e50), gravity +0x44 (0x4d3e58), grip/roll +0x46
-(0x4d3e5a). Consumed by `race_setup` 0x423080 (ported).
+threshold +0x34, opponent strength % +0x3c (0x4d3e50), start view mode +0x3e, gravity +0x44
+(0x4d3e58), grip/roll +0x46 (0x4d3e5a). Consumed by `race_setup` 0x423080 (ported).
+
+Two names that were disputed, settled in code **[v]**:
+* +0x1c is the **race conditions**, not a gearbox switch: the level loader 0x42ec60 selects with it
+  (jump table 0x430ca0), and `race_setup` sets every driver's i16 +0x5c (wet tyres) to 1 for rain and
+  snow (0x42309f..0x4230b7). The gearbox is bit 0x100 of the options word. (`tools/physics.py` still
+  calls the driver word `drv_auto`.)
+* +0x3c is the **opponent strength**, not the grip: it goes to 0x46d254 and, as a factor, to 0x4af528,
+  which only the AI reads (0x42b7c4, 0x42ba41, 0x42bd99); modes other than 0 use 100.
 
 **Options screen table** 0x46b228: 27 records of 16 bytes {kind (0 bit, 1 number), mask or min,
 max, current value}, labels from text ids 27..53 (list 0x46b1b8). Bits are read and written with
@@ -92,11 +100,27 @@ screen (0x4033bb) **[v]**. Also `Source`/`Destination` (CD and install folders),
 and `Input\Device` **[i]** layout from a stored value.
 
 **Files** (all little endian; game folder):
-* `Arcade\AutoSave.d8a` (read 0x404ec0, written 0x404fd0 after each arcade step): 16-byte header of
-  8 i16 (race index 0x4726c8, plan length 0x4728e8, record count 0x4726d0, level, score 0x47bd58,
-  ...), the 8 driver records (0xba0 bytes = 8 x 0x174 from 0x4c5b2c), the race plan (plan length
-  x 80 bytes, 0x477ed0), name records (count x 20 bytes, 0x472998), 12 dwords (0x472698) **[v]**
-  sizes, field meaning **[i]**. Loading it replaces the driver records the race uses.
+* `Arcade\AutoSave.d8a` (read 0x404ec0, written 0x404fd0 after each arcade step); loading it
+  replaces the driver records the race uses **[v]**:
+
+  | Part | Content |
+  |---|---|
+  | header i16 +0 | races per level (0x4726e0; 3..24, default 6, set at sign-up) |
+  | +2 / +4 | plan length (0x4728e8) / index of the next race (0x4726c8) |
+  | +6 | race type chosen at sign-up (0x479cd0; type race / class race) |
+  | +8 | number of unlockable cars (0x4726d0) |
+  | +0xa | level (0x47bd60; race index / races per level, 0 Rookie .. 3 Master) |
+  | +0xc | races finished in the top 4 so far (0x4726dc); unlocks the cars |
+  | +0xe | score (0x47bd58, stored as 16 bit) |
+  | 0xba0 bytes | 8 driver records of 0x174 (0x4c5b2c); +0x92 finishing position, +0x170 points of the level, +0x172 placement |
+  | plan length x 80 | race plan (0x477ed0); +0x48 done flag, +0x4c race conditions |
+  | count x 20 | unlock records (0x472998): +0xc car, +0xe top-4 races needed, +0x10 unlocked |
+  | 12 dwords | cars per class (0x472698) |
+
+  After a race (0x405bf2..0x405d10) the points for the position (table 0x46b11c) are added to every
+  driver and to the score. When a level is complete, a placement of 5th or worse ends the game
+  (0x405c77), otherwise points and placements are reset and the next level starts; finishing the last
+  race of the plan ends the game as won. A top-4 finish (0x405cbb) can unlock new cars.
 * `Arcade\HiScore.d8a` (0x408fd0 / 0x409070): 10 x {char[20] name, i32 score} + u32 checksum
   (per dword: `acc = rol(acc ^ 0x734c315d, 7) + dword`, 0x408f90); bad checksum = built-in table **[v]**.
 * Ghosts: `Ghosts\<track>\<name>#<n>Lap.rpy`, `...#<laps>#<n>Race.rpy` (0x46d834); replays
@@ -142,7 +166,7 @@ Fzeuge_d/h), `Verkauf`, `Reparatu`, `Tune_upS` (+ASBalken, Stillpic), `Sponsor`,
 TrueType fonts `FONTS\*.TTF` (Revel, Surreal, Crill, Comaro, Futoral; 27 sizes in `NICE_2.ini`
 `[Fonts]`); menu sounds `FE_Sound\{Cancel,Klick,Menu,Select}.wav`; videos (below).
 
-## 5. n2_std vs n2_arc (first pass)
+## 5. n2_std vs n2_arc
 
 **Size**: n2_std .text is 0x15f292 bytes vs 0x66226; .rdata 0x1803c vs 0x25bc. Both have the same
 4 KB .rsrc, so the extra size is code (C++ UI runtime with exceptions and iostreams, career logic;
@@ -168,16 +192,11 @@ options word at +0x99ac, gravity +0x99c8, grip +0x99ca, set from n2game.opt by 0
 /256, /255, /3.6, /900, /2400, /3500, /3700, /150, /128, /320, /25.775 in physics, ranking,
 controls, level loader): not bit-identical in general, so arc and std drift apart in the last bits
 even with the same logic. (3) Layout: level loader record stride 0x138 in arc vs 0x134 in std
-(51 uses), physics frame 0x354 vs 0x33c, road_segment locals 156/148 vs 140/132. (4) Constants only
-in std **[i]**: ranking 15000 (default race distance in metres), 70, 100, +-10; AI +-40, -30, 15,
-200; controls an analog-axis scale (~1/32768, 0x43cb10), 8, 15, 0.9; physics 0.9, -0.3, 0.2, 100 in
-the step itself. So std adds at least the distance race and analog input, and maybe AI changes;
-the rest looks like the same algorithms recompiled.
-Equivalence check (later): run std's routine in `tools/x86emu.py` on the state recorded for arc
-with fuzzkit, after translating the state between the two layouts (car struct offsets checked first
-with the car set-up pair, which is known identical); compare per field, counting last-bit
-differences from the reciprocal multiplications apart from real ones; start with lap / pit / car
-set-up (small, near-identical), then ranking, AI and the physics step.
+(51 uses), physics frame 0x354 vs 0x33c, road_segment locals 156/148 vs 140/132.
+(4) The constants an earlier version of this note listed as "only in std" (ranking 15000, AI
++-40 / 200 and others) are not evidence of new logic: arc holds the ranking and AI values as
+immediates in the code. The comparison by running both originals on the same state is in
+[std_vs_arc.md](std_vs_arc.md).
 
 **Front end**: n2_std's menus are data-driven: a "DLE-Project v4" file (`nice_2.dat`, LZW
 compressed; `loader.dat` for the loading screen) holds 78 dialogs with scenes, hotspot masks,
@@ -191,9 +210,11 @@ IAMMultiMediaStream / IGraphBuilder error strings) **[v]**. Files: `DivAVIs` (MS
 with sound: intros n2_intro/SpIntro/MByte/synetic, winners, game over, key cut-scenes),
 `EddiAVIs` (Cinepak, 140..320 px wide: the helper "Eddi", triggered per dialog through the
 EddiDB / EreignisMedien tables, `LH_EDDIHILFE`), `Sponsor\SponAVIs` and `Tune_upS\TuneAVIs`
-(Cinepak 320x240, sponsor and tuning-part clips) **[v]** codecs from file headers; triggers **[i]**.
+(Cinepak 320x240, sponsor and tuning-part clips) **[v]** codecs from file headers; triggers in
+section 7.
 n2_arc plays no video: `n2_intro.avi` is only probed to find the CD/install folder (0x41e074) **[v]**.
-Both use CD-audio music via MCI; std adds the `FE_Sound` clicks (referenced from the project file **[i]**).
+Both use CD-audio music via MCI, during the race only; std adds the `FE_Sound` clicks (table
+`EreignisMedien`, section 7).
 
 **Screens only in n2_std** (dialog ids `LH_*`): intro/start (SPIELINTROS, SPIELSTART), save games
 (SPIELSTANDMENU, `saved\*.sav`), game modes (SPIELMODI), championship career (ANMELDUNG,
@@ -216,7 +237,12 @@ The merged-menu proposal is in section 8.
 
 ## 6. Usability observations
 
-* Mouse-only navigation (verified); no keyboard or gamepad focus, no Esc for back.
+* n2_arc: mouse-only navigation (verified); no keyboard or gamepad focus, no Esc for back. n2_std:
+  Esc = back and Enter = next on the race set-up and multiplayer pages only, F1 help, F8 version,
+  F12 screenshot; the rest is mouse-only. Side menus open when the mouse touches the screen edge
+  (x < 2 page options, x > 638 main menu), with no visible hint **[v]**.
+* n2_std shows controls that do nothing: the five CD-music boxes of the tech options, and the time
+  trial switch, for which no writer was found.
 * Fixed 640x480 layout (verified); the race resolution is set outside the game.
 * Graphics, sound volumes, view distance and grip exist only in the registry / N2_Setup (verified
   names, no menu label).
@@ -230,17 +256,13 @@ original backgrounds letterboxed at 4:3; settings page that covers the registry-
 confirmation for delete and quit; grouped options with short help; reuse arcade.txt and the std
 language table for German/English.
 
-Open: the AutoSave field meanings, the `+0x1c` naming conflict, the multiplayer flow in detail,
-n2_std transitions driven by code rather than hotspots (after a race, requesters; listed by the
-scanner without a hotspot), n2_std event codes other than 8 (hotspot click) and 18.
-
 ## 7. n2_std menu tree (from nice_2.dat)
 
 `tools/std_menus.py <game dir> --exe` prints the tree (dialog -> components with rectangle, text,
 hotspot, bindings, media -> actions); `--json` for tools, `--check` for the consistency checks.
 Size: 25 groups, 78 dialogs (72 with a handler, 74 handlers in the exe), 6204 components,
-76 scenes with a hotspot mask, 1186 hotspots, 184 dialog-open actions found by the scan
-(51 distinct targets, all resolve). Navigation is by hotspot: the scene mask gives the index, the
+76 scenes with a hotspot mask, 1186 hotspots, 57 distinct dialog names opened by code (all
+resolve). Navigation is by hotspot: the scene mask gives the index, the
 handler compares it and opens a dialog by its tree name. Side menus (158x480: main menu, race
 options 1..4, statistics/table options) sit next to a 640x480 content dialog. Hotspot numbers below
 are the mask values; "code" = transition without a hotspot compare (after a race, timers, requesters).
@@ -280,13 +302,13 @@ Requesters: RTYPSICHER (are you sure), RTYPFRAGE, RTYPFEHLER, EDDIHILFE (Eddi he
    texts from the Requester table; LOG / ERROR windows without handler
 ```
 
-**Options in n2_std** (all stored in `n2game.opt`; offsets and the race bit each one feeds in
-formats.md):
+**Options in n2_std** (all stored in `n2game.opt`; offset, range, default and the race value each
+one feeds in [formats.md](formats.md#n2gameopt-n2_std-game-options)):
 
 | Page | Options (hotspot) |
 |---|---|
 | Game options (SPIELOPTIONEN) | difficulty fixed (1) with percentage (5) or dynamic (2); per-class difficulty for Premium / Classic / Bonsai with league status (3/4) |
-| Tech options (TECHOPTIONEN) | Eddi full-screen animations (8), Eddi game help (9), mouse tooltips (10), sound effects (11), CD music (12) with tracks 1..4 by genre (13..16), restore record table (17) |
+| Tech options (TECHOPTIONEN) | Eddi full-screen animations (8), Eddi game help (9), mouse tooltips (10), sound effects (11), restore record table (17); CD music (12) with tracks 1..4 by genre (13..16) is drawn but has no code |
 | Controls (SPIELSTEUERUNG) | device: joystick (18), wheel (19), keyboard (20); 15 binding slots (10..24 text `|:SpS_SlotN|`), scroll arrows (1/2, 8/9) |
 | Race options 1 | race length in laps (1/2) or metres (3/4); warm-up (5), time trial (6), nitro booster (7); allowed time of day / weather: morning, day, evening, night, rain, fog, snow (8..14) |
 | Race options 2 | camera outside / bonnet / driver (16..18); full HUD (19), track map (20), rear mirror (21), driver names (22), arrows (23), km/h or mph (24) |
@@ -300,30 +322,205 @@ modes, Eddi/tooltip/CD-track choices. There is **no** graphics, resolution or vo
 exe (both use `N2_Setup.exe` / registry); n2_std's "audio/video" extras are the video player
 (intros, Eddi clips, sponsor/tuning AVIs) and the CD-track choice.
 
-## 8. Merged front end proposal (arc + std)
+### Events
+
+Every handler has one event function (vtable slot 5). Event record: code +8, word value +0xc, long
+value +0x10, mouse x / y +0x18 / +0x1c. Window messages become events in 0x4a9310 **[v]**:
+
+| Code | Trigger | Use by handlers |
+|---|---|---|
+| 0 | other window message | none on purpose |
+| 1 | mouse move | side menus (screen edge, leaving the menu) |
+| 2, 3, 4 | left button down, up, double click | turned into 8 and 9 by the scene |
+| 6 | key down (+0xc = key) | base handler 0x47a9c0: F1 help requester, F8 version text, F12 screenshot; lists (delete save game) |
+| 7 | mouse over a hotspot (scene 0x491280, +0x10 = index) | hover picture and sound, side menus |
+| 8 | hotspot click | nearly all navigation and options |
+| 9 | hotspot double click | lists |
+| 0xb | idle, no input queued (0x4aaccf) **[i]** | Eddi help after a pause (0x47a5b0); LOADSCREEN runs the race in it |
+| 0xe / 0x11 | close / open dialog +0x10 | run loop 0x4ad440: 0x11 *replaces* the dialog |
+| 0xf | play event media | base handler 0x479b30 (EreignisMedien) |
+| 0x10 | dialog opened (posted once by the run loop) | fill fields, start timers and clips |
+| 0x12 | character typed (+0xc) | Esc = back, Enter = next on race set-up and multiplayer pages |
+| 0x13 | mouse event passed on to a child component (0x4adcd5) **[i]** | |
+| 0x14 | video finished (0x4b2e9b, 0x4b3397) | next intro, next Eddi clip |
+| 0x15 | timer tick (timer object 0x52efd0) | SESSIONMITFAHRER 64 ms, SESSIONAUSWAHL / RENNSESSION / JUSTFORFUNRACE 128 ms (poll the session), 3DVIEWER 4 ms (rotate) |
+| 0x16 | refresh unit texts (0x478e30) | kW / km/h fields |
+| 0x17, 0x19, 0x1a, 0x1b, 0x2b7f | engine-internal (child started, queue flush, dialog switched, sub-object registered) | |
+| 0xdf17 | session lost, posted by SESSIONAUSWAHL itself (0x4daeb4) | requester SessionEnde, then event 0x11 without a target: the dialog ends (0x4da653..0x4da661) |
+| 0xedf6 | one 4 s timer of SPIELMODI (0x4d37f0) | a pause clip of Eddi |
+
+### Transitions
+
+`std_menus.py <game dir> --graph` prints all of them (542 edges with trigger and address). How a
+dialog can change, all **[v]**:
+
+* **Open** (0x474280 + event 0x11): replaces the dialog. A lookup of HAUPTMENU returns MSHAUPTMENUE
+  while the variable `MehrspielerModus` is TRUE (0x4743d4).
+* **Side menu** (0x47a120): shown over the content dialog (0x65bf3c). The mouse at x > 638 brings the
+  main menu, x < 2 the option page of the dialog; leaving the menu returns to the content.
+* **Page redirect** (0x47c100 sets `RedirectToDialog`, 0x47be90 follows it): paging between race
+  options 1..4.
+* **Back** (0x47c130 pushes a name, 0x47c1e0 reads it): only REKORDTABELLE, REPLAYARCHIV and
+  FAHRZEUGEDIT use it; every other "back" has its target in code.
+* **Requester** (0x479ea0): modal question, warning or help from the `Requester` table (31 rows:
+  key, dialog, texts, default answer, Eddi clip).
+* Values travel through named variables (store 0x65c320: `Spielmodus`, `IstEinzelRennen`,
+  `CallingFrom`, `IsVeranstalter`, `SessionAuswahlModus` ...).
+
+Reachability: 76 of the 78 dialogs are reached from STARTDIALOG. `FoxHuntSession` (no handler, never
+opened) and `RTypKosten` (a requester type no table row uses) are dead. LOGWINDOW is only a debug dump
+of the car market, opened by typing in FAHRZEUGKAUF. The graph follows compares in linear order and
+gives the edges of shared helpers to every caller, so it may contain edges that never happen (for
+example the season-end edges of 3DVIEWER) **[i]**.
+
+Transitions without a click **[v]**:
+
+| From | Trigger | To |
+|---|---|---|
+| program start (0x519850) | nice_2.dat loaded | STARTDIALOG |
+| LOADSCREEN | idle: loads, runs the race, shows the result clip | RENNTABLE (0x4e71be) |
+| RENNTABLE (next) | new record | requester RekordEintrag |
+| | quick race | requester noch1JFFRace: STRECKENAUSWAHL or SPIELMODI |
+| | multiplayer single race | requester noch1MSRace: AUSWRENNMODUS or SESSIONAUSWAHL, or SessionEnde |
+| | championship | AFTERTABLE or RENNCALC |
+| AFTERTABLE (next) | races left / season over | RENNCALC or RENNSESSION / requester SaisonEnde, SAISONSTATISTIK |
+| RENNWOCHE, RENNCALC (48) | season over | league requesters (LigaAufstieg / Erhalt / Abstieg, class champion, DankeEddi), then AUSWAHLMS, SPONSORING or SAISONSTATISTIK |
+| SESSIONAUSWAHL | timer: host started the race | LOADSCREEN (0x4dc13c) |
+| SPIELINTROS | Esc or click 8 | STARTDIALOG |
+
+### Career and economy
+
+* **Save games** `saved\<name>.sav` (list: SPIELSTANDMENU from `saved\*.sav`; save 0x4c77a0, load
+  0x4c5e40): a text header of `name=value` pairs (slot name, date, season number, money, score, league
+  and place per class, races driven and won, owned classes), the marks `::PatchLevel` and `::eop`, then the
+  document `Nice2Doc1` with the run-time tables and object stores written by 0x4c7c10 **[v]** for the
+  parts, **[i]** for the exact order; no field-by-field format yet. New saves should use an own format.
+* **Money** is the field +0x18 of the driver object (0x4fae44 shows it as `SpBargeld`); bookings go to
+  the table `Kontoauszug` (screen KONTOAUSZUG). The starting capital is the constant `STARTKAPITAL`.
+* **Constants** are rows of the table `SV` (38): starting capital, a factor per league,
+  season prizes per class place, prizes of fox hunt and death match, opponent strength limits per
+  league, sponsor factors, units, time-trial base. A front end must read them from the game file.
+* **Tables**: `AutoDB` (car models), `Fahrzeugmarkt` (offers), `FuhrPark` (owned cars), `Tuningteile`,
+  `Sponsoren` / `Sponsorvertrag` / `Sponsoring`, `FahrerDB`, `Rennkalender`, `Saisonstatistik`,
+  `Saisonverlauf`, `Rekorde` (records per scenario, variant, direction, mirror; query at 0x481972).
+* **Purchase flow**: FAHRZEUGKAUF / FAHRZEUGDATEN (6 test drive: requester Probefahrt, or keinMoos =
+  not enough money; 8 buy) ─> FAHRZAHLUNG (payment, trade-in) ─> set-up or main menu. Entering a race
+  costs transport (requester Transportkosten); without a car: keinFahrzeug.
+* **Leagues** Rookie, Amateur, Pro, Master per class: promotion decides at season end (0x47cb10,
+  0x47d150, 0x47d840).
+
+### Multiplayer flow (menu side)
+
+```
+MSMVERBINDUNG service ─7─> MSANMELDUNG (name, national; 9 sets IsVeranstalter = host?)
+  host   ─> SESSIONMITFAHRER (drivers joining, 64 ms poll) ─9─> FIRMENPROFIL (sponsor) ─4─> MSSPIELMODUS
+            ─1─> AUSWRENNMODUS ─> FZZULASSUNG / FKLASSENAUSWAHL ─> AUSWAHLSONST (opponents, strength)
+            ─1─> STRECKENAUSWAHL ─1─> SESSIONAUSWAHL (mode RENNSESSION)
+  client ─> SESSIONAUSWAHL (mode AUSWAHL: pick a session) ─9─> FIRMENPROFIL ─4─> SESSIONAUSWAHL (RENNSESSION)
+both: SESSIONAUSWAHL polls every 128 ms ─> LOADSCREEN ─> race ─> RENNTABLE ─> "one more race?"
+      (mode NOCH_EIN_RENNEN) ─> AUSWRENNMODUS / SESSIONAUSWAHL, or SessionEnde
+```
+MSSPIELMODUS sets `Spielmodus` 3 or 1 (0x4dc521, 0x4dc540). RENNSESSION with the side menus MSHAUPTMENUE
+and RVRENNOPTIONEN is the lobby between races, JUSTFORFUNRACE the car choice. The links are **[v]**
+(graph), the split into host and client is **[i]** from the variables tested next to the opens.
+
+### Video, sound and music triggers
+
+Clips are chosen by group from the table `EddiDB` (95 rows; a random clip of the group **[i]**):
+
+| When (code) | Groups |
+|---|---|
+| STARTDIALOG extras, SPIELINTROS (0x4d6950..0x4d7bc0) | EddiHimself, Synetic, Firmen, Spielintro, Sequenz1..7; ArcadeIntro |
+| SPIELMODI: opened / 4 s without a click / choice | Spielstart / SpStartPause / SpStartMSchaft, SpStart1Rennen, SpStartSpStand |
+| after the race, in LOADSCREEN (0x4e7100) | Sieger1..3, Looser, or the Eddi clips RPlatz1..8, RAbbruch (aborted), Wrecked |
+| season end (0x47cb10, 0x47d150, 0x47d840, 0x4fe100) | MSchaftPlatz*, KlassenMeister, KeyRookie..KeyMeister (new league), KeinLigaAufstieg, Spielziel, DankeEddi |
+| requesters | the clip named in the `Requester` row |
+| FIRMENPROFIL, CARTUNEFLC / CARKITFLC, GEGNERPROFIL, TRAINING | clip of the sponsor, the tuning part, the driver, a fixed clip |
+
+SpStartArcade has no reference in n2_std; the files behind Sequenz1..7 are not part of the GOG
+install. Sounds come from `EreignisMedien` (83 rows per dialog: action 2 hover, 3 click on the hotspot
+in `Parameter`, 5 side menu shown): the four `FE_Sound` files only. Eddi's full-screen clips, help,
+tooltips and front-end sounds follow the tech options.
+
+**CD music** (arc 0x454bb0, std 0x44b200) is the same in both **[v]**: when the option bit 0x4000 is
+set, a race starts one of CD tracks 1..4 at random, never the same twice in a row, and the next one when
+it ends. The flag that turns the random choice on is fixed to 1. The five CD boxes of n2_std's tech
+options are drawn but their hotspots have no code, so there is no track choice to port.
+
+## 8. Merged menu tree (arc + std)
 
 Marks: **A** = only in n2_arc, **S** = only in n2_std, **B** = both (possibly in different form),
-**N** = new.
+**N** = new. Right side: the original screens an entry replaces (std dialog names in capitals).
 
 ```
-Start
-├ Career (S: championship league, calendar, race weekend, economy: buy/sell/repair/tune/set-up,
-│   sponsors, opponents, season statistics, account; save slots)
-├ Arcade (A: levels Rookie..Master, plan of races, new cars, Hall of Fame)
-├ Quick race (B: arc single race = std just-for-fun; std adds race modes standard / fox hunting /
-│   shoot-out / death match, class / type / all-class races, opponent count and strength, grid slot)
-├ Time attack & training (B: arc best race / best lap screen + std training options)
-├ Multiplayer (B: arc lobby, std session / co-driver / career-session screens; network rework N)
-├ Replays & records (B: replay archive; S: record tables and highscore; A: Hall of Fame)
-├ Extras (S: intro / Eddi / Synetic videos, car editor, support/credits)
-└ Settings
-   ├ Race (B: arc's 24 switches + laps/strength/gravity = std race options 1..4; S: metres, camera,
-   │   weather sets, difficulty modes)
-   ├ Controls (B: arc 14 bindings, std 15 slots + device choice)
-   ├ Sound & music (S: effects, CD tracks; N: volumes from the registry)
-   ├ Graphics (N: resolution, renderer, view distance from Setup/registry)
-   └ Help (S: Eddi, tooltips)
+Start                                            B  main menu 0x401050 / STARTDIALOG
+├ Career                                         S  championship mode of SPIELMODI, HAUPTMENU
+│ ├ New game                                     S  ANMELDUNG, AUSWAHLMS, SPONSORVERTRAG
+│ ├ Load / save / delete                         S  SPIELSTANDMENU
+│ ├ Race planning                                S  RENNCALC, RENNPLAN, RENNWOCHE, RENNOPT
+│ ├ Garage: buy, pay, sell, repair               S  FAHRZEUGKAUF, KAUFOPTIONEN, FAHRZAHLUNG, FAHRZEUGDATEN,
+│ │                                                 FPVERKAUF, FPARKREPARATUR
+│ ├ Tuning and set-up                            S  CARTUNE(FLC), CARKIT(FLC), ABSTIMMUNG, FABSTIMMUNG, ZSABSTIMMUNG
+│ ├ Money: account, sponsors                     S  KONTOAUSZUG, SPONSORING, FIRMENPROFIL
+│ └ Season: standings, course, opponents         S  SAISONSTATISTIK, STATOPTIONEN, SAISONVERLAUF, VERLAUFOPTIONEN,
+│                                                   KLASSENGEGNER, GEGNERPROFIL, AFTERTABLE
+├ Arcade game                                    A
+│ ├ New: name, races per level, race type        A  0x407710
+│ ├ Continue                                     A  AutoSave, 0x4050d0
+│ └ Placement, new car, new level, end screens   A  0x408d20, 0x406b70, 0x406d10, 0x409490, 0x4095f0
+├ Quick race                                     B  single races / AUSWRENNMODUS
+│ ├ Race mode: standard (B); fox hunt, shoot-out fox hunt, death match (S)
+│ ├ Admission: class, type, all classes          S  FZZULASSUNG, FKLASSENAUSWAHL
+│ ├ Opponents: number, strength, grid place      S  AUSWAHLJFFRACE
+│ ├ Track: scenario, variant, mirror, reverse    B  0x402a00 / STRECKENAUSWAHL
+│ └ Car: class, sponsor, type, rotating view     B  0x4060a0 / JUSTFORFUNRACE, 3DVIEWER, MS3DVIEWER
+├ Time attack and training                       B  0x403ea0 (best race, best lap, ghost list) / TRAINING, OPTTRAINING
+├ Multiplayer                                    B  0x401500, 0x401b20 / MSMVERBINDUNG .. SESSIONAUSWAHL, AUSWAHLSONST,
+│                                                   RENNSESSION, MSHAUPTMENUE, RVRENNOPTIONEN; network part N
+├ Replays and records
+│ ├ Replay archive: play, rename, delete         B  0x407f20 / REPLAYARCHIV
+│ ├ Record tables per track                      S  REKORDTABELLE, TABELLENOPTIONEN
+│ └ Hall of Fame (arcade)                        A  0x409180
+├ Extras
+│ ├ Intros and clips                             S  SPIELINTROS
+│ ├ Car editor (names)                           S  FAHRZEUGEDIT, AUTONAMEOPTIONEN
+│ └ Credits / support                            S  SUPPORT
+├ Settings                                       B  0x403020 / SPIELOPTIONEN, TECHOPTIONEN
+│ ├ Race
+│ │ ├ laps, gravity, warm-up, nitro, opponents wait, tree collision, acceleration    B
+│ │ ├ damage                                     A  (always on in n2_std)
+│ │ ├ race length in metres, allowed conditions                                              S
+│ │ ├ grip                                       S  (n2_arc: registry only)
+│ │ └ difficulty: fixed % (B: n2_arc's opponent strength), dynamic per class (S)
+│ ├ Display in the race
+│ │ ├ HUD, map, mirror, names, arrows, km/h or mph, detail, paint, replay dust and skid marks   B
+│ │ ├ transparent ghost, replay recording                                                    B
+│ │ └ start camera                               S  (n2_arc has the same race value, no menu entry)
+│ ├ Controls: device, bindings, gear keys, automatic     B  0x403560 / SPIELSTEUERUNG, OPTRENNEN3
+│ ├ Sound: track sounds, CD music, radio         B;  menu sounds S;  volumes, choice of music N
+│ ├ Graphics: resolution, renderer, view distance        N  (registry / N2_Setup)
+│ └ Help: Eddi, tooltips, full-screen clips      S
+└ Quit                                           B  (with a question, as in n2_std)
+After every race: results                        B  0x408840 / RENNTABLE; then back to the mode's own flow
 ```
+
+Screens without a counterpart in the other game: **n2_arc** arcade sign-up, arcade game, new car, new
+level, placement, finished / game over, Hall of Fame. **n2_std** the career, garage, money and season
+groups, race modes and admission, record tables, car editor, intros, tech options, help. Dropped in
+the merge: FoxHuntSession, RTypKosten, LOGWINDOW (dead or debug), the CD-track boxes, the side menus as
+a *mechanism* (opened at the screen edge); their entries are in the tree above.
+
+Values: both games feed the same race set-up, so one settings store is enough. Use n2_std's field list
+(formats.md) plus n2_arc's extra switches (damage, deformation) and write n2_arc's
+options block from it. Ranges differ: laps 3..24 in n2_arc, 3..20 in n2_std; opponent strength 20..100
+in n2_arc, limits per league in n2_std; gravity 100..300 in both.
+
+Rules for the redesign: one front end with keyboard, gamepad and mouse; Esc = back and Enter = next
+everywhere; a visible menu instead of the screen edges; a question before quit, delete and overwrite.
+
 Data for the career part comes from nice_2.dat's tables (cars, drivers, tracks, sponsors, tuning
 parts) at run time; the opeNice front end reads them with `std_menus.py`'s `Project` class instead
 of shipping them.
+
+**Still open** (no effect on the tree): the exact byte format of the `.sav` documents, the bytes +0x69..+0x6c
+and the missing writer of +0x29 in `n2game.opt`, the content of `*.n2u`.

@@ -1937,9 +1937,11 @@ def race_setup(m, ndrivers=None):
     """0x423080 up to the level load: the menu's race options (0x4d3e14..) into the race
     globals. Returns (track folder, level name), or None where the original gives up
     (mode 5 without a driver on grid position 1). i16 options: +0x18 mirror, +0x1a
-    reversed track ('R' level, other grid layout), +0x1c gearbox (2, 3 = automatic for
-    every driver), +0x1e game mode, +0x20 laps, f32 +0x24 time limit (0 = none), +0x3e
-    driver flag 0x4990c0, +0x3c grip % (mode 0 only, else 100), +0x44 gravity %,
+    reversed track ('R' level, other grid layout), +0x1c race conditions (0 day, 1 night,
+    2 rain, 3 snow, 4 fog, 5 evening, 6 morning; 2 / 3 give every driver wet tyres, driver
+    i16 +0x5c), +0x1e game mode, +0x20 laps, f32 +0x24 time limit (0 = none), +0x3e
+    start view mode 0x4990c0, +0x3c opponent strength % (0x46d254 and the AI factor
+    G_GRIP 0x4af528; mode 0 only, else 100), +0x44 gravity %,
     +0x46 roll %. Modes: 1 and 4 set 0x4ab89c = 1 / 2, 5 makes the grid-position-1 car
     0x4ab88c, 2 / 3 are network games (gravity 1.8, roll 1.0, driver 0 tuning cleared),
     6 / 7 the demo (2 / 1 laps). Screen and debug-overlay calls are left out."""
@@ -1951,7 +1953,7 @@ def race_setup(m, ndrivers=None):
             m.put_u32(G_NDRIVERS, 8)
         if ndrivers > 0:
             for c in range(m.i32(G_NDRIVERS)):
-                auto = 1 if o(0x1c) in (2, 3) else 0
+                auto = 1 if o(0x1c) in (2, 3) else 0    # wet tyres for rain / snow
                 m.write(0x4c5b88 + cars.DRIVER_SIZE * c, struct.pack('<h', auto))
     if o(0x1e) == 0 and m.u32(G_OPTIONS) & 0x1000000 and not m.u32(G_NET_HOST):
         raise NotImplementedError('the single-driver race path 0x42311a is not ported')

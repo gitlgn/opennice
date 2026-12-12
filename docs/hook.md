@@ -333,7 +333,7 @@ session start, a first frame with dt = 0 (the original skips the physics step wh
 is 0), then the recorded frame times: 1500/1500 steps bit-identical, with only the menu's
 options block, the driver records, the frame times and the seed before the race taken
 from the recording. With `--menu` the race globals come from the options block alone
-through `race.race_setup` (0x423080 up to the level load: mirror, reversed, gearbox,
+through `race.race_setup` (0x423080 up to the level load: mirror, reversed, race conditions,
 mode, laps, time limit, grip / gravity / roll percent, the mode cases); every word of
 .data / .bss after the session start is then equal to the build from the recorded
 globals, and the 1500 steps stay identical. `race_setup` itself was compared with the

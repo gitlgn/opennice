@@ -4,11 +4,13 @@
 static pass over `n2_std.exe` that recovers which hotspot of which dialog opens which dialog.
 
 Usage:
-    std_menus.py <game dir> [--exe] [--json] [--check] [--dialog NAME] [--no-text]
+    std_menus.py <game dir> [--exe] [--graph] [--json] [--check] [--dialog NAME] [--no-text]
 
     <game dir>   folder with nice_2.dat (masks are read from the .SYN files next to it,
                  n2_std.exe from the same folder when --exe is given)
     --exe        also scan n2_std.exe for the handler table and the per-hotspot actions
+    --graph      transition graph: every way from dialog to dialog (opens, back, side menus,
+                 requesters, page redirects) with its trigger and code address
     --json       machine-readable output (dialog -> widgets -> hotspot / action)
     --check      consistency checks (counts, references), exit code 1 on a failure
     --no-text    do not resolve |n| language references to text
@@ -22,7 +24,10 @@ File format: see docs/formats.md, section "nice_2.dat". Summary:
     prefixed blob per "(blob)" pair of the table section (table images).
 Engine side (n2_std, German GOG 1.0.4): loader 0x460e70 (counts and tables), v2/v3/v4 switch
 0x4612dc..0x46141e, LZW reader 0x4923a0 / 0x492460, handler table 0x582e68 ({name, object}),
-dialog lookup by tree name 0x474280, "open dialog" post 0x4b6be0 (message 0x11).
+dialog lookup by tree name 0x474280, "open dialog" post 0x4b6be0 (message 0x11), side menu
+0x47a120, requester 0x479ea0, page redirect 0x47c100 / 0x47be90, back stack 0x47c130 / 0x47c1e0.
+The scan follows compares in linear order, so the graph can hold edges that never happen at run
+time (shared helpers); event codes: EVENTS below.
 """
 import json
 import os
@@ -293,6 +298,48 @@ FIND_DIALOG = 0x474280       # (tree name, source file, line) -> dialog
 POST = 0x4b6be0              # (this, message, wparam, lparam); message 0x11 = open dialog
 EVENT_SLOT = 5               # vtable slot of the handler's event function
 EV_HOTSPOT = 8               # event code of a hotspot click; +0x10 = hotspot index
+SIDE_MENU = 0x47a120         # (tree name, flag): side menu pulled in at a screen edge, runs over the content
+REQUESTER = 0x479ea0         # (Requester table Name, ...): modal requester, dialog = the row's Dialog field
+REDIRECT = 0x47be90          # switch to the dialog named in variable RedirectToDialog (then cleared)
+REDIRECT_SET = 0x47c100      # (tree name): RedirectToDialog = name (side menu page change)
+PUSH_BACK = 0x47c130         # (tree name): CallingFrom = name, pushed on the back stack (30 x 30 B, 0x65bf98)
+BACK_TOP = 0x47c1e0          # name on top of the back stack ("back to the caller")
+SWITCH = 0x47a170            # engine: run a dialog (used by the four above; not a handler action)
+BASE_EVENT = 0x478950        # base class event function every handler calls first
+VAR_GET = 0x460330           # (name): named variable of the store 0x65c320
+VAR_SET_STR = 0x48a190       # variable = string
+VAR_SET_INT = 0x46e5d0       # variable = integer
+CUR_CONTENT = 0x65bf3c       # current content dialog: a side menu posts "open" with it to close itself
+APP_INIT = 0x519850          # loads nice_2.dat, then opens STARTDIALOG (0x519b52)
+KEYS = {0x1b: 'Esc', 0xd: 'Enter', 0x70: 'F1', 0x77: 'F8', 0x7b: 'F12'}
+# event codes (event +8); +0xc word parameter, +0x10 long parameter, +0x18 / +0x1c mouse x / y
+EVENTS = {
+    0: 'other window message (0x4a9310 default)',
+    1: 'mouse move (WM_MOUSEMOVE; 0x4a9310)',
+    2: 'left button down (WM_LBUTTONDOWN)',
+    3: 'left button up (WM_LBUTTONUP)',
+    4: 'left double click (WM_LBUTTONDBLCLK)',
+    6: 'key down (WM_KEYDOWN, +0xc virtual key; base handler: F1 help, F8 version, F12 screenshot)',
+    7: 'mouse over a hotspot (scene 0x491280 turns 1 into 7, +0x10 index)',
+    8: 'hotspot click (scene turns 2 into 8, +0x10 index)',
+    9: 'hotspot double click (scene turns 4 into 9)',
+    0xb: 'idle: no input queued (event fetch 0x4aa7b0, 0x4aaccf) [i]',
+    0xe: 'close: the run loop 0x4ad440 ends the dialog',
+    0xf: 'event media: base handler plays the EreignisMedien entry (0x479b30)',
+    0x10: 'dialog opened (posted by the run loop 0x4ad440 with +0xc 0xffff, +0x10 -1)',
+    0x11: 'open dialog +0x10: the run loop closes the current dialog and runs that one',
+    0x12: 'character typed (WM_CHAR, +0xc char; Esc 0x1b = back, Enter 0x0d = next on some pages)',
+    0x13: 'mouse event forwarded to a child component in its own coordinates (0x4adcd5) [i]',
+    0x14: 'video finished (MS_S_ENDOFSTREAM from the stream update, 0x4b2e9b / 0x4b3397)',
+    0x15: 'timer tick of a handler timer (timer object 0x52efd0; 4, 64 or 128 ms)',
+    0x16: 'refresh unit texts (kW / km/h conversion, base handler 0x478e30)',
+    0x17: 'child dialog started (sent to the parent, +0x10 child)',
+    0x19: 'application: flush the event queue (0x4aa200)',
+    0x1a: 'application: dialog switched (0x4aa200, from the run loop)',
+    0x2b7f: 'register a sub-object with the dialog (base handler)',
+    0xdf17: 'session lost (SESSIONAUSWAHL posts it to itself, 0x4daeb4; shows the SessionEnde requester)',
+    0xedf6: 'one-shot 4 s timer of SPIELMODI (0x4d37f0)',
+}
 
 
 class ExeScan:
@@ -376,6 +423,10 @@ class ExeScan:
     def _starts(self):
         if not hasattr(self, '_st'):
             self._st = set(self.calls)
+            for k in range(1, len(self.ins)):     # MSVC pads functions to 16 bytes with nop / int3
+                a, m, _ = self.ins[k]
+                if a % 16 == 0 and m not in ('nop', 'int3') and self.ins[k - 1][1] in ('nop', 'int3'):
+                    self._st.add(a)
         return self._st
 
     def _private(self, entry, seen):
@@ -426,59 +477,198 @@ class ExeScan:
                 return None
         return None
 
-    def actions(self, entry):
-        """[(event, hotspot, kind, value, address)] in the handler's code. kind 'open' = dialog
-        opened by tree name, 'write' = global written. event / hotspot are the nearest preceding
-        compares of the event's +8 / +0x10 fields (None when not found)."""
+    def _push_arg(self, k, n=0):
+        """Operand of the n-th push before instruction k (0 = the last one, i.e. the first argument)."""
+        j = k - 1
+        while j > k - 24:
+            m, o = self.ins[j][1], self.ins[j][2]
+            if m == 'call':
+                return None, j
+            if m == 'push':
+                if n == 0:
+                    return o, j
+                n -= 1
+            j -= 1
+        return None, j
+
+    def _str_arg(self, k, n=0):
+        o, j = self._push_arg(k, n)
+        if o and re.match(r'^0x5[0-9a-f]{5}$', o):
+            return self.cstr(int(o, 16))
+        return None
+
+    def _local(self, f):
+        """Items of one function in code order: (event, hotspot, var test, kind, value, address).
+        kind: open (dialog by tree name, then posted with message 0x11; value None = name in a
+        register, 'BACK' = top of the back stack), side, requester, redirect, content (side menu
+        closes back to the content dialog), calling (CallingFrom / back stack push), var (variable
+        set, 'name=value'), write (global 0x6xxxxx written), call (value = target)."""
+        if f in self._lc:
+            return self._lc[f]
         out = []
-        self._starts().add(entry)                 # reached through the vtable only, never called
-        for f in sorted(self._private(entry, set())):
-            k0 = self.pos.get(f)
-            if k0 is None:
+        self._lc[f] = out
+        k0 = self.pos.get(f)
+        if k0 is None:
+            return out
+        ev = hs = cond = None
+        loaded = {}                       # register -> '8' / '0x10' (event field it holds)
+        for k in range(k0, self._fn_end(k0)):
+            a, m, o = self.ins[k]
+            mm = re.match(r'(e\w\w|ax|cx|dx), (?:dword|word) ptr \[e\w\w \+ (8|0xc|0x10)\]$', o)
+            if m in ('mov', 'movzx') and mm:
+                r = mm.group(1)
+                loaded['e' + r if len(r) == 2 else r] = mm.group(2)
                 continue
-            ev = hs = None
-            loaded = {}                       # register -> '8' / '0x10' (event field it holds)
-            for k in range(k0, self._fn_end(k0)):
-                a, m, o = self.ins[k]
-                mm = re.match(r'(e\w\w), dword ptr \[e\w\w \+ (8|0x10)\]$', o)
-                if m == 'mov' and mm:
-                    loaded[mm.group(1)] = mm.group(2)
-                    continue
-                if m == 'cmp':
-                    mm = re.match(r'dword ptr \[e\w\w \+ (8|0x10)\], (\S+)$', o)
-                    field = v = None
-                    if mm:
-                        field, v = mm.group(1), self._value(k, mm.group(2))
-                    else:
-                        mm = re.match(r'(e\w\w), (\S+)$', o)
-                        if mm and mm.group(1) in loaded:
-                            field, v = loaded[mm.group(1)], self._value(k, mm.group(2))
-                        elif mm and mm.group(2) in loaded:
-                            field, v = loaded[mm.group(2)], self._value(k, mm.group(1))
-                    if field == '8':
-                        ev = v
-                    elif field == '0x10':
-                        hs = v
-                    continue
-                mm = re.match(r'(e\w\w)\b', o)
-                if mm and m not in ('push', 'cmp', 'test') and mm.group(1) in loaded:
-                    del loaded[mm.group(1)]       # register overwritten
-                elif m == 'call' and o == '0x%x' % FIND_DIALOG:
-                    name = None                # (name, file, line): the name is the last push
-                    for j in range(k - 1, k - 8, -1):
-                        if self.ins[j][1] == 'push':
-                            if self.ins[j][2].startswith('0x5'):
-                                s = self.cstr(int(self.ins[j][2], 16))
-                                if s and s.lower().endswith('.cpp'):
-                                    break      # name pushed from a register: not resolved
-                                name = s
+            if m == 'cmp':
+                mm = re.match(r'(?:dword|word) ptr \[e\w\w \+ (8|0xc|0x10)\], (\S+)$', o)
+                field = v = None
+                if mm:
+                    field, v = mm.group(1), self._value(k, mm.group(2))
+                else:
+                    mm = re.match(r'(e\w\w|ax|cx|dx), (\S+)$', o)
+                    r = mm and (('e' + mm.group(1)) if len(mm.group(1)) == 2 else mm.group(1))
+                    if mm and r in loaded:
+                        field, v = loaded[r], self._value(k, mm.group(2))
+                    elif mm and mm.group(2) in loaded:
+                        field, v = loaded[mm.group(2)], self._value(k, mm.group(1))
+                if field == '8':
+                    if v != ev:
+                        hs = None                 # a new event test starts a new hotspot / key test
+                    ev = v
+                elif field == '0x10':
+                    hs = v
+                elif field == '0xc' and ev in (6, 0x12) and v is not None:
+                    hs = KEYS.get(v, 'key 0x%x' % v)    # key events: the key instead of a hotspot
+                continue
+            mm = re.match(r'(e\w\w)\b', o)
+            if mm and m not in ('push', 'cmp', 'test') and mm.group(1) in loaded:
+                del loaded[mm.group(1)]       # register overwritten
+                continue
+            if m == 'mov':
+                mm = re.match(r'(?:byte|word|dword) ptr \[(0x6[0-9a-f]{5})\], ', o)
+                if mm:
+                    out.append((ev, hs, cond, 'write', int(mm.group(1), 16), a))
+                continue
+            if m != 'call' or not o.startswith('0x'):
+                continue
+            t = int(o, 16)
+            item = None
+            if t == FIND_DIALOG:
+                arg, j = self._push_arg(k)
+                name = None
+                if arg and arg.startswith('0x5'):
+                    name = self.cstr(int(arg, 16))
+                    if name and name.lower().endswith('.cpp'):
+                        name = None
+                elif arg:
+                    if any(self.ins[i][1] == 'call' and self.ins[i][2] == '0x%x' % BACK_TOP
+                           for i in range(max(0, j - 8), j)):
+                        name = 'BACK'
+                    else:                     # name copied into a string object just before
+                        for i in range(j - 1, max(0, j - 14), -1):
+                            mm = re.match(r'^(0x5[0-9a-f]{5})$', self.ins[i][2])
+                            if self.ins[i][1] == 'push' and mm:
+                                t2 = self.cstr(int(mm.group(1), 16))
+                                if t2 and t2.lower().endswith('.cpp'):
+                                    continue          # the source file argument
+                                if t2 and re.match(r'^[A-Z0-9]+$', t2):
+                                    name = t2
+                                break
+                item = ('open', name)
+                for i in range(k - 1, max(0, k - 40), -1):   # other branches: push name / jmp call
+                    if self.ins[i][1] == 'jmp' and self.ins[i][2] == '0x%x' % a \
+                            and self.ins[i - 1][1] == 'push' and self.ins[i - 1][2].startswith('0x5'):
+                        alt = self.cstr(int(self.ins[i - 1][2], 16))
+                        if alt and alt != name:
+                            out.append((ev, hs, cond, 'open', alt, a))
+            elif t == REDIRECT_SET:
+                item = ('redirect', self._str_arg(k))
+            elif t == SIDE_MENU:
+                item = ('side', self._str_arg(k))
+            elif t == REQUESTER:
+                item = ('requester', self._str_arg(k))
+            elif t == REDIRECT:
+                item = ('redirect', None)
+            elif t == PUSH_BACK:
+                item = ('calling', self._str_arg(k))
+            elif t == POST:
+                msg, _ = self._push_arg(k, 1)
+                lp, j = self._push_arg(k, 3)
+                if msg == '0x11' and lp:
+                    src = lp
+                    if re.match(r'^e\w\w$', lp):
+                        for i in range(j - 1, max(0, j - 10), -1):
+                            if self.ins[i][2].startswith(lp + ','):
+                                src = self.ins[i][2].split(', ', 1)[1]
+                                break
+                    if src == 'dword ptr [0x%x]' % CUR_CONTENT:
+                        item = ('content', None)
+            elif t == VAR_GET:
+                name = self._str_arg(k)
+                nxt = [self.ins[i] for i in range(k + 1, min(k + 4, len(self.ins)))]
+                setter = next((x for x in nxt if x[1] == 'call'), None)
+                if name and setter and setter[2] in ('0x%x' % VAR_SET_STR, '0x%x' % VAR_SET_INT):
+                    v = self._str_arg(k, 1) if setter[2] == '0x%x' % VAR_SET_STR else \
+                        self._value(k, self._push_arg(k, 1)[0] or '')
+                    item = ('var', '%s=%s' % (name, v))
+                elif name:                    # a read: remember the compared constant if any
+                    for i in range(k + 1, min(k + 10, len(self.ins))):
+                        mm = re.match(r'^esi, (0x5[0-9a-f]{5})$', self.ins[i][2])
+                        if self.ins[i][1] == 'mov' and mm:
+                            cond = '%s=%s' % (name, self.cstr(int(mm.group(1), 16)))
                             break
-                    out.append((ev, hs, 'open', name, a))
-                elif m == 'mov':
-                    mm = re.match(r'(?:byte|word|dword) ptr \[(0x6[0-9a-f]{5})\], ', o)
-                    if mm:
-                        out.append((ev, hs, 'write', int(mm.group(1), 16), a))
+                    else:
+                        cond = name
+            elif 0x46e000 < t < 0x540000:
+                item = ('call', t)
+            if item:
+                out.append((ev, hs, cond) + item + (a,))
         return out
+
+    def set_event_fns(self, fns):
+        """All handler event functions: the expansion does not walk from one handler into another."""
+        self._lc, self._xc = {}, {}
+        self._evfns = set(fns)
+        self._starts().update(self._evfns)
+
+    STOP = (FIND_DIALOG, POST, SIDE_MENU, REQUESTER, REDIRECT, REDIRECT_SET, PUSH_BACK, BACK_TOP, SWITCH, BASE_EVENT)
+
+    def _expand(self, f, depth=0, path=()):
+        """Transition items reachable from f through calls (at most 6 levels); the event,
+        hotspot and variable test of a call site apply to callee items that have none."""
+        if f in path or depth > 6:
+            return []
+        if depth and f in self._xc:
+            return self._xc[f]
+        out = []
+        for ev, hs, cond, kind, val, a in self._local(f):
+            if kind == 'write':
+                continue
+            if kind == 'call':
+                if val in self.STOP or val in self._evfns:
+                    continue
+                for e2, h2, c2, k2, v2, a2 in self._expand(val, depth + 1, path + (f,)):
+                    out.append((e2 if e2 is not None else ev, h2 if h2 is not None else hs,
+                                c2 if c2 is not None else cond, k2, v2, a2))
+            else:
+                out.append((ev, hs, cond, kind, val, a))
+        if depth:
+            self._xc[f] = out
+        return out
+
+    def actions(self, entry):
+        """[(event, hotspot, var test, kind, value, address)] of a handler's event function:
+        transitions (see _local) found through all calls, globals written ('write') only in the
+        handler's private helpers. event / hotspot are the nearest preceding compares of the
+        event's +8 / +0x10 fields (None when not found); var test = the last variable read
+        before it ('name=compared string'). Heuristic: linear code order, no branch tracking."""
+        if not hasattr(self, '_lc'):
+            self.set_event_fns([entry])
+        self._starts().add(entry)                 # reached through the vtable only, never called
+        out = []
+        for f in sorted(self._private(entry, set())):
+            out += [x for x in self._local(f) if x[3] == 'write']
+        return self._expand(entry) + out
 
 
 # ---------------------------------------------------------------- report
@@ -507,6 +697,7 @@ def build(game_dir, use_exe=False, texts=True):
         scan = ExeScan(os.path.join(game_dir, 'n2_std.exe'))
         handlers = {h[0]: h for h in scan.handlers()}
         scan._starts().update(h[4] for h in handlers.values() if h[4])
+        scan.set_event_fns(h[4] for h in handlers.values() if h[4])
     acts_cache = {}
     out = []
     for dl in prj.dialogs():
@@ -565,11 +756,94 @@ def build(game_dir, use_exe=False, texts=True):
             rec['event_fn'] = h[4]
             if h[4] not in acts_cache:
                 acts_cache[h[4]] = scan.actions(h[4]) if h[4] else []
-            rec['actions'] = [{'event': e, 'hotspot': s, 'kind': kd,
-                               'target': (v if kd == 'open' else '0x%x' % v), 'at': '0x%x' % a}
-                              for e, s, kd, v, a in acts_cache[h[4]]]
+            rec['actions'] = [{'event': e, 'hotspot': s, 'var': c, 'kind': kd,
+                               'target': ('0x%x' % v if kd == 'write' else v), 'at': '0x%x' % a}
+                              for e, s, c, kd, v, a in acts_cache[h[4]]]
         out.append(rec)
     return prj, out, handlers
+
+
+# transitions made by engine code rather than by a dialog handler: (source, target, kind, trigger, address)
+ENGINE_EDGES = [
+    ('(start)', 'STARTDIALOG', 'open', 'app init after loading nice_2.dat', APP_INIT),
+    ('*', 'ERRORWINDOW', 'side', 'key F8 in any dialog: version text (base handler 0x47a9c0)', 0x47ac51),
+    ('*', 'EddiHilfe', 'requester', 'key F1 in any dialog: help requester (base handler 0x47a9c0)', 0x47aa13),
+]
+# dialogs no transition reaches, and why
+EXPLAINED = {
+    'FoxHuntSession': 'no handler, no tree name, no code reference: unused template',
+    'RTypKosten': 'requester type without handler; no Requester table row names it: unused',
+}
+EV_SHORT = {1: 'mouse move', 2: 'button down', 3: 'button up', 4: 'double click', 6: 'key down',
+            7: 'hover', 8: 'click', 9: 'double click', 0xb: 'idle', 0xf: 'media', 0x10: 'opened',
+            0x12: 'char', 0x14: 'video end', 0x15: 'timer', 0x16: 'units', 0xedf6: 'timer 4 s'}
+
+
+def _trigger(a):
+    ev, hs, var = a.get('event'), a.get('hotspot'), a.get('var')
+    s = EV_SHORT.get(ev, 'event %s' % ev if ev is not None else 'code')
+    if hs is not None and ev in (7, 8, 9):
+        s += ' %s' % hs
+    elif isinstance(hs, str):
+        s += ' %s' % hs
+    if ev in (1, 7) and a['kind'] == 'side':
+        s = 'mouse at the screen edge'
+    if var:
+        s += ' [%s]' % var
+    return s
+
+
+def graph(prj, dialogs):
+    """Transition edges [(source, target, kind, trigger, address)] from the scan plus the engine's
+    own transitions. kind: open (replaces the content dialog), side (side menu over it), requester
+    (modal), back (top of the back stack: every dialog that pushed itself before opening the
+    source). HAUPTMENU also leads to MSHAUPTMENUE (0x474280 swaps the name in multiplayer)."""
+    req = {}
+    tb = prj.tables.get('Requester')
+    if tb:
+        req = {r['Name']: r['Dialog'] for r in tb.rows()}
+    callers = {}                       # target -> names pushed with PUSH_BACK before opening it
+    for d in dialogs:
+        pushed = {a['target'] for a in d.get('actions', []) if a['kind'] == 'calling' and a['target']}
+        for a in d.get('actions', []):
+            if a['kind'] == 'open' and a['target'] not in (None, 'BACK'):
+                callers.setdefault(a['target'], set()).update(pushed)
+    edges = list(ENGINE_EDGES)
+    for d in dialogs:
+        src = d['tree'] or d['name']
+        for a in d.get('actions', []):
+            k, t = a['kind'], a['target']
+            at = int(a['at'], 16)
+            if k == 'open' and t == 'BACK':
+                for c in sorted(callers.get(src, ())) or ['(caller)']:
+                    edges.append((src, c, 'back', _trigger(a), at))
+            elif k == 'redirect' and t:
+                edges.append((src, t, 'side', _trigger(a) + ' (via RedirectToDialog)', at))
+            elif k in ('open', 'side'):
+                edges.append((src, t or '?', k, _trigger(a), at))
+                if t == 'HAUPTMENU':
+                    edges.append((src, 'MSHAUPTMENUE', k, _trigger(a) + ' (multiplayer)', at))
+            elif k == 'requester':
+                edges.append((src, req.get(t, '(requester)'), k, '%s: %s' % (t or 'name in a register', _trigger(a)), at))
+    seen = set()
+    out = []
+    for e in edges:
+        if e[:4] not in seen:
+            seen.add(e[:4])
+            out.append(e)
+    return out
+
+
+def reach(dialogs, edges):
+    """Dialogs reached from the start; '*' edges apply once anything is reached."""
+    got = {'(start)'}
+    while True:
+        n = len(got)
+        for s, t, k, trig, a in edges:
+            if s in got or s == '*':
+                got.add(t)
+        if len(got) == n:
+            return got
 
 
 def check(prj, dialogs, handlers):
@@ -604,7 +878,7 @@ def check(prj, dialogs, handlers):
         bad = set()
         for d in dialogs:
             for a in d.get('actions', []):
-                if a['kind'] == 'open':
+                if a['kind'] == 'open' and a['target'] != 'BACK':
                     if a['target'] is None:
                         tg[None] += 1              # name passed in a register: not recovered
                         continue
@@ -624,6 +898,16 @@ def check(prj, dialogs, handlers):
                         nbad += 1
         say(True, 'hotspot actions checked against the mask: %d, not in the mask: %d (shared handlers '
             'serve several dialogs)' % (nh, nbad))
+        edges = graph(prj, dialogs)
+        got = reach(dialogs, edges)
+        names = [d['tree'] or d['name'] for d in dialogs]
+        lost = [n for n in names if n not in got and n not in EXPLAINED]
+        say(not lost, 'transition graph: %d edges, %d of %d dialogs reached from the start, %d explained'
+            % (len(edges), sum(1 for n in names if n in got), len(names),
+               sum(1 for n in names if n in EXPLAINED and n not in got))
+            + ('' if not lost else ', not reached: %s' % lost))
+        bad = sorted({t for s_, t, k, tr, a in edges if t not in got and t not in names and not t.startswith('(')})
+        say(not bad, 'every edge target is a dialog' + ('' if not bad else ': %s' % bad))
     return ok
 
 
@@ -637,11 +921,15 @@ def main(argv):
     if '--dialog' in argv:
         only = argv[argv.index('--dialog') + 1]
         args = [a for a in args if a != only]
-    prj, dialogs, handlers = build(args[0], '--exe' in flags or '--check' in flags, '--no-text' not in flags)
+    prj, dialogs, handlers = build(args[0], bool(flags & {'--exe', '--check', '--graph'}), '--no-text' not in flags)
     if only:
         dialogs = [d for d in dialogs if only in (d['name'], d['tree'], d['handler'])]
     if '--check' in flags:
         return 0 if check(prj, dialogs, handlers) else 1
+    if '--graph' in flags:
+        for s_, t, k, trig, a in sorted(graph(prj, dialogs), key=lambda e: (e[0], e[2], e[1], e[3])):
+            print('%-16s -> %-16s %-9s %s  (0x%x)' % (s_, t, k, trig, a))
+        return 0
     if '--json' in flags:
         print(json.dumps(dialogs, indent=1, ensure_ascii=False))
         return 0

@@ -563,63 +563,71 @@ between dialogs are code: `std_menus.py --exe` recovers them by scanning the eve
 (compare of event +8 / +0x10, then the dialog name pushed for 0x474280). **[v]** for the hotspot
 mapping (every main-menu hotspot opens the dialog its label names); the scan is heuristic
 (linear order of compares), shared handlers report the union of their dialogs' actions.
+`--graph` prints the whole transition graph, including side menus, requesters, page redirects and
+code-driven opens; event codes and the graph are described in [menus.md](menus.md), section 7.
 
 **Checks** (`--check`): name/string/record counts consumed exactly as the loader's three loops
 read them; the blobs end exactly at the end of the data; 78 dialogs, levels 1/25/78/6204;
 every table image = records x record size; all 76 named masks found; 72 of the 74 handler names
-are used by dialogs and all have an event function; all 51 dialog names the scan recovers resolve (4 opens pass the name in a register)
-to a dialog `Spec.m_NameInTree`.
+are used by dialogs and all have an event function; all 57 dialog names the scan recovers resolve to a
+dialog `Spec.m_NameInTree` (none is left in a register); the transition graph reaches 76 of the 78
+dialogs from the start, the other two are unused templates; every edge ends at a dialog.
 
 ## `n2game.opt` (n2_std game options)
 
-The `N2GameOptions` object at 0x65c350 (`N2Logik\N2GameOptions.cpp`), written whole: 0x70 bytes
-(save around 0x47e9d9, load near 0x47e8ee). Defaults 0x47df40. Offsets, with the option page and
-hotspot that sets them and the options-word bit 0x45f720 derives for the race (same bits as
-n2_arc's options word, see menus.md):
+The `N2GameOptions` object at 0x65c350 (`N2Logik\N2GameOptions.cpp`), 0x70 bytes written whole
+(0x47edf0) and read by 0x47ecc0, which resets it to the defaults (0x47df40) and puts the four dynamic
+strengths back into range when needed. The race start copies it into the race block
+(`[0x658ae0]`, offsets +0x99xx below): options word by 0x45f720 to +0x99ac (same bits as n2_arc's
+options word, see menus.md; 0x20000 damage and 0x800000 deformation are always set). Everything here
+is **[v]** (address given or in menus.md) unless marked **[i]**.
 
-| Off | Type | Default | Set by (page, hotspot) | Race use |
-|---|---|---|---|---|
-| +0x00 | u32 | 0x2412 | | magic / version |
-| +0x04 | u8 | 1 | race options 1: laps (1) / distance (3) | race length mode |
-| +0x08 | u32 | 3 | laps field (2) | laps |
-| +0x0c | u32 | 15000 | metres field (4) | distance |
-| +0x10 | u8 | 1 | game options: fixed (1) / dynamic (2) difficulty | |
-| +0x14 | u32 | 100 | fixed difficulty % (5) | |
-| +0x18..+0x24 | u32 x 4 | 66, 64, 62, 66 | | **[i]** per-class values |
-| +0x28 | u8 | 0 | race options 1: warm-up (5) | 0x1000000 (0x800000 always) |
-| +0x29 | u8 | 0 | time trial (6) **[i]** | |
-| +0x2a | u8 | 1 | nitro booster (7) | read elsewhere (0x45eb86) |
-| +0x2b..+0x30 | u8 x 6 | 1 | morning, day, evening, night, rain, fog (8..13) | allowed conditions **[i]** |
-| +0x31 | u8 | 1 | snow (14) **[i]** | |
-| +0x34 | u32 | 2 | | -> race block +0x99c2 **[i]** |
-| +0x35..+0x37 | | | race options 2: outside / bonnet / driver view (16..18) **[i]** | |
-| +0x38 | u8 | 1 | full HUD (19) | 0x200 |
-| +0x39 | u8 | 1 | track map (20) | 0x8 |
-| +0x3a | u8 | 1 | rear mirror (21) | 0x10 |
-| +0x3b | u8 | 1 | driver names (22) | 0x4 |
-| +0x3c | u8 | 1 | arrows (23) | 0x80 |
-| +0x3d | u8 | 1 | km/h (24); 0 = mph | 0x400 when 0 |
-| +0x3e | u8 | 1 | controls page (event 15) **[i]** | |
-| +0x3f | u8 | 0 | race options 3: gear keys forward/reverse (28) | 0x10000 |
-| +0x40 | u8 | 1 | automatic gearbox (29) | 0x100 |
-| +0x41 | u8 | 0 | realistic (30) / arcade (31) | 0x80000 |
-| +0x44 | u32 | 180 | gravity (32/33) | -> +0x99c8 |
-| +0x48 | u32 | 100 | grip % (34/35) | -> +0x99ca |
-| +0x4c | u8 | 1 | high detail (36) | 0x20 |
-| +0x4d | u8 | 1 | paint effects (37) | 0x800 |
-| +0x4e | u8 | 1 | race options 4: track sounds (40) | 0x8000 |
-| +0x4f | u8 | 1 | CD music (41) | 0x4000 |
-| +0x50 | u8 | 0 | tree collision (42) | 0x2 |
-| +0x51 | u8 | 1 | opponents wait (43) | 0x2000 |
-| +0x52 | u8 | 1 | replay recording on/off (44) | 0x1 |
-| +0x53 | u8 | 1 | skid marks (45) | 0x200000 |
-| +0x54 | u8 | 1 | dust clouds (46) | 0x100000 |
-| +0x58, +0x5c, +0x60 | u32 x 3 | 50 | game options (3/4) | per-class difficulty % **[i]** |
-| +0x64 | u8 | (not set) | radio with Eddi (48) | 0x400000 |
-| +0x65..+0x68 | u8 x 4 | 1 | tech options: Eddi full-screen (8), Eddi help (9), mouse tooltips (10), sound effects (11) | front end |
-| +0x69..+0x6c | u8 x 4 | 1 | CD music and tracks 1..4 (12..16) **[i]** | |
+| Off | Type | Default | Range | Meaning; set by (page, hotspot) | Race use |
+|---|---|---|---|---|---|
+| +0x00 | u32 | 0x2412 | | magic / version | |
+| +0x04 | u8 | 1 | 0, 1 | race length: 1 laps, 0 metres; race options 1 (1 / 3) | 0x47eb10 |
+| +0x08 | u32 | 3 | 3..20 | laps (entry 2, 0x4e45a4) | laps +0x99a4 |
+| +0x0c | u32 | 15000 | 10000..99999 | metres (entry 4, 0x4e4650); 0x47df10 resets it to 25000 | laps +0x99a4 = distance / track length rounded, clamped 3..20 (0x47eb10) |
+| +0x10 | u8 | 1 | 0, 1 | difficulty: 0 fixed, 1 dynamic; game options (1 / 2) | opponent strength +0x99c0 (0x47e080, below) |
+| +0x14 | u32 | 100 | | working copy: the fixed % picked for the race's car class (0x47e9ae..0x47e9c1) | |
+| +0x18..+0x24 | u32 x 4 | 66, 64, 62, 66 | 40..120 (last 60..120) | dynamic strength per car class 0..3, updated after a race (0x47e020); out of range = 80, 85, 75, 90 | +0x99c0 |
+| +0x28 | u8 | 0 | 0, 1 | warm-up; race options 1 (5) | 0x1000000 |
+| +0x29 | u8 | 0 | 0, 1 | time trial; shown on race options 1 (6), but no writer found | time limit f32 +0x99a8 for race types 0..2, from the constant `ZEITVORGABEBASIS` (0x47ebe0); 0 = none |
+| +0x2a | u8 | 1 | 0, 1 | nitro booster; race options 1 (7) | read at 0x45eb86 |
+| +0x2b..+0x31 | u8 x 7 | 1 | 0, 1 | allowed conditions: morning, day, evening, night, rain, fog, snow; race options 1 and training (8..14); never all off (0x47eba0) | condition draw 0x485c90 |
+| +0x34 | u32 | 2 | 0..2 | start camera: outside 1, bonnet 2, driver 0 (race options 2: 16, 17, 18 via 0x47eeb0) | +0x99c2, n2_arc's start view mode |
+| +0x38 | u8 | 1 | 0, 1 | full HUD; race options 2 (19) | 0x200 |
+| +0x39 | u8 | 1 | 0, 1 | track map (20) | 0x8 |
+| +0x3a | u8 | 1 | 0, 1 | rear mirror (21) | 0x10 |
+| +0x3b | u8 | 1 | 0, 1 | driver names (22) | 0x4 |
+| +0x3c | u8 | 1 | 0, 1 | arrows (23) | 0x80 |
+| +0x3d | u8 | 1 | 0, 1 | km/h (24); 0 = mph | 0x400 when 0 |
+| +0x3e | u8 | 1 | | input device; race options 3 (27, 0x4e58f5), controls page (0x519e70) | |
+| +0x3f | u8 | 0 | 0, 1 | gear keys forward / reverse; race options 3 (28) | 0x10000 |
+| +0x40 | u8 | 1 | 0, 1 | automatic gearbox (29) | 0x100 |
+| +0x41 | u8 | 0 | 0, 1 | realistic (30) / arcade (31) acceleration | 0x80000 |
+| +0x44 | u32 | 180 | 100..300 | gravity % (32 / 33) | +0x99c8 |
+| +0x48 | u32 | 100 | 20..100 | grip % (34 / 35) | +0x99ca |
+| +0x4c | u8 | 1 | 0, 1 | high detail (36) | 0x20 |
+| +0x4d | u8 | 1 | 0, 1 | paint effects (37) | 0x800 |
+| +0x4e | u8 | 1 | 0, 1 | track sounds; race options 4 (40) | 0x8000 |
+| +0x4f | u8 | 1 | 0, 1 | CD music (41) | 0x4000 |
+| +0x50 | u8 | 0 | 0, 1 | tree collision (42) | 0x2 |
+| +0x51 | u8 | 1 | 0, 1 | opponents wait (43) | 0x2000 |
+| +0x52 | u8 | 1 | 0, 1 | replay recording (44) | 0x1 |
+| +0x53 | u8 | 1 | 0, 1 | skid marks (45) | 0x200000 |
+| +0x54 | u8 | 1 | 0, 1 | dust clouds (46) | 0x100000 |
+| +0x58, +0x5c, +0x60 | u32 x 3 | 50 | 0..100 | fixed difficulty % for class 0, 1, 2, always written as three equal values; game options (3 down, 4 up, number entry) | +0x99c0 |
+| +0x64 | u8 | not set | 0, 1 | radio with Eddi; race options 4 (48) | 0x400000 |
+| +0x65 | u8 | 1 | 0, 1 | tech options (8): Eddi full-screen clips (0x47ae08) | |
+| +0x66 | u8 | 1 | 0, 1 | (9): Eddi help when idle (0x47a609) | |
+| +0x67 | u8 | 1 | 0, 1 | (10): mouse tooltips (0x479ad9) | |
+| +0x68 | u8 | 1 | 0, 1 | (11): front-end sound effects (0x47afb8) | |
+| +0x69..+0x6c | u8 x 4 | 1 | | no access found besides the defaults; the CD-track boxes (12..16) have no code; **[i]** these were meant for them | |
 
-Damage (0x20000) is always set by 0x45f720. The word goes to `[0x658ae0] + 0x99ac`.
+Opponent strength (0x47e080): `min` and `max` come from the constants `GSMIN*` / `GSMAX*` of the
+player's league (R, A, P, M). Fixed: `min + % x (max - min)`, class 3 always 90 %. Dynamic: the
+class value clamped to `min..max`; class 3 is the mean of the other three, at least 66.
 
 ## Original tools (Synetic)
 
