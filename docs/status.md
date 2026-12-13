@@ -23,6 +23,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 
 ## Open
 
+Everything of the original that is wanted is at least begun.
 
 ## To be thought about
 
