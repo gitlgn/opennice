@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: plan of 2026-12-13, nothing of it is built, the decisions at the end are open.
+Status: plan of 2026-12-13, nothing of it is built. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -33,7 +33,10 @@ GameNetworkingSockets (Valve, BSD-3, v1.6.1 of 2026-10-03, no Steam needed): enc
 Without Steam nobody vouches for the other side's identity: both sides have to prove that they know the invitation's secret, bound to the connection. **To be proved in a prototype.**
 Second choice: libjuice (MPL-2.0) with netcode (BSD-3) and libsodium (ISC), all C, more own work.
 
-* LAN: games are found by broadcast. * Direct: address and port, also through a VPN of the players.
+* LAN: open games are listed on every computer of the same network, found by broadcast. The announcement holds only the game's name, track, players, versions and whether a password is
+  set; no Windows user or computer name. It is sent only while a lobby is open, only into the local network; the program listens on no port otherwise and accepts only senders with
+  private or link-local addresses. The password is optional; the host can remove players.
+* Later, direct: address and port, also through a VPN of the players.
 * Online: a small open source rendezvous service exchanges the addresses of those who know the same code; STUN; a TURN relay when no direct way exists. It can be hosted by anybody.
 
 Ruled out: Steam relay (only for games on Steam), Epic Online Services (its agreement forbids combining the SDK with copyleft code; opeNice2 is GPLv3).
@@ -58,14 +61,14 @@ IP address (a "relay only" switch avoids that).
 | | Contents | Done when |
 |---|---|---|
 | M1 | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
-| M2 | LAN and direct address, lobby, versions and contents | two computers race |
+| M2 | LAN, visible lobby, versions and contents | two computers race |
 | M3 | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
 | M4 | security: proof of the secret, fuzz tests, limits | tests run without findings |
-| M5 | online with invitation code, relay | two different internet connections race |
+| M5 (later) | online with invitation code, relay | two different internet connections race |
 | M6 | fox hunting, death match, weapons, several races with points | |
 
 M1 carries the largest risk and needs no network. The first release of it all stays with people who know each other.
 
 ## Open decisions
 
-1. Online only by invitation code, or also a public list of games. 2. Who runs the rendezvous service, if any. 3. Contents: as above or with driving values. 4. Split screen as an extra.
+1. Contents: as above or with driving values. 2. Split screen as an extra. For online, later: invitation code only or also a public list, and who runs the rendezvous service.
