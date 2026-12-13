@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars and race series in the career; mirrored tracks). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars and race series in the career; mirrored tracks; death match). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -10,7 +10,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 | Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
 | Sound | cars, track, music, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration |
-| Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting |
+| Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
 | Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo |
 
 ## Begun
@@ -22,7 +22,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 
 ## Open
 
-* Multiplayer (to be designed anew) and death match
+* Multiplayer (to be designed anew)
 
 ## To be thought about
 
@@ -36,7 +36,7 @@ Wishes and ideas; none is begun, each waits for a decision.
 
 ## To be tried by hand
 
-Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks. Not tried at all: a whole season in one go.
+Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks, death match. Not tried at all: a whole season in one go.
 
 ## Left out on purpose
 
@@ -59,7 +59,7 @@ Collected for the release notes; every package adds its own.
 | Programs | two, `n2_arc` and `n2_std`, with menus of their own | one program, one menu |
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |
-| Opponents | one strength per class; 100 % in a fox hunt | one setting for all classes, also in a fox hunt |
+| Opponents | one strength per class; 100 % in a fox hunt and a death match | one setting for all classes, there too |
 | Conditions | day, night, rain, snow | also fog, evening, morning, rainy night |
 | Replays | `.rpy` | reads those, writes a format of its own |
 | Career: season | calendar | race by race; special races as an offer after every second race |
@@ -67,8 +67,8 @@ Collected for the release notes; every package adds its own.
 | Career: numbers | | own ones where the original's are not traced: price of the nitro, how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
 | Career: knock-out | | the season ends at once when the player is out |
-| Career: weapons | their weight counts | it does not; they sell for 60 % |
-| Career: hired cars | only some cars | every car at the dealer's; the firm repairs them, no tuning |
+| Career: weapons | only for cars of class 9; their weight counts | for every car; no weight; they sell for 60 % |
+| Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
 | Fox hunt | | a wrecked fox counts as caught |

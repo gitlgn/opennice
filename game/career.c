@@ -192,7 +192,7 @@ int career_load(const char *file, const char *dir)
         else if (*line == 'W')
             good = sscanf(line, "W;%d;%d", &i, &k) == 2 && in(i, 0, 21) && in(k, 1, 999) && (g.item[i] = k) != 0;
         else if (*line == 'S')
-            good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 2) && in(g.where.weather, 0, 7);
+            good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 3) && in(g.where.weather, 0, 7);
         else if (*line == 'E')
             end = d == 8 && cls == 2;
         else
@@ -588,13 +588,19 @@ int career_sign(int n)
 }
 
 /* ---- special races: cars of other classes, lent for the race ---- */
-int career_hunt(void) { int r = g_car_game.special - table_rows("SpecialTrophys"); return r > 0 ? r : 0; }
+static int extra(void) { return g_car_game.special - table_rows("SpecialTrophys"); }      /* 1 fox hunting, 2 the same with weapons, 3 death match */
+int career_hunt(void) { return extra() == 1 || extra() == 2 ? extra() : 0; }
+int career_death(void) { return extra() == 3; }
 
 int career_special(char *name, int size, int *klass)
 {
     int r = g_car_game.special - 1;
     if (r < 0)
         return 0;
+    if (career_death()) {
+        snprintf(name, (size_t)size, "DEATH MATCH"), *klass = 9;
+        return (int)constant("DMRENNPRAEMIEFKZ9");       /* 0x488c99 */
+    }
     if (career_hunt()) {                                 /* with the own car */
         char sv[24];
         *klass = g_class + 1;
@@ -613,7 +619,7 @@ static void offer(void)                                  /* own rule: every seco
     int r, i, n = table_rows("SpecialTrophys"), tries, klass, was = g->special;
     g->special = 0;
     for (tries = 0; tries < 50 && n && g_nlevels && !g->special; tries++) {
-        if ((r = rand() % (n + 2)) >= n) {
+        if ((r = rand() % (n + 3)) >= n) {
             if (r + 1 != was)
                 g->special = r + 1;
             continue;
@@ -649,13 +655,14 @@ double career_pot(int laps)                              /* 0x48868a: kinds of r
     return constant(prize[g_class]) / (career_races(c) + constant("RENNENPLUS")) * laps / 3 * career_prize(c->league);
 }
 
-static const int part[8] = {11, 7, 5, 4, 3, 2, 1, 1};    /* 0x4892b4, of 34: prize money by place */
+/* 0x488faf: races of all kinds but the hunts and the death match pay by the place at the end of every lap */
+static double lap_share(int points, int laps, int n) { return points / (laps * n * (n + 1) / 2.0); }
 
-void career_series_done(int p, int laps, int out, int km)
+void career_series_done(int p, int points, int laps, int out, int km)
 {
     char s[96], a[24];
     career_car *m = career_mine();
-    int won = (int)(out == 2 ? 0 : career_pot(laps) * part[p - 1] / 34);
+    int won = (int)(out == 2 ? 0 : career_pot(laps) * lap_share(points, laps, 8));
     g_car_game.money += won, g_car_game.c[g_class].series = 1, g_career_nnews = g_career_ended = 0;
     if (m)
         m->km += km;
@@ -666,10 +673,12 @@ void career_series_done(int p, int laps, int out, int km)
     career_save();
 }
 
-void career_special_done(int p, int laps, int out)
+void career_special_done(int p, int points, int laps, int out)
 {
+    static const int part[8] = {11, 7, 5, 4, 3, 2, 1, 1};                  /* 0x4892b4, of 34: the death match pays by place */
     char s[96], a[24], name[40];
-    int klass, won = (int)(career_special(name, sizeof name, &klass) * (laps / 3.0) * (out == 2 ? 0 : part[p - 1]) / 34);
+    int klass, won = career_special(name, sizeof name, &klass);
+    won = (int)(out == 2 ? 0 : career_death() ? won * part[p - 1] / 34.0 : won * (laps / 3.0) * lap_share(points, laps, 8));
     g_car_game.money += won, g_car_game.special = 0, g_career_nnews = g_career_ended = 0;
     snprintf(s, sizeof s, T("%s: place %d, prize money %s $", "%s: Platz %d, Preisgeld %s $"), name, p, career_money(a, won));
     news(s);
@@ -746,7 +755,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     int k, p = place[0], won, n = career_left(c), last = 0;
     double pot = career_pot(laps);
     g_career_nnews = g_career_ended = c->series = 0;
-    won = out == 2 ? 0 : (int)(pot * lap_points / (laps * n * (n + 1) / 2.0));
+    won = out == 2 ? 0 : (int)(pot * lap_share(lap_points, laps, n));
     g->money += won;
     snprintf(s, sizeof s, T("Prize money: %s $, %d points", "Preisgeld: %s $, %d Punkte"), career_money(a, won), score[p - 1]);
     news(s);

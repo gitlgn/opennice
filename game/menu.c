@@ -19,7 +19,7 @@
 #include "arcade.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0};
-int g_event, g_hunt;
+int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
 menu_level *g_levels;
@@ -32,7 +32,7 @@ static char g_file[300];
 static const struct { const char *name; int *value, min, max; } setting[] = {
     {"track", &g_set.track, 0, 999}, {"car", &g_set.car, 0, 999}, {"paint", &g_set.paint, 0, 15}, {"weather", &g_set.weather, 0, 7},
     {"laps", &g_set.laps, 1, 24}, {"opponents", &g_set.opponents, 0, 7}, {"strength", &g_set.strength, 20, 120},
-    {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"hunt", &g_set.hunt, 0, 2}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
+    {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"hunt", &g_set.hunt, 0, 3}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
     {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menuvolume", &g_set.sounds, 0, 100},
     {"german", &g_set.german, 0, 1}, {"manualgears", &g_set.manual, 0, 1},
     {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
@@ -750,6 +750,7 @@ static void fame_rows(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Finished arcade games", "Geschaffte Arcade-Spiele"));
 }
 
+#define DEATH_HELP T("With weapons from 8 s on; laps do not count, the last one who still drives wins", "Waffen ab 8 s; Runden z\xe4hlen nicht, es gewinnt, wer als Letzter noch f\xe4hrt")
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
 enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
@@ -918,13 +919,15 @@ static void career_rows(void)
     if ((k = career_special(text, 40, &keys)) > 0 && (m || !career_hunt())) {
         if (career_hunt())
             go(T("Special race", "Sonderrennen"), SCREEN_HUNT, T("Fox hunting with your own car; no points, only money", "Fuchsjagd mit deinem eigenen Auto; keine Punkte, nur Geld"));
+        else if (career_death())
+            go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a lent, armed car; the last one who still drives wins. No points, only money", "Mit einem bewaffneten Leihwagen; es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld"));
         else
             go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
     }
     if (m && !c->series) {
         go(T("Race series", "Rennserie"), SCREEN_SERIES, T("One race outside the championship before each of its races: no points, only money", "Vor jedem Meisterschaftsrennen ein Rennen au\xdf" "erhalb der Meisterschaft: keine Punkte, nur Geld"));
-        snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for the winner", "%s $ f\xfcr den Sieger"), career_money(a, (int)(career_pot(menu_laps()) * 11 / 34)));
+        snprintf(g_row[g_nrow - 1].shown, 64, T("up to %s $", "bis zu %s $"), career_money(a, (int)(career_pot(menu_laps()) * 8 / 36)));
     } else if (m)
         info(T("Race series", "Rennserie"), T("again after the next race", "wieder nach dem n\xe4" "chsten Rennen"));
     driver_row(&g_pick_driver);
@@ -1156,10 +1159,10 @@ static void series_rows(void)
     info(T("Place 1, 2, 3", "Platz 1, 2, 3"), "");
     {
         char d[16];
-        snprintf(g_row[g_nrow - 1].shown, 64, "%s / %s / %s $", career_money(a, (int)(pot * 11 / 34)), career_money(b, (int)(pot * 7 / 34)), career_money(d, (int)(pot * 5 / 34)));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s / %s / %s $", career_money(a, (int)(pot * 8 / 36)), career_money(b, (int)(pot * 7 / 36)), career_money(d, (int)(pot * 6 / 36)));
     }
     info(T("Place 8", "Platz 8"), "");
-    snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, (int)(pot / 34)));
+    snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, (int)(pot / 36)));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
@@ -1256,11 +1259,12 @@ static void build(void)
         break;
     case SCREEN_RACE:
         start(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
-        snprintf(value(T("Kind of race", "Rennart"), &g_set.hunt, 0, 2, 1, 0, !g_set.hunt ? T("Everybody against everybody", "Jeder gegen jeden") : HUNT_HELP)->shown, 64, "%s",
-                 !g_set.hunt ? T("ordinary race", "normales Rennen") : g_set.hunt == 1 ? T("fox hunting: you are the fox", "Fuchsjagd: du bist der Fuchs") : T("fox hunting: you hunt", "Fuchsjagd: du jagst"));
+        snprintf(value(T("Kind of race", "Rennart"), &g_set.hunt, 0, 3, 1, MENU_LIST, g_set.hunt == 3 ? DEATH_HELP : !g_set.hunt ? T("Everybody against everybody", "Jeder gegen jeden") : HUNT_HELP)->shown, 64, "%s",
+                 !g_set.hunt ? T("ordinary race", "normales Rennen") : g_set.hunt == 1 ? T("fox hunting: you are the fox", "Fuchsjagd: du bist der Fuchs") : g_set.hunt == 3 ? T("death match", "Death Match") : T("fox hunting: you hunt", "Fuchsjagd: du jagst"));
         car_rows();
         weather();
-        distance();
+        if (g_set.hunt != 3)
+            distance();
         value(T("Opponents", "Gegner"), &g_set.opponents, g_set.hunt ? 1 : 0, 7, 1, 0, T("You start from the last place", "Du startest vom letzten Platz"));
         if (g_set.hunt && !g_set.opponents)
             snprintf(g_row[g_nrow - 1].shown, 64, "1");
@@ -1426,7 +1430,7 @@ static void build(void)
             snprintf(label[i], sizeof label[i], "%d.  %s", i + 1, r->mine ? T("You", "Du") : r->name);
             clock_text(b, r->best);
             info(label[i], "");
-            snprintf(g_row[g_nrow - 1].shown, 64, "%s   %s%s   %.30s", r->time > 0 ? clock_text(a, r->time) : r->out == 2 ? T("caught", "gefangen") : r->out ? T("out", "ausgefallen") : g_event == 1 ? T("Training:", "Training:") : T("on the road", "unterwegs"),
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s   %s%s   %.30s", r->time > 0 ? clock_text(a, r->time) : r->out == 2 ? T("caught", "gefangen") : r->out == 3 ? T("survived", "\xfc" "berlebt") : r->out ? T("out", "ausgefallen") : g_event == 1 ? T("Training:", "Training:") : T("on the road", "unterwegs"),
                      r->best > 0 ? T("lap ", "Runde ") : "", r->best > 0 ? b : "", r->car);
             g_row[g_nrow - 1].does = r->mine;
         }
@@ -1922,9 +1926,12 @@ void menu_race(int w, int h, const menu_dash *d)
     float y = 12, part = d->rpm < 0 ? 0 : d->rpm > 1 ? 1 : d->rpm;
     measure(w, h);
     box(10, 8, 250, (d->last > 0 ? 150.0f : 98.0f) + (d->record > 0 ? 23 : 0), -1, 0, 0, 0.03f, 0.45f);
-    snprintf(s, sizeof s, g_event == 7 ? T("Test drive", "Probefahrt") : d->event == 1 ? "Training" : d->event ? T("Time attack", "Zeitfahren") : T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
+    if (d->alive)
+        snprintf(s, sizeof s, T("%d of %d left", "Noch %d von %d"), d->alive, d->cars);
+    else
+        snprintf(s, sizeof s, g_event == 7 ? T("Test drive", "Probefahrt") : d->event == 1 ? "Training" : d->event ? T("Time attack", "Zeitfahren") : T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
     text_at(&g_text, 22, y, 34, s, orange, 1), y += 34;
-    snprintf(s, sizeof s, d->event == 1 ? T("Lap %d", "Runde %d") : T("Lap %d / %d", "Runde %d / %d"), d->lap < 1 ? 1 : d->lap > d->laps && d->event != 1 ? d->laps : d->lap, d->laps);
+    snprintf(s, sizeof s, d->event == 1 || d->alive ? T("Lap %d", "Runde %d") : T("Lap %d / %d", "Runde %d / %d"), d->lap < 1 ? 1 : d->lap > d->laps && d->event != 1 && !d->alive ? d->laps : d->lap, d->laps);
     text_at(&g_text, 22, y, 26, s, white, 1), y += 27;
     text_at(&g_text, 22, y, 26, clock_text(a, d->time), white, 1);
     if (d->against) {                                    /* green: in front of the ghost */
@@ -1952,6 +1959,10 @@ void menu_race(int w, int h, const menu_dash *d)
         text_at(&g_text, g_wide - 138, 517, 17, much ? T("engine too hot!", "Motor zu hei\xdf!") : d->pad ? T("D-pad down", "Steuerkreuz unten") : T("N or Shift", "N oder Umschalt"), much ? hot_red : grey, 1);
         box(g_wide - 202, 544, 180, 8, -1, 0.3f, 0.3f, 0.3f, 0.8f);
         box(g_wide - 202, 544, 180 * hot, 8, -1, much ? 1.0f : 0.2f + hot, much ? 0.1f : 0.6f, much ? 0.1f : 1 - hot, 1);
+    }
+    if (d->alive && d->wait > 0 && d->left <= 0) {
+        snprintf(s, sizeof s, T("Weapons in %d s", "Waffen frei in %d s"), (int)ceilf(d->wait));
+        centered(&g_text, 276, 30, s, orange);
     }
     if (d->hunt && d->left <= 0) {                       /* in the original only a number at the left */
         static const float good[3] = {0.35f, 1, 0.35f};

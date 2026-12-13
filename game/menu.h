@@ -18,7 +18,7 @@ typedef struct {
     int brakeback, mph;                                  /* the brake also puts in the reverse gear; speed in miles */
     int goal, triallaps, ghost, clearghost;              /* training: goal 0 the lap, 1 a whole race; ghost: 0 none, 1 of this car, 2 the best */
     int spring, gears, tyres;                            /* set-up of the player's car, see race_options */
-    int hunt;                                            /* quick race: as g_hunt */
+    int hunt;                                            /* quick race: as g_hunt, 3 death match */
     int demo, old;                                       /* show the imported demo's cars; its look for cars renamed later */
 } menu_settings;
 extern menu_settings g_set;
@@ -38,6 +38,7 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES };
 int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */
 void menu_dealer(void);
+extern int g_death;                                      /* death match */
 extern int g_event, g_hunt /* fox hunting: 1 the player is the fox, 2 a hunter */;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance, 3 a race of the arcade game, 4 of the career, 5 a special race of it */
 extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
@@ -59,7 +60,7 @@ void menu_wheel(int lines);
 void menu_film(int w, int h, int tex, float u, float v, int fw, int fh);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
-typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; int hunt; float lost, wait; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
+typedef struct { int alive /* death match: cars left */, place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; int hunt; float lost, wait; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
 void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
 typedef struct { float x, y; int kind; } menu_dot;       /* place in the map picture, 0 .. 1; kind 0 other car, 1 out or through, 2 own, 3 the fox */
 void menu_map(int w, int h, int tex, const menu_dot *dot, int n);
@@ -70,7 +71,7 @@ void menu_weapon(int w, int h, const int slot[3], float left, int active, int ic
 void menu_cross(int w, int h, float x, float y, int locked, int parts);      /* -1 .. 1 over the picture */
 void menu_damage(int w, int h, int body, int parts, const float *damage, int flat, float now);          /* 9 values; shadow_.tga, Display.TGA; seconds */
 void menu_arrow(int w, int h, int tex, int sign, float over, float a);              /* see race_arrow; tex: pfeile.tga */
-typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished; out 2: the fox, caught */
+typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished; out 2: the fox, caught; 3: not out of a death match */
 void menu_results(const menu_result *r, int n, const char *problem);     /* for SCREEN_RESULT and SCREEN_FAILED */
 int  menu_typing(void);                                  /* letters go into a name: menu_char */
 void menu_char(int c);

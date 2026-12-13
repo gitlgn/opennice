@@ -18,6 +18,7 @@ typedef struct {
     int endless;                         /* training: laps without end, no damage (the original's mode 1) */
     int spring, gears, tyres;            /* set-up of car 0: -2 soft .. 2 hard, -2 short .. 2 long; tyres 0 for the weather, 1 dry, 2 wet */
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
+    int death;                           /* death match (the original's mode 4): no laps, the last one who still drives wins */
     int hunt;                            /* fox hunting (the original's mode 5): who starts first is the fox, the others 15 s later */
     char name[8][18];                    /* "" = the original's choice */
     int armed;                           /* weapons: load says who has which */
@@ -65,6 +66,8 @@ void race_ears(const float *pos, const float *right, const float *up, const floa
 const char *race_stage(const char *game_dir, const n2d_replay *r);   /* engine, track and cars for a recording from a file */
 void race_hear(const n2d_replay *r, double frame, int car, int inside, float dt);     /* inside: the camera travels with the car */
 
+float race_safe(void);                   /* death match: seconds until weapons work */
+float race_survived(int car);            /* death match: seconds until it was out */
 int race_hunt(float *lost, float *wait);  /* the fox, -1 = another race; lost: seconds without the lead, 30 = caught; wait: until the hunters start */
 float race_clock_left(void);             /* > 0: seconds until the start */
 void race_tune(int spring, int gears, int tyres);        /* changes it while the race runs */

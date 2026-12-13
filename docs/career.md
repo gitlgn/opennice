@@ -13,7 +13,8 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   (`FAKTORROOKIE` .. `FAKTORMEISTER`) as a share: pot x (1 + value of the class x factor / 100). Which value of the track object this is (+0x58 + 4 x class,
   0x494d10) is not traced yet.
 * **Who gets what** (0x488ec0): a driver's share of a championship race is his points of the laps / (laps x (1 + .. + n)): every lap gives n points to the first and
-  1 to the last of n cars. The other kinds of race pay 11, 7, 5, 4, 3, 2, 1, 1 parts by the final place; the fox hunt 90 % to the side that wins and 10 % to the other.
+  1 to the last of n cars. Race series and special races pay the same way (table 0x489464), the death match
+  11, 7, 5, 4, 3, 2, 1, 1 parts of 34 by the final place (0x4892a4), the fox hunt 90 % to the side that wins and 10 % to the other.
 * **Opponents** (0x47e360): strength between `GSMIN` and `GSMAX` of the league (R, A, P, M).
 * **Season end** (jump table 0x47db08): places 1 to 3 go up one league, 4 and 5 stay, 6 to 8 go down. Going up gives the key of the league that was left
   (`KeyRookie` .. `KeyMeister`); 3 classes x 4 leagues = 12 keys are the goal of the game.
@@ -27,7 +28,7 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   suspension 12, tyres 7, body 25, then 12, 7, 16 for the rest.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
-* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. Own: it cannot be tuned, the firm repairs it, every car at the dealer's can be hired (the original marks
+* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks
   some in `Fahrzeugmarkt`, column `Mietwagen`).
 * **Sponsor** (table `Sponsoren`): a basic amount, a bonus for each place 1, 2 to 3, 4 to 5 and a contract bonus at the end of the season when the place asked for was
   reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
@@ -51,10 +52,19 @@ himself is out, `KnockOutKO` = "Aus" opens the dialog `KOGameOver` (0x47c2f6..0x
 opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
 (1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows.
 
+## Death match
+
+Engine mode 4, kind of race 5. Laps do not count; a wrecked car is out (flag 0x20000) and the last one who still drives has won; car +0x4c counts the seconds until then. Weapons work
+from 8 s after the start, in all other races from 15 s. The computer drivers choose a victim by the damage it has (0x41fad8, 0x42a0c8). Pot `DMRENNPRAEMIEFKZ9` (90000), not multiplied
+by the laps. The original gives weapons only to the six cars of class 9, which are meant to be hired for such races (`readmetp.txt`).
+
+opeNice2: as kind of race in the quick race, with any car and all 19 weapons; in the career among the special races with a lent car of class 9 that is armed like the others. Own: the
+strength setting counts here, too (the engine drives at 100 %).
+
 ## Race series
 
 Kind of race 0 of the calendar ("Rennserie", `N2_RENNSERIE1`): an ordinary race of a class outside the championship, on free weekends, also as "Shoot Out". The pot is that of a
-championship race (0x488640, kinds 0 and 1 share the code), paid by the final place (11, 7, 5, 4, 3, 2, 1, 1 of 34).
+championship race (0x488640, kinds 0 and 1 share the code), paid by the places in the laps, too.
 
 opeNice2: one such race before each championship race of the class, with the own car, track and conditions by choice, with or without weapons. Own: the limit of one replaces the free
 weekends of the calendar; the standings a series has of its own in the original are not there.
@@ -101,5 +111,5 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 * Own numbers: price of the nitro (5 % of the car), how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
-  by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
+  by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
 * Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

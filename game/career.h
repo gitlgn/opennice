@@ -76,11 +76,12 @@ int  career_standing(int driver);                        /* from 1 */
 /* the race is over: places from 1 (0 = was not there any more), names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);
 int  career_special(char *name, int size, int *klass);   /* the prize money of the race on offer, 0 = none */
+int  career_death(void);                                 /* it is a death match, with a lent car of class 9 */
 int  career_hunt(void);                                  /* the race on offer is a fox hunt, 2 = with weapons */
 void career_hunt_done(int fox, int won, int laps, int out, int km);     /* fox: the player was it */
 double career_pot(int laps);                              /* the prize money of a race of the class */
-void career_series_done(int place, int laps, int out, int km);
-void career_special_done(int place, int laps, int out);
+void career_series_done(int place, int lap_points, int laps, int out, int km);
+void career_special_done(int place, int lap_points, int laps, int out);
 void career_clip(const char *group);                     /* one of EddiDB's group, or a file if it has a dot */
 void career_answer(const char *name);                    /* Eddi's clip of a message (table Requester) */
 int  career_next_clip(char *path, int size);             /* 1 = this one is to be shown now */
