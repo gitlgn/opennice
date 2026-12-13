@@ -3,6 +3,8 @@
  * UDP. Nothing is sent twice on purpose: both sides repeat what is the case several times a second, so a lost message
  * does no harm. Only addresses of private networks are answered, everything that arrives is checked before it counts,
  * and no port is open unless a game was opened.
+ * Only the search is readable. Everything else is sealed (seal.h): each two computers have keys of their own, and the
+ * password, if the game has one, is part of them.
  * In a race everybody knows the addresses of all. When the host falls silent, those who are left tell each other how many
  * decided steps they have; the one with the most becomes the host. Who was away comes back, also with the program
  * started anew (by the name). Two hosts after a broken line: the one with more players stays. See docs/multiplayer.md. */
@@ -12,7 +14,7 @@
 #include "rollback.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
-#define LAN_PROTO 2
+#define LAN_PROTO 3
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
@@ -41,13 +43,15 @@ typedef struct {
     char who[LAN_NAME + 2];              /* whom that concerns */
 } lan_state;
 
-typedef struct { char name[LAN_NAME + 2], dir[12], level[12]; int players, racing, sim, proto; } lan_game;
+#define LAN_WORD  24
+typedef struct { char name[LAN_NAME + 2], dir[12], level[12]; int players, racing, locked, sim, proto; } lan_game;
 
 extern lan_state g_lan;                  /* the host may change choice, everybody the own seat */
 int lan_look(void);                      /* looks for games; 0 = no network */
 int lan_games(lan_game *out, int most);
-int lan_open(const char *name);          /* opens a game of its own */
-int lan_join(int game, const char *name);
+int lan_open(const char *name, const char *password);    /* opens a game of its own; "" = for everybody in the network */
+int lan_join(int game, const char *name, const char *password);
+void lan_remove(int seat);               /* host: this computer does not come in again */
 void lan_leave(void);
 void lan_pump(double now, rollback *r);  /* every picture: reads and writes; now in seconds */
 void lan_post(rollback *r);              /* after each roll_tick */

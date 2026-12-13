@@ -1274,6 +1274,12 @@ static int lan_car(const char *dir)
     return -1;
 }
 
+static char g_word[LAN_WORD + 1];                        /* never written to a file */
+static int g_sure_seat = -1, g_sure_at;                  /* the player who is sent away with the next Enter */
+const char *menu_lan_word(void) { return g_word; }
+void menu_lan_set_word(const char *word) { snprintf(g_word, sizeof g_word, "%s", word); }
+int menu_lan_seat(void) { return g_at < g_nrow && g_row[g_at].does > 1 ? g_row[g_at].does - 2 : -1; }
+
 static void lan_screen(void)
 {
     lan_game found[8];
@@ -1281,6 +1287,8 @@ static void lan_screen(void)
     static char label[8][24], text[96];
     go(T("Open a game", "Spiel er\xf6" "ffnen"), GO_DO + MENU_LANOPEN, T("The others in your network see it at once", "Die anderen in deinem Netzwerk sehen es sofort"));
     snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("Just type; the others see it", "Einfach tippen; die anderen sehen ihn"))->shown, 64, "%s%s", g_at != 1 ? menu_lan_name() : g_blank ? "" : g_arc.name, g_at == 1 ? "_" : "");
+    snprintf(add(ROW_TEXT, T("Password", "Passwort"), T("For the game you open or join; empty = open for everybody in the network", "F\xfcr das Spiel, das du er\xf6" "ffnest oder dem du beitrittst; leer = offen f\xfcr alle im Netzwerk"))->shown, 64, "%s%s",
+             g_word[0] || g_at == 2 ? g_word : T("none", "keines"), g_at == 2 ? "_" : ""), g_row[g_nrow - 1].does = 1;
     if (g_lan.bad)
         add(ROW_INFO, side(g_lan.bad, text, sizeof text), "")->does = 1;
     for (i = 0; i < n; i++) {
@@ -1295,7 +1303,7 @@ static void lan_screen(void)
             snprintf(g_row[g_nrow - 1].shown, 64, "%s", found[i].sim > RACE_SIM || found[i].proto > LAN_PROTO ? T("newer version: please update", "neuere Version: bitte aktualisieren")
                      : T("older version: has to update", "\xe4ltere Version: muss aktualisieren"));
         else
-            snprintf(g_row[g_nrow - 1].shown, 64, "%d / %d   %s", found[i].players, RACE_CARS, found[i].racing ? T("race is on", "f\xe4hrt gerade") : t ? t : found[i].dir);
+            snprintf(g_row[g_nrow - 1].shown, 64, "%d / %d   %s%s", found[i].players, RACE_CARS, found[i].locked ? T("password, ", "Passwort, ") : "", found[i].racing ? T("race is on", "f\xe4hrt gerade") : t ? t : found[i].dir);
     }
     if (!n)
         info(g_lan.phase == LAN_JOINING ? T("Joining ...", "Trete bei ...") : T("Looking for games ...", "Suche Spiele ..."), "");
@@ -1305,6 +1313,8 @@ static void lan_screen(void)
 static void lobby_seats(void)
 {
     int c, i, k;
+    if (g_at != g_sure_at)
+        g_sure_seat = -1;
     for (c = 0; c < RACE_CARS; c++) {
         const lan_seat *s = &g_lan.seat[c];
         char lacks[64] = "";
@@ -1316,8 +1326,12 @@ static void lobby_seats(void)
                 snprintf(lacks, sizeof lacks, T("%.15s lacks this car", "fehlt bei %.15s"), g_lan.seat[i].name);
         k = lan_car(s->car);
         snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
-        r = add(ROW_INFO, g_seat_text[c], ""), r->does = c == g_lan.me;
-        snprintf(r->shown, 64, "%.30s   %s", k < 0 ? s->car : g_cars[k].title, lacks[0] ? lacks : s->silent > 2 ? T("no connection", "keine Verbindung") : c == g_lan.boss ? T("host", "Veranstalter")
+        if (g_lan.host && g_lan.phase == LAN_LOBBY && c != g_lan.me)
+            go(g_seat_text[c], GO_DO + MENU_REMOVE, g_sure_seat == c ? T("Enter again: this computer cannot come back into this game", "Nochmal Enter: dieser Computer kann nicht mehr in dieses Spiel zur\xfc" "ck") : T("Enter: remove the player", "Enter: Spieler entfernen")),
+                r = &g_row[g_nrow - 1], r->does = c + 2;
+        else
+            r = add(ROW_INFO, g_seat_text[c], ""), r->does = c == g_lan.me;
+        snprintf(r->shown, 64, "%.30s   %s", k < 0 ? s->car : g_cars[k].title, g_lan.host && g_sure_seat == c ? T("remove?", "entfernen?") : lacks[0] ? lacks : s->silent > 2 ? T("no connection", "keine Verbindung") : c == g_lan.boss ? T("host", "Veranstalter")
                  : s->ready ? T("ready", "bereit") : T("not ready", "nicht bereit"));
     }
 }
@@ -1832,6 +1846,10 @@ static int choose(void)
     }
     if (r->go == DO_TEST)
         return career_test(g_cars[g_set.car].dir) ? MENU_TEST : MENU_NOTHING;
+    if (r->go == GO_DO + MENU_REMOVE && g_sure_seat != r->does - 2) {
+        g_sure_seat = r->does - 2, g_sure_at = g_at;
+        return MENU_NOTHING;
+    }
     if (r->go >= DO_REPAIR) {
         int was = r->go;
         if (was == DO_HIRE) {
@@ -1922,6 +1940,14 @@ void menu_char(int c)
     size_t n = strlen(g_arc.name);
     if (!menu_typing())
         return;
+    if (g_screen == SCREEN_LAN && g_row[g_at].does == 1) {
+        n = strlen(g_word);
+        if (c == 8 && n)
+            g_word[n - 1] = 0;
+        else if (c >= 32 && c < 127 && n < LAN_WORD)     /* signs every keyboard layout writes the same */
+            g_word[n] = (char)c, g_word[n + 1] = 0;
+        return;
+    }
     if (c == 8) {
         if (n && !g_blank)
             g_arc.name[n - 1] = 0, g_blank = n == 1;

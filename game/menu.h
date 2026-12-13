@@ -36,7 +36,7 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
        MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES,
-       MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE };
+       MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE, MENU_REMOVE };
 int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */
 void menu_dealer(void);
 extern int g_death;                                      /* death match */
@@ -78,6 +78,9 @@ int  menu_typing(void);                                  /* letters go into a na
 void menu_char(int c);
 void menu_arcade(void);                                  /* track, car and conditions as the arcade game allows them */
 int  menu_lan_game(void);                                /* which of lan_games was chosen */
+void menu_lan_set_word(const char *word);
+const char *menu_lan_word(void);                         /* the password typed, "" = none */
+int  menu_lan_seat(void);                                /* MENU_REMOVE: whom */
 const char *menu_lan_name(void);                         /* the player's name */
 void menu_lan_step(void);                                /* every picture in a lobby: own seat and, for the host, the choice are up to date */
 int  menu_lan_borrow(void);                              /* client: the host's choice becomes g_set until menu_lan_return; 1 = other track */

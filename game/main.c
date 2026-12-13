@@ -1984,6 +1984,10 @@ static void lan_test(void)                               /* --lan open / join: o
         g_quit = ++wait > 2;
         return;
     }
+    if (getenv("N2_WORD") && !menu_lan_word()[0])
+        menu_lan_set_word(getenv("N2_WORD"));
+    if (g_lan.host && g_lan.phase == LAN_LOBBY && getenv("N2_REMOVE") && g_lan.seat[1].here && !g_roll && ++calm > 4)
+        lan_remove(1);
     if (g_lan.phase == LAN_OFF)
         act(g_lan_test == 1 ? MENU_LANOPEN : MENU_LAN);
     else if (g_lan.phase == LAN_LOOKING && lan_games(&g, 1)) {
@@ -2672,12 +2676,13 @@ static void act(int what)                                /* what a menu entry as
         break;
     case MENU_LANOPEN:
         arcade_keep();
-        if (lan_open(menu_lan_name()))
+        if (lan_open(menu_lan_name(), menu_lan_word()))
             g_event = 0, g_set.hunt = 0, menu_open(SCREEN_LOBBY);
         else
             menu_results(NULL, 0, g_set.german ? "Es laufen schon vier Spiele auf diesem Computer" : "Four games are open on this computer already"), menu_open(SCREEN_FAILED);
         break;
-    case MENU_LANJOIN: arcade_keep(), lan_join(menu_lan_game(), menu_lan_name()); break;
+    case MENU_LANJOIN: arcade_keep(), lan_join(menu_lan_game(), menu_lan_name(), menu_lan_word()); break;
+    case MENU_REMOVE: lan_remove(menu_lan_seat()); break;
     case MENU_READY: g_lan.seat[g_lan.me].ready ^= 1; break;
     case MENU_LANRACE: start_race(); break;
     case MENU_LANLEAVE: {

@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: M1 to M3 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
+Status: M1 to M4 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -66,8 +66,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 Checked with two to four programs on one computer: same check sums, one killed in the race (the computer drives on, the others stay equal), one giving up, two rounds one after the other, host killed, a car that one does not have.
 Not checked: two real computers, WLAN, the firewall's question on a fresh computer, the sound by ear, loading times that differ much.
 
-Deviations from the plan above: GameNetworkingSockets is not needed for a LAN and would have to be built with its own dependencies; it stays the choice for online. **Nothing is encrypted yet**
-and there is no password and no way to remove a player: M4.
+Deviations from the plan above: GameNetworkingSockets is not needed for a LAN and would have to be built with its own dependencies; it stays the choice for online.
 
 ### As built (M3)
 
@@ -96,7 +95,29 @@ and there is no password and no way to remove a player: M4.
 
 All on one computer. Not checked: real cables and WLAN, a computer that sleeps. `N2_CUT=from,for` (seconds) makes the line dead in a `--lan` test.
 
-Until M4 a seat belongs to whoever gives its name once the player is gone.
+### As built (M4)
+
+* `game/seal.c`: everything but the search for games is sealed, with what Windows brings (CNG): a new P-256 key pair for every game that is opened or joined, AES-256-GCM with one key for each
+  direction, a 64-bit counter as nonce that also refuses repeated messages. Keys: SHA-256 of the common ECDH secret, HMAC with the stretched password (PBKDF2-SHA256, 300 000 rounds, 16
+  random bytes of the game as salt), then HMAC for each direction over both public keys.
+* Each two computers have keys of their own: the host's lobby message tells the public keys of all, so nobody can speak for another, and nothing changes when another one becomes the host.
+  A player is known by the key, no longer by the address.
+* The password is optional and typed into the same field by the one who opens and those who join. It never travels and is never written to a file. After five wrong ones the address waits
+  30 s; ten tries a second are looked at in all, sixty questions of those who search are answered. An answer is never longer than the question.
+* The host removes a player in the lobby (Enter twice on the name); the address does not come in again while the game is open.
+* Numbers from the net have the limits of the menus. Names of files are letters, digits, `_` and `-` only, and have to be in the own lists of cars and tracks.
+* `tools\lan_fuzz.cmd [rounds] [seed]`: the real `lan.c`, `rollback.c` and `seal.c` twice in one program with a made-up network, built with the address sanitizer. Messages changed, cut,
+  repeated and made up from outside, and wrong contents from somebody who is in. 3600 games, 2 million messages, 270 000 of them with harmful contents: no access outside the memory, and
+  what comes from outside never disturbed a game.
+
+What it does not protect from:
+
+* **Games without a password are open** to everybody in the network; the messages are sealed, but nobody vouches for who is on the other side. A seat that is empty in a running race goes to
+  whoever gives its name (and knows the password).
+* Somebody who pretends to be the host can try passwords offline after a player has tried to join there. A password of four random words or twelve random signs withstands that. A method
+  without this weakness (PAKE) is not among what Windows brings; to be looked at again for online.
+* Players trust each other: somebody in the race can claim to be the new host when the line to the old one is broken, and a changed program can drive as it likes, though only its own car.
+* Somebody in the same network can always flood it.
 
 ## Connection
 
@@ -115,7 +136,7 @@ Ruled out: Steam relay (only for games on Steam), Epic Online Services (its agre
 ## Security rules
 
 Only inputs and menu choices are accepted, in packets of fixed form and limited size; every field is checked; everything before the proof of the secret is limited to a tiny parser and a
-rate. No chat, no files, no accounts, no program update from the net. Names: limited length and characters. The reader gets fuzz tests. Players of a direct connection see each other's
+rate (done, see M4). No chat, no files, no accounts, no program update from the net. Names: limited length and characters. The reader gets fuzz tests. Players of a direct connection see each other's
 IP address (a "relay only" switch avoids that).
 
 ## Versions and contents
@@ -134,7 +155,7 @@ IP address (a "relay only" switch avoids that).
 | M1 (done) | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
 | M2 (done) | LAN, visible lobby, versions and contents | two computers race |
 | M3 (done) | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
-| M4 | security: proof of the secret, fuzz tests, limits | tests run without findings |
+| M4 (done) | security: proof of the secret, fuzz tests, limits | tests run without findings |
 | M5 (later) | online with invitation code, relay | two different internet connections race |
 | M6 | fox hunting, death match, weapons, several races with points | |
 

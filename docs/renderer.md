@@ -32,7 +32,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `menu.c` | menus, settings file |
 | `demo.c` | import of the 1998 demo's cars |
 | `record.c` | best laps |
-| `lan.c` | finding games, lobby, messages in the network |
+| `lan.c`, `seal.c` | finding games, lobby, messages in the network, their encryption |
 | `rollback.c`, `netcheck.c` | races between computers ([multiplayer.md](multiplayer.md)) and their test |
 | `arcade.c` | rules, saved game and Hall of Fame of the arcade game |
 | `ghost.c` | ghosts of training and time attack |
