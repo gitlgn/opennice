@@ -491,6 +491,7 @@ static void build(void)
         info(T("Weapon: fire, choose", "Waffe: feuern, w\xe4hlen"), T("Ctrl or F, X, C    /  RB, cross", "Strg oder F, X, C    /  RB, Steuerkreuz"));
         info(T("Back onto the road", "Zur\xfc" "ck zur Stra\xdf" "e"), T("R    /  Back", "R    /  Back"));
         info(T("Camera", "Kamera"), T("F1 or V    /  Y", "F1 oder V    /  Y"));
+        info(T("Mark for the log", "Stelle merken"), T("F6    /  right stick pressed", "F6    /  rechter Stick gedr\xfc" "ckt"));
         info("Pause", T("Esc    /  Start", "Esc    /  Start"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "race.h"
+#include "log.h"
 #include "audio.h"
 #include "../engine/world.h"
 #include "../engine/items_ai.h"
@@ -407,7 +408,13 @@ static int record(void)                                  /* one frame of the rec
     return 1;
 }
 
-static int guard(unsigned code) { return code == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH; }
+static int guard(EXCEPTION_POINTERS *e)
+{
+    if (e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
+        return EXCEPTION_CONTINUE_SEARCH;
+    log_crash("engine broke off", e);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 
 static const char *set_up(const char *dir, const race_options *o)
 {
@@ -499,7 +506,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
         g_error = set_up(dir, o);
         if (!g_error)
             n2_race_frame(0.0);                          /* the first frame only looks around */
-    } __except (guard(GetExceptionCode())) {
+    } __except (guard(GetExceptionInformation())) {
         g_error = "the race broke off while loading";
     }
     if (g_error || !rec)
@@ -570,7 +577,7 @@ int race_step(const race_input *in)
         feel();
         if (g_rec && !record())
             g_error = "not enough memory";
-    } __except (guard(GetExceptionCode())) {
+    } __except (guard(GetExceptionInformation())) {
         g_error = "the race broke off: the engine left its memory";
     }
     return !g_error && !n2_i16(0x4ab838u + 2u * (uint32_t)n2_i16(0x4d3e40));
@@ -671,7 +678,7 @@ void race_hear(const n2d_replay *r, double frame, int follow, int inside, float 
         return;
     __try {
         play_recording(r, frame, follow, inside, dt);
-    } __except (guard(GetExceptionCode())) {
+    } __except (guard(GetExceptionInformation())) {
         g_sound = 0;
         audio_silence();
     }

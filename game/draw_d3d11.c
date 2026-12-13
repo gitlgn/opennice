@@ -4,6 +4,7 @@
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
 #include "draw.h"
+#include "log.h"
 #include <windows.h>
 #include <d3d11.h>
 #include <d3dcompiler.h>
@@ -493,6 +494,16 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     if (FAILED(hr))
         return fail("Direct3D 11 start", hr);
     pick_samples(want_samples);
+    {
+        IDXGIDevice *d = NULL;
+        IDXGIAdapter *a = NULL;
+        DXGI_ADAPTER_DESC about;
+        if (SUCCEEDED(ID3D11Device_QueryInterface(dev, &IID_IDXGIDevice, (void **)&d)) && SUCCEEDED(IDXGIDevice_GetAdapter(d, &a))
+            && SUCCEEDED(IDXGIAdapter_GetDesc(a, &about)))
+            log_line("graphics: %ls, %d MB, picture %d x %d, %d samples", about.Description, (int)(about.DedicatedVideoMemory >> 20), w, h, samples);
+        REL(a);
+        REL(d);
+    }
     vs = make_vs("vs", 1);
     blit_vs = make_vs("bvs", 0);
     ps = make_ps("ps");
@@ -990,7 +1001,13 @@ void draw_ui(const draw_vertex *v, int nv, int tex)      /* after draw_finish: t
 void draw_present(int vsync)
 {
     if (swap)
-        IDXGISwapChain_Present(swap, vsync ? 1 : 0, 0);
+    {
+        static HRESULT last;
+        HRESULT hr = IDXGISwapChain_Present(swap, vsync ? 1 : 0, 0);
+        if (FAILED(hr) && hr != last)
+            log_line("picture not shown: %08lx, graphics card says %08lx", (unsigned long)hr, (unsigned long)ID3D11Device_GetDeviceRemovedReason(dev));
+        last = hr;
+    }
 }
 
 int draw_read(uint8_t *rgba, int w, int h)

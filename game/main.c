@@ -24,6 +24,7 @@
 #include "menu.h"
 #include "audio.h"
 #include "race.h"
+#include "log.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -1286,6 +1287,7 @@ static void fullscreen(HWND h)
 
 static int g_raced;                                      /* g_rep is the race just driven */
 static void results(void);
+static int g_mark;                                       /* write place and picture into the log */
 
 static int display_key(WPARAM k)                         /* the original's keys */
 {
@@ -1298,6 +1300,10 @@ static int display_key(WPARAM k)                         /* the original's keys 
 
 static void key(HWND h, WPARAM k)
 {
+    if (k == VK_F6) {                                    /* the player saw something odd */
+        g_mark = 1;
+        return;
+    }
     if (g_live && k != VK_F11 && k != VK_OEM_PLUS && k != VK_ADD && k != VK_OEM_MINUS && k != VK_SUBTRACT) {
         if (k == VK_ESCAPE)
             g_menu = 1, menu_open(SCREEN_HALT);
@@ -1462,8 +1468,13 @@ static int start_race(void)
     }
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
+    log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
+             g_set.weather, o.laps, g_set.opponents, o.strength, o.damage, o.items, o.seed);
+    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, vsync %d, vibration %d %%", g_set.full,
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.vsync, g_set.rumble);
     bad = show_track(l->dir, l->level) ? race_start(g_game_dir, &o, r) : "the track cannot be loaded";
     if (bad || !show_replay(r)) {
+        log_line("race did not start: %s", bad ? bad : "not enough memory");
         if (bad)
             n2d_replay_free(r);
         menu_results(NULL, 0, bad ? bad : "not enough memory");
@@ -1482,6 +1493,7 @@ static int by_place(const void *a, const void *b) { return ((const race_standing
 
 static void results(void)
 {
+    log_line("race ends");
     race_standing s[RACE_CARS];
     menu_result r[RACE_CARS];
     int i, n = g_rep->ncars;
@@ -1536,6 +1548,7 @@ static void race_time(double dt)
     for (i = 0; i < 3; i++)
         g_behind[i] = g_behind[i] == 0 ? p.rot[6 + i] : g_behind[i] + (p.rot[6 + i] - g_behind[i]) * t;
     if (race_error()) {
+        log_line("race broke off: %s", race_error());
         menu_results(NULL, 0, race_error());
         menu_scene(), g_menu = 1, menu_open(SCREEN_FAILED);
         return;
@@ -1698,7 +1711,7 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
 {
     typedef DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
     static get_state get;
-    static int tried, held = -1;
+    static int tried, there, held = -1;
     static double wait, look_again;
     XINPUT_STATE s;
     int now = -1, b;
@@ -1714,9 +1727,15 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     }
     if (get(0, &s) != ERROR_SUCCESS) {
         shake(0);
+        if (there)
+            log_line("gamepad gone");
+        there = 0;
         look_again = 2, held = -1;                       /* asking for a missing pad is slow */
         return;
     }
+    if (!there)
+        log_line("gamepad found");
+    there = 1;
     shake(1);
     b = s.Gamepad.wButtons;
     if (g_live && !g_menu) {
@@ -1734,6 +1753,8 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
             key(h, 'V');
         if (b & ~before & XINPUT_GAMEPAD_A && g_live == 2)
             key(h, VK_RETURN);
+        if (b & ~before & XINPUT_GAMEPAD_RIGHT_THUMB)
+            g_mark = 1;
         if (b & ~before & XINPUT_GAMEPAD_START)
             key(h, VK_ESCAPE);
         before = b, held = b & XINPUT_GAMEPAD_START ? KEY_BACK : b & XINPUT_GAMEPAD_A ? KEY_OK : -1;
@@ -1815,6 +1836,74 @@ static HWND make_window(void)
                          NULL, NULL, c.hInstance, NULL);
 }
 
+static void where(const char *what, const char *more)    /* one line about the player's car */
+{
+    const n2d_pose *p;
+    race_standing s;
+    float heavy, fine;
+    if (!g_rep || g_rep->nframes < 1) {
+        log_line("%s%s", what, more);
+        return;
+    }
+    if (!g_live) {
+        log_line("%s in a replay at %.1f s, view %d%s", what, g_frame / rate(), g_view, more);
+        return;
+    }
+    p = &g_rep->pose[(size_t)(g_rep->nframes - 1) * g_rep->ncars];
+    race_stand(0, &s), race_shake(&heavy, &fine);
+    log_line("%s at %.0f %.0f %.0f, lap %d %.1f s, place %d, %.0f km/h, gear %d, steer %.2f, pedal %.2f, shake %.2f %.2f, view %d%s", what, p->pos[0], p->pos[1], p->pos[2],
+             s.lap, s.lap_time, s.place, s.speed, s.gear, g_wheel != 0 ? g_wheel : g_pad.steer, g_pad.pedal, heavy, fine, g_view, more);
+}
+
+static void mark(void)                                   /* the picture as a .bmp beside the log */
+{
+    static int n;
+    char name[320], more[40];
+    uint8_t *p = malloc((size_t)g_w * g_h * 4);
+    BITMAPFILEHEADER f = {0x4d42};
+    BITMAPINFOHEADER b = {sizeof b};
+    FILE *o;
+    int i;
+    g_mark = 0;
+    snprintf(more, sizeof more, ", picture mark%d.bmp", ++n);
+    where("MARK", more);
+    GetModuleFileNameA(NULL, name, 260);
+    if (strrchr(name, '\\'))
+        snprintf(strrchr(name, '\\'), 20, "\\mark%d.bmp", n);
+    if (p && draw_read(p, g_w, g_h) && (o = fopen(name, "wb")) != NULL) {
+        for (i = 0; i < g_w * g_h; i++) {
+            uint8_t r = p[4 * i];
+            p[4 * i] = p[4 * i + 2], p[4 * i + 2] = r;
+        }
+        b.biWidth = g_w, b.biHeight = -g_h, b.biPlanes = 1, b.biBitCount = 32;
+        f.bfOffBits = sizeof f + sizeof b, f.bfSize = f.bfOffBits + (DWORD)(g_w * g_h * 4);
+        fwrite(&f, sizeof f, 1, o), fwrite(&b, sizeof b, 1, o), fwrite(p, 4, (size_t)g_w * g_h, o);
+        fclose(o);
+    } else
+        log_line("picture not written");
+    free(p);
+}
+
+static void pace(double dt)                              /* every 10 s of a race: how evenly the pictures come */
+{
+    static double sum, most;
+    static int n, slow;
+    char more[80];
+    if (!g_live || g_menu) {
+        sum = most = n = slow = 0;
+        return;
+    }
+    if (n++ || sum > 0) {                                /* the first one waited for the track */
+        sum += dt, most = dt > most ? dt : most, slow += dt > 0.033;
+    } else
+        sum = 1e-9;
+    if (sum >= 10) {
+        snprintf(more, sizeof more, ", %.0f fps, slowest %.0f ms, %d over 33 ms", (n - 1) / sum, most * 1000, slow);
+        where("drives", more);
+        sum = most = n = slow = 0;
+    }
+}
+
 static void run(HWND h, draw_view *view)
 {
     LARGE_INTEGER f, a, b;
@@ -1834,6 +1923,7 @@ static void run(HWND h, draw_view *view)
         }
         QueryPerformanceCounter(&b);
         dt = (double)(b.QuadPart - a.QuadPart) / f.QuadPart, a = b;
+        pace(dt);
         dt = dt > 0.1 ? 0.1 : dt;                        /* loading a track is no driving time */
         audio_pause(IsIconic(h) || g_menu || !g_play || (g_pause && !g_live));
         audio_music_step();
@@ -1855,6 +1945,8 @@ static void run(HWND h, draw_view *view)
             continue;
         }
         picture(view, g_set.fps && note[0] ? note : NULL);
+        if (g_mark)
+            mark();
         draw_present(g_set.vsync);
         fps_t += dt, fps_n++;
         if (fps_t > 0.5) {
@@ -2010,6 +2102,8 @@ int main(int argc, char **argv)
         if (strrchr(ini, '.'))
             strcpy(strrchr(ini, '.'), ".ini");
         settings_load(ini);
+        strcpy(strrchr(ini, '.') ? strrchr(ini, '.') : ini, ".log");
+        log_open(ini);
         aa = 1 << g_set.aa;
         if (!dir[0])
             snprintf(dir, sizeof dir, "%s", g_game_dir);
@@ -2167,6 +2261,7 @@ int main(int argc, char **argv)
     audio_start();
     run(h, &view);
     shake(0);
+    log_line("closed");
     draw_quit();
     return 0;
 }
