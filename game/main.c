@@ -165,6 +165,7 @@ enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD
 static int g_view, g_follow;
 static int g_w, g_h;
 static int g_cast;                                       /* what throws shadows is drawn: 1 sun, 2 + car for its lamps */
+static int g_around;                                     /* it is drawn all around the car, for its paint */
 static int g_mirror;                                     /* the scene is drawn for the rear-view mirror */
 static int g_menu, g_play;                               /* menu open; a replay or ride is running */
 static int g_live;                                       /* a race is on: 1 = driving, 2 = the player is through */
@@ -611,11 +612,11 @@ static void draw_cars(const draw_view *v, double frame)
         int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
         float ahead = 0;
-        if (!c->body || g_cast == 2 + i)
+        if (!c->body || g_cast == 2 + i || (g_around && i == g_follow))
             continue;
         for (j = 0; j < 3; j++)                          /* finding the ground takes longer than all the rest */
             ahead += (p.pos[j] - v->eye[j]) * v->fwd[j];
-        if (!g_cast && ahead > -150 && ahead < 4000 && !(g_mirror && i == g_follow))
+        if (!g_cast && !g_around && ahead > -150 && ahead < 4000 && !(g_mirror && i == g_follow))
             draw_car_shadow(c, &p);
         if (!inside)
             draw_car(c, &p);
@@ -1242,6 +1243,30 @@ static void shadows(draw_view *v, double frame)          /* once per picture, al
         draw_mesh_draw(g_things, NULL);
     }
     draw_cast_end();
+}
+
+static void surroundings(draw_view *v, double frame)     /* after shadows(), once per picture */
+{
+    float at[3];
+    int i, k;
+    if (!g_rep) {
+        draw_around(v, NULL, 0);
+        return;
+    }
+    n2d_pose p = pose_at(g_follow, frame);
+    for (i = 0; i < 3; i++)
+        at[i] = p.pos[i] + 4 * p.rot[3 + i];
+    for (k = 0; k < 6 && draw_around(v, at, k); k++) {
+        draw_view a = *v;                                /* pictures of trees and the cars' shadows ask for the eye */
+        memcpy(a.eye, at, 12);
+        g_around = 1;
+        draw_mesh_draw(g_ground, NULL);
+        draw_mesh_draw(g_things, NULL);
+        draw_cars(&a, frame);
+        draw_sky(g_sky, 30);
+        g_around = 0;
+    }
+    draw_around_end();
 }
 
 static void draw_scene(draw_view *v, double frame)
@@ -2245,8 +2270,8 @@ static int run_race(race_options o, const menu_level *l)
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, o.ncars - 1, o.strength, o.damage, o.items, o.seed);
-    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, vsync %d, vibration %d %%", g_set.full,
-             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.vsync, g_set.rumble);
+    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, vsync %d, vibration %d %%", g_set.full,
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
@@ -2718,7 +2743,7 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_PICTURE:
-        draw_light(g_set.shadows, g_set.corners, g_set.glow);
+        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -2854,6 +2879,7 @@ static void picture(draw_view *v, const char *note)
     camera(v, g_frame);
     race_ears(v->eye, v->right, v->up, v->fwd);
     shadows(v, g_frame);
+    surroundings(v, g_frame);
     if (g_set.mirror && g_set.display && with_car() && !g_menu)
         mirror_picture(v, g_frame);
     draw_scene(v, g_frame);
@@ -3511,6 +3537,7 @@ int main(int argc, char **argv)
     }
     if (g_set.scale != 4)
         draw_scale(g_set.scale / 4.0f);
+    draw_paint(g_set.hdr, g_set.gloss);
     draw_light(g_set.shadows, g_set.corners, g_set.glow);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
@@ -3597,7 +3624,7 @@ int main(int argc, char **argv)
             view.tan_y = 60.0f / cam[12];
         }
         if (fixed)
-            shadows(&view, g_frame), draw_scene(&view, g_frame);
+            shadows(&view, g_frame), surroundings(&view, g_frame), draw_scene(&view, g_frame);
         else
             picture(&view, NULL);
         draw_present(0);
@@ -3608,7 +3635,7 @@ int main(int argc, char **argv)
             QueryPerformanceCounter(&a);
             for (i = 0; i < bench; i++) {
                 if (fixed)
-                    shadows(&view, g_frame), draw_scene(&view, g_frame);
+                    shadows(&view, g_frame), surroundings(&view, g_frame), draw_scene(&view, g_frame);
                 else
                     picture(&view, NULL);
                 draw_present(0);

@@ -49,6 +49,13 @@ draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int n
 void draw_mesh_free(draw_mesh *m);
 /* modern light: shadow maps (0 off, 1, 2 finer), dark corners, glow around what is bright; changeable at any time */
 void draw_light(int shadows, int corners, int glow);
+/* hdr 1: light beyond white, brought back by a soft curve in draw_finish; gloss 0 shine as in 1998, 1, 2 (finer): paint and
+ * windows mirror what draw_around has seen */
+void draw_paint(int hdr, int gloss);
+/* after the shadow maps, before draw_begin: the picture all around a place, for paint and windows. Draw the scene for each
+ * face 0 .. 5 that returns 1, then call draw_around_end; gone with draw_around(v, NULL, 0) */
+int  draw_around(const draw_view *v, const float at[3], int face);
+void draw_around_end(void);
 /* before draw_begin, once per frame: draw everything that throws a shadow after each call that returns 1 */
 int  draw_cast_sun(const draw_view *v, int map);         /* 0 .. DRAW_SUNS - 1 */
 int  draw_cast_lamp(const draw_view *v, int lamp);       /* 0 .. DRAW_BEAMS - 1; without the lamp's own car */

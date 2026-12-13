@@ -20,6 +20,7 @@ typedef struct {
     int spring, gears, tyres;                            /* set-up of the player's car, see race_options */
     int hunt;                                            /* quick race: as g_hunt, 3 death match */
     int demo, old;                                       /* show the imported demo's cars; its look for cars renamed later */
+    int hdr, gloss;                                      /* light beyond white; paint and windows: 0 as in 1998, 1 mirror, 2 finer */
 } menu_settings;
 extern menu_settings g_set;
 

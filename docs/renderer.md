@@ -256,6 +256,20 @@ for pictures `--light N` (shadows + 4 corners + 8 glow). With all of it off the 
 
 Time per frame, four cars at 2560x1440 with all displays: 3.5 ms off, 3.8 normal, 4.8 fine, 5.3 fine at night.
 
+## Bright light and paint
+
+Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
+
+* Bright light: the scene is drawn with 16 bit floats a colour, light may go beyond white (sunlit ground and several lamps up to 1.8, lit faces at night 1.7,
+  bright parts of the sky up to 1.5, the sun in the paint far more). At the end up to 0.82 stays as it is, above it a curve nears 1 ever slower, half by brightness, half
+  colour by colour. The glow takes what is above 0.9. Light is still added up in the picture's own values as in the original, not in linear ones, or every track would look different.
+* Surroundings (`draw_around`): once per picture ground, things, other cars and sky all around the followed car, six faces of 256 (fine: 512) pixels, with smaller copies. All cars use
+  this one, so one far away mirrors what the followed car sees.
+* Paint: clear coat with 5 % (windows 9 %) head on, more the flatter the look, 60 % at most, added as squares, so that dark paint mirrors more visibly; under it 45 % of the
+  colour comes from the blurred surroundings. The sun is a small spot with a soft ring. Where a round edge shows much of the world in a few pixels a smaller copy is taken (it glittered).
+* Windows are the faces marked `chrome`, paint the car's own texture; other smooth faces shine less. With `paintwork` 0 the original's `chrome2` picture is used.
+* Cost at 2560x1440 with four cars: 0.4 ms for both together, fine hardly more.
+
 ## Rain, smoke and the sun
 
 Own additions; settings `wetroad` and `lensflares`.

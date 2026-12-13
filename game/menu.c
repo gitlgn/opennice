@@ -19,7 +19,7 @@
 #include "ghost.h"
 #include "arcade.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -47,7 +47,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"paintwork", &g_set.gloss, 0, 2},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -1613,6 +1613,9 @@ static void build(void)
                  64, "%s", g_set.shadows > 1 ? T("fine", "fein") : g_set.shadows ? T("normal", "normal") : T("as in 1998", "wie 1998"));
         onoff(T("Dark corners", "Dunkle Ecken"), &g_set.corners, MENU_PICTURE, T("Less light where things meet", "Weniger Licht, wo Dinge aneinandersto\xdf" "en"));
         onoff(T("Glow", "Lichtschein"), &g_set.glow, MENU_PICTURE, T("Around lamps, sun and explosions", "Um Lampen, Sonne und Explosionen"));
+        onoff(T("Bright light (HDR)", "Helles Licht (HDR)"), &g_set.hdr, MENU_PICTURE, T("Sun, lamps and explosions outshine white", "Sonne, Lampen und Explosionen sind heller als Wei\xdf"));
+        snprintf(value(T("Paint and windows", "Lack und Scheiben"), &g_set.gloss, 0, 2, 1, MENU_PICTURE, T("Cars mirror the track, the sky and the others", "Autos spiegeln Strecke, Himmel und die anderen"))->shown,
+                 64, "%s", g_set.gloss > 1 ? T("mirroring, fine", "spiegelnd, fein") : g_set.gloss ? T("mirroring", "spiegelnd") : T("as in 1998", "wie 1998"));
         onoff(T("Wet road", "Nasse Stra\xdf" "e"), &g_set.wet, MENU_PICTURE, T("The road mirrors in the rain", "Die Stra\xdf" "e spiegelt bei Regen"));
         onoff(T("Lens reflections", "Linsenreflexe"), &g_set.flares, MENU_PICTURE, T("When the camera looks into the sun", "Wenn die Kamera in die Sonne schaut"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
