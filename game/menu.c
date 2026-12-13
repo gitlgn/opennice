@@ -737,6 +737,8 @@ static void ghost_row(void)                              /* with the time to bea
     snprintf(r->shown, sizeof r->shown, "%s%s", !g_set.ghost ? T("off", "aus") : g_set.ghost == 1 ? T("with this car", "mit diesem Auto") : T("best of all cars", "bester aller Autos"), shown[g_set.ghost]);
 }
 
+static int in_arcade(void) { return g_depth > 0 && g_from[g_depth - 1] == SCREEN_ARCADE; }
+
 static void build(void)
 {
     const char *later = T("Not available yet", "Noch nicht verf\xfcgbar");
@@ -766,13 +768,17 @@ static void build(void)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_OPTIONS:
-        snprintf(value(T("Opponents' cars", "Autos der Gegner"), &g_set.field, 0, 2, 1, MENU_LIST, "")->shown, 64, "%s",
+        if (!in_arcade())                                /* there both follow from your car */
+            snprintf(value(T("Opponents' cars", "Autos der Gegner"), &g_set.field, 0, 2, 1, MENU_LIST, "")->shown, 64, "%s",
                  g_set.field == 2 ? T("the same as yours", "dasselbe wie deins") : g_set.field ? T("all classes", "alle Klassen") : T("your class", "deine Klasse"));
         strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, T("How fast the opponents drive", "Wie schnell die Gegner fahren"))->shown, " %");
         onoff(T("Adapt strength", "St\xe4rke anpassen"), &g_set.adapt, 0, T("After each race the opponents become faster or slower, between 50 and 100 %", "Nach jedem Rennen werden die Gegner schneller oder langsamer, zwischen 50 und 100 %"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
-        onoff(T("Weapons", "Waffen"), &g_set.items, 0, T("From 15 seconds after the start, for all cars", "Ab 15 Sekunden nach dem Start, f\xfcr alle Autos"));
+        if (in_arcade())
+            info(T("Weapons", "Waffen"), T("only with cars of class 9", "nur mit Autos der Klasse 9"));
+        else
+            onoff(T("Weapons", "Waffen"), &g_set.items, 0, T("From 15 seconds after the start, for all cars", "Ab 15 Sekunden nach dem Start, f\xfcr alle Autos"));
         onoff("Nitro", &g_set.nitro, 0, T("For all cars; three times the power while N or Shift is held, but the engine gets hot", "F\xfcr alle Autos; dreifache Kraft, solange N oder Umschalt gehalten wird, aber der Motor wird hei\xdf"));
         onoff(T("Solid trees", "Feste B\xe4ume"), &g_set.trees, 0, T("Off: cars drive through trees, as the original does by default", "Aus: Autos fahren durch B\xe4ume hindurch, wie im Original voreingestellt"));
         snprintf(value(T("Race length", "Rennl\xe4nge"), &g_set.bykm, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.bykm ? T("in kilometres", "in Kilometern") : T("in laps", "in Runden"));
@@ -1196,6 +1202,48 @@ static void centered(const face *f, float y, float size, const char *s, const fl
     text_at(f, (g_wide - text_width(f, s, size)) / 2, y, size, s, rgb, 1);
 }
 
+/* ---- the original's dials (0x40d5f0..0x40d798): revs, gear, speed, heat of the engine, made of Display.TGA.
+ * Places from the lower right corner in its 640 x 480 ---- */
+#define DIAL 1.7f
+static void part_at(float x, float y, int sx, int sy, int w, int h, int tex, const float *c)
+{
+    const float uv[4] = {(sx + 0.5f) / 256, (sy + 0.5f) / 256, (sx + w - 0.5f) / 256, (sy + h - 0.5f) / 256}, rgba[4] = {c[0], c[1], c[2], 1};
+    box4(g_wide + DIAL * x, 720 + DIAL * y, DIAL * w, DIAL * h, uv, tex, rgba, rgba);
+}
+
+static void needle(float x, float y, float size, float turn, int tex)     /* 0x40f8d0: turn 0 points down, clockwise */
+{
+    static const float at[4][4] = {{-5, -6, 148, 190}, {5, -6, 157, 190}, {5, 42, 157, 236}, {-5, 42, 148, 236}};      /* 0x46bf88 */
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    draw_vertex v[6];
+    int i;
+    memset(v, 0, sizeof v);
+    for (i = 0; i < 6; i++) {
+        const float *a = at[corner[i]];
+        float px = x + size * (a[0] * cosf(turn) - a[1] * sinf(turn)), py = y + size * (a[0] * sinf(turn) + a[1] * cosf(turn));
+        v[i].pos[0] = (g_wide + DIAL * px) * 2 / g_wide - 1, v[i].pos[1] = -1 - DIAL * py / 360;
+        v[i].uv[0] = (a[2] + 0.5f) / 256, v[i].uv[1] = (a[3] + 0.5f) / 256;
+        v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].a = 1;
+    }
+    draw_ui(v, 6, tex);
+}
+
+static void dials(const menu_dash *d, float revs)
+{
+    static const float full[3] = {1, 1, 1};
+    const char *unit = g_set.mph ? "MPH" : "KM/H";
+    int v = (int)(d->speed * (g_set.mph ? 0.6214f : 1)), k;
+    box(g_wide - DIAL * 118, 720 - DIAL * 92, DIAL * 115, DIAL * 90, -1, 0, 0, 0.03f, 0.35f);
+    part_at(-113, -89, 171, 171, 85, 85, d->parts, full);
+    text_at(&g_text, g_wide - DIAL * 67, 720 - DIAL * 30, DIAL * 10, unit, grey, 1);
+    text_at(&g_text, g_wide - DIAL * 6 - text_width(&g_text, T("GEAR", "GANG"), DIAL * 10), 720 - DIAL * 48, DIAL * 10, T("GEAR", "GANG"), grey, 1);
+    needle(-71, -54, 0.4f, 3.14159f + 0.9f * (d->temp > 1.5f ? 1.5f : d->temp) - 0.3f, d->parts);
+    needle(-70, -46, 1, revs * 6.28319f * 0.7f, d->parts);
+    part_at(-27, -35, d->gear > 0 ? 24 * d->gear : d->gear ? 24 : 0, d->gear > 0 ? 0 : 15, 24, 14, d->parts, full);
+    for (k = 2; k >= 0; k--, v /= 10)
+        part_at(-67 + 20.0f * k, -18, 24 * (v % 10), 0, 21, 14, d->parts, full);
+}
+
 void menu_race(int w, int h, const menu_dash *d)
 {
     static const float hot_red[3] = {1, 0.3f, 0.2f};
@@ -1224,22 +1272,15 @@ void menu_race(int w, int h, const menu_dash *d)
         snprintf(s, sizeof s, T("Record   %s", "Rekord   %s"), clock_text(a, d->record));
         text_at(&g_text, 22, y, 21, s, grey, 1);
     }
-    box(g_wide - 252, 612, 240, 96, -1, 0, 0, 0.03f, 0.45f);
-    snprintf(s, sizeof s, "%.0f", d->speed * (g_set.mph ? 0.6214f : 1));
-    text_at(&g_text, g_wide - 130 - text_width(&g_text, s, 60), 612, 60, s, white, 1);
-    text_at(&g_text, g_wide - 124, 642, 24, g_set.mph ? "mph" : "km/h", grey, 1);
-    snprintf(s, sizeof s, d->gear < 0 ? "R" : d->gear ? "%d" : "N", d->gear);
-    text_at(&g_text, g_wide - 50, 618, 48, s, orange, 1);
-    box(g_wide - 240, 688, 216, 10, -1, 0.3f, 0.3f, 0.3f, 0.8f);
-    box(g_wide - 240, 688, 216 * part, 10, -1, part > 0.9f ? 1.0f : 0.2f, part > 0.9f ? 0.2f : 0.9f, 0.1f, 1);
+    dials(d, part);
     if (d->heat >= 0) {                                  /* the booster heats the engine */
         float hot = d->heat > 1 ? 1 : d->heat;
         int much = hot > 0.8f;                           /* from here on it damages the engine */
-        box(g_wide - 252, 560, 240, 48, -1, d->nitro ? 0.5f : 0, d->nitro ? 0.2f : 0, 0.03f, 0.45f);
-        text_at(&g_text, g_wide - 240, 562, 26, "Nitro", much ? hot_red : d->nitro ? orange : white, 1);
-        text_at(&g_text, g_wide - 150, 566, 20, much ? T("engine too hot!", "Motor zu hei\xdf!") : d->pad ? T("D-pad down", "Steuerkreuz unten") : T("N or Shift", "N oder Umschalt"), much ? hot_red : grey, 1);
-        box(g_wide - 240, 594, 216, 8, -1, 0.3f, 0.3f, 0.3f, 0.8f);
-        box(g_wide - 240, 594, 216 * hot, 8, -1, much ? 1.0f : 0.2f + hot, much ? 0.1f : 0.6f, much ? 0.1f : 1 - hot, 1);
+        box(g_wide - 212, 510, 200, 48, -1, d->nitro ? 0.5f : 0, d->nitro ? 0.2f : 0, 0.03f, 0.45f);
+        text_at(&g_text, g_wide - 202, 512, 25, "Nitro", much ? hot_red : d->nitro ? orange : white, 1);
+        text_at(&g_text, g_wide - 138, 517, 17, much ? T("engine too hot!", "Motor zu hei\xdf!") : d->pad ? T("D-pad down", "Steuerkreuz unten") : T("N or Shift", "N oder Umschalt"), much ? hot_red : grey, 1);
+        box(g_wide - 202, 544, 180, 8, -1, 0.3f, 0.3f, 0.3f, 0.8f);
+        box(g_wide - 202, 544, 180 * hot, 8, -1, much ? 1.0f : 0.2f + hot, much ? 0.1f : 0.6f, much ? 0.1f : 1 - hot, 1);
     }
     if (d->left > 0 && d->left <= 3) {
         snprintf(s, sizeof s, "%d", (int)ceilf(d->left));

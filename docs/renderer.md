@@ -70,8 +70,11 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 
 * The options set the original's word 0x4d3e3c (nitro 0x4000000, trees 2, realistic power 0x80000, opponents wait 0x2000, reverse with the brake 0x10000), gravity
   0x4d3e58, grip 0x4d3e5a and the reversed track 0x4d3e2e. A reversed track is a level of its own: R for the first letter of the name.
-* Nitro is the "launch control" key of the controls (bit 8): torque x 3 while held. It heats the engine (car +0x280); above 0.8 the engine takes damage. The blue
-  line below the revs shows the heat.
+* Nitro is the "launch control" key of the controls (bit 8): torque x 3 while held. It heats the engine (car +0x280); above 0.8 the engine takes damage. The bar of
+  the nitro field shows the heat. No sound hangs on it in the code read so far; `race_boost` adds one (`Rocket2.wav`, looped, deeper).
+* Dials (0x40d5f0..0x40d798, `dials` in `menu.c`), from `Div/Display.TGA`, places from the lower right corner at 640 x 480: ring 85 x 85 of (171, 171) at (-113, -89);
+  needle (0x40f8d0, corners 0x46bf88; turn 0 = down, clockwise) at (-70, -46), turn = revs (car +0x224) / +0x23c x 0.7 x 2 pi; a small one (0.4) at (-71, -54) for the
+  engine heat: pi + 0.9 x heat - 0.3; gear from row 0, R and N from row 15, speed in three digits.
 * Distance: kilometres / length of the track, rounded (0x47eb10), here 1 to 24 laps. The length is the way along the road points, ten units a metre.
 * Adapting strength (0x423be6..0x423d12): b = time as the last and more than 200 behind, a = time in front, both as a share of the race.
   b over 30 % with a under 10 %: strength minus (b - 30) / 3; a over 5 %: plus (a - 5) / 3; limits 50 and 100. The engine counts both times itself (car +0x54, +0x58).

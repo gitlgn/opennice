@@ -143,6 +143,8 @@ static void add_noise(float range, float volume, const uint32_t *pos, int sound,
 static int g_sound, g_handle[1024], g_nhandle, g_away;   /* g_away: the camera does not travel with the car */
 static float g_volume[3] = {1, 1, 1}, g_ear[12];
 static int g_speaker, g_around, g_call;                  /* the track's sounds are made now; its single call */
+static int g_boost = -1;
+static float g_boost_loud;
 static double g_heard;                                   /* recordings: time of the last frame */
 static int g_channel[32], g_inside;                      /* voices of the recording's channels, + 1 */
 
@@ -516,6 +518,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     g_rec = NULL, g_error = NULL;
     g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_before = 0;
     audio_silence();
+    g_boost = -1, g_boost_loud = 0;
     g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;
     memset(g_channel, 0, sizeof g_channel);
     memset(&g_in, 0, sizeof g_in);
@@ -789,9 +792,28 @@ void race_stand(int c, race_standing *o)
     n2_text(d + 0x38, o->name, sizeof o->name);
 }
 
-void race_eye(int c, float *height, float *forward)
+void race_eye(int seat, int c, float *height, float *forward)
 {
-    *height = (float)n2_f32(car(c) + 0x88), *forward = (float)n2_f32(car(c) + 0x8c);
+    uint32_t at = car(c) + (seat ? 0x80 : 0x88);
+    *height = (float)n2_f32(at), *forward = (float)n2_f32(at + 4);
+}
+
+void race_boost(int on, double dt)                       /* own addition: the original's nitro is silent. The rocket's sound, deeper */
+{
+    if (!on && g_boost_loud <= 0)
+        return;
+    if (on && g_boost < 0) {                             /* again and again while all voices are taken */
+        int s = audio_load("Sounds\\Rocket2.wav");
+        g_boost = s < 0 ? -1 : audio_play(s, 1, 0, 0);
+    }
+    g_boost_loud += (float)dt * (on ? 8 : -5), g_boost_loud = g_boost_loud > 1 ? 1 : g_boost_loud;
+    if (g_boost >= 0 && g_boost_loud > 0)
+        audio_volume(g_boost, 0.55f * g_boost_loud), audio_pitch(g_boost, 0.6f + 0.15f * g_boost_loud);
+    else if (g_boost_loud <= 0) {
+        if (g_boost >= 0)
+            audio_stop(g_boost);
+        g_boost = -1, g_boost_loud = 0;
+    }
 }
 
 int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 */

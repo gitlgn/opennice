@@ -156,7 +156,8 @@ static draw_mesh *g_ground, *g_things, *g_sky;
 static int g_shadow_tex = -1;
 static car_model g_car[16];
 
-enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD };
+enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD, VIEW_SEAT /* further back, the own car in sight */ };
+#define ON_CAR (g_view == VIEW_HOOD || g_view == VIEW_SEAT)
 static int g_view, g_follow;
 static int g_w, g_h;
 static int g_cast;                                       /* what throws shadows is drawn: 1 sun, 2 + car for its lamps */
@@ -1118,9 +1119,9 @@ static void camera(draw_view *v, double frame)
         n2d_pose p = pose_at(g_follow, frame);
         memcpy(at, p.pos, 12);
         memcpy(dir, p.rot + 6, 12);
-        if (g_view == VIEW_HOOD) {                       /* the original's camera on the bonnet */
+        if (ON_CAR) {                                    /* the original's camera on the bonnet */
             float up, ahead;
-            race_eye(g_follow, &up, &ahead);
+            race_eye(g_view == VIEW_SEAT, g_follow, &up, &ahead);
             for (i = 0; i < 3; i++)
                 v->eye[i] = p.pos[i] + (g_car[g_follow].info.radius + up) * p.rot[3 + i] + ahead * dir[i];
             memcpy(v->right, p.rot, 12), memcpy(v->up, p.rot + 3, 12), memcpy(v->fwd, dir, 12);
@@ -1348,7 +1349,7 @@ static void make_map(void)                               /* 0x410000: the road a
     free(d), free(s), free(px);
 }
 
-static int with_car(void) { return g_rep && g_play && (g_view == VIEW_CHASE || g_view == VIEW_HOOD); }
+static int with_car(void) { return g_rep && g_play && (g_view == VIEW_CHASE || ON_CAR); }
 
 static void mirror_picture(const draw_view *v, double frame)     /* 0x4218fb, 0x40edac */
 {
@@ -1432,7 +1433,7 @@ static void weapon(const draw_view *v)
             x += (at[k] - v->eye[k]) * v->right[k], y += (at[k] - v->eye[k]) * v->up[k], z += (at[k] - v->eye[k]) * v->fwd[k];
         if (z > 2)
             menu_cross(g_w, g_h, x / (z * v->tan_y * g_w / g_h), y / (z * v->tan_y), 1, g_display_tex);
-    } else if (how == 1 && g_view == VIEW_HOOD)
+    } else if (how == 1 && ON_CAR)
         menu_cross(g_w, g_h, 0, 0, 0, g_display_tex);
 }
 
@@ -1509,7 +1510,7 @@ static void key(HWND h, WPARAM k)
         else if (display_key(k))
             return;
         else if (k == 'V' || k == VK_F1)
-            g_view = g_view == VIEW_CHASE ? VIEW_HOOD : VIEW_CHASE;
+            g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
         else if (k == VK_F12 && g_live == 1) {
             if (ALONE || race_in_pit())
                 g_menu = 1, menu_open(SCREEN_TUNE);
@@ -1864,7 +1865,7 @@ static int start_race(void)
     memset(g_down, 0, sizeof g_down);
     audio_music(music_folder());
     g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0, g_arrow_shown = 0;
-    if (g_view != VIEW_HOOD)
+    if (!ON_CAR)
         g_view = VIEW_CHASE;
     return 1;
 }
@@ -1895,6 +1896,7 @@ static void arcade_result(race_standing *s)              /* sorted by place; lap
 
 static void results(void)
 {
+    race_boost(0, 1);
     log_line("race ends");
     race_standing s[RACE_CARS];
     menu_result r[RACE_CARS];
@@ -1955,6 +1957,7 @@ static void race_time(double dt)
 {
     n2d_pose p;
     int n, i, going = 1;
+    static int boost;
     float t = 1 - expf(-(float)dt * 7);
     g_left += dt * RACE_RATE;
     n = (int)g_left, g_left -= n;
@@ -1964,7 +1967,9 @@ static void race_time(double dt)
         if (ALONE && g_live == 1 && !race_error())
             ghost_step();
         g_nitro = g_nitro ? 1 + ((in.keys & RACE_LAUNCH) != 0) : 0;
+        boost = g_nitro > 1 && in.pedal > 0 && g_live == 1;
     }
+    race_boost(boost, dt);
     arrow_time(dt);
     g_frame = max(g_rep->nframes - 2 + g_left, 0);
     p = pose_at(g_follow, g_frame);
@@ -2000,6 +2005,7 @@ static void dashboard(void)
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
     d.event = ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
+    d.parts = g_display_tex, d.temp = s.heat;
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
@@ -2149,7 +2155,7 @@ static void step(double dt)                              /* time passes */
     } else if ((!g_menu && !g_pause) || (g_menu && g_raced))      /* behind the result the race runs again */
         g_frame += dt * rate(), g_ride += dt * 8;
     if (g_stage && g_play && !g_menu && !g_pause)
-        race_hear(g_rep, min(g_frame, g_rep->nframes - 1), g_follow, g_view == VIEW_CHASE || g_view == VIEW_HOOD, (float)dt);
+        race_hear(g_rep, min(g_frame, g_rep->nframes - 1), g_follow, g_view == VIEW_CHASE || ON_CAR, (float)dt);
     if (g_frame >= (g_rep ? g_rep->nframes - 1 : 0))
         g_frame = 0;
     if (g_level && g_ride >= g_level->nroad)

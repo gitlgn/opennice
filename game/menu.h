@@ -53,7 +53,7 @@ int  menu_mouse(int x, int y, int w, int h, int click);
 void menu_wheel(int lines);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
-typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against; float delta; const char *message; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
+typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
 void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
 typedef struct { float x, y; int kind; } menu_dot;       /* place in the map picture, 0 .. 1; kind 0 other car, 1 out or through, 2 own */
 void menu_map(int w, int h, int tex, const menu_dot *dot, int n);
