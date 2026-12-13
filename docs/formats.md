@@ -177,11 +177,11 @@ after the last point.
 
 ```
 +0   f32 x, y, z     centre-line position
-+12  f32 line        racing line: lateral offset along mat row 0 (the loader sums the
-                     length of pos + line * row0 as the racing-line length; negated when
++12  f32 line        racing line: lateral offset along mat column 0 (the loader sums the
+                     length of pos + line * column 0 as the racing-line length; negated when
                      mirrored ≠ reversed)
 +16  f32 dist        distance from the start line; equals the summed point spacing exactly
-+20  f32 mat[9]      local frame (copied as is; FUN_0042eb80 only rebuilds it in mirror mode)
++20  f32 mat[9]      local frame, columns = right, up, forward (copied as is; FUN_0042eb80 only rebuilds it in mirror mode)
 +56  u16 vis[5]      draw ranges used by FUN_0040e540: first vertex, last vertex,
                      first face, last face, first object. The mesh is stored sorted
                      along the road; the engine draws vertices/faces/objects between the
@@ -254,9 +254,15 @@ A list of names in 32-byte NUL-padded slots, terminated by an empty slot
 
 ### `austria4` and reversed twins
 
-`Austria.SYN` holds a fourth level that no list names: LVL (1300 road points, 4.36 km), TXI, OBI, an empty SND, no TXT, no racing line, speed or curve hints, no reversed twin. `game/data.c` (`fourth`) supplies
-the rest. A reversed twin has the same road points as the forward one, point 0 first and then backwards, rows 0 and 2 of the frame negated, distances summed anew; the mesh may stay as it is when
-the draw ranges are widened by one point to both sides.
+`Austria.SYN` holds a fourth level that no list names: LVL (1300 road points, 4.35 km), TXI, OBI, an empty SND, no TXT, no reversed twin. Road, ground, light, houses and a petrol station are finished; racing line and
+curve hints are 0, there are 105 objects (976 in `austria1`), nothing lies below the mountain road, and the last four road points lie beyond the start line, 88 units on top of the first ones.
+`game/alps4.c` finishes it while it is read (always the same, so that a race over the network agrees; nothing is stored):
+the round is closed; racing line = the rod that bends least between the kerbs; hints 22 points before a curve (1 long, 2 sharp, 3 from 125 degrees on); some 660 trees, bushes, cows and spectators by lot on snow or grass, sorted along
+the road like the original's, with their collisions; pit lane at the petrol station (the computer's cars stop there both ways); tunnels; sounds. Only to be seen: rails and boards on the outer side of curves, the arch of the first track,
+and a grid of 64 units below the mesh that stretches between the roads like a cloth, so that the mountain road stands on a mountain.
+
+A reversed twin has the same road points as the forward one, point 0 first and then backwards, columns 0 and 2 of the frame negated (exact on three tracks), distances summed anew; the mesh may stay as it is when
+the draw ranges are widened by one point to both sides. Boards: `LEINKRAM` u 0.473 to 0.629, v 0.203 to 0.34.
 
 ## `.OIF` objects
 

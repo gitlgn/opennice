@@ -12,6 +12,7 @@ void n2d_set_extra(const char *dir);      /* the imported demo: more files under
 const char *n2d_extra(void);
 /* contents (unpacked, one extra 0 byte at the end) or NULL; free() it */
 uint8_t *n2d_load(const char *path, size_t *size);
+uint8_t *n2d_load_packed(const char *path, size_t *size); /* as it lies in the original, alps4.c not asked */
 uint8_t *n2d_load_file(const char *real_path, size_t *size);   /* any file, !SSM unpacked */
 
 /* ---- images ---- */

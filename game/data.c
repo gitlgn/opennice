@@ -4,6 +4,7 @@
  * file is checked: game files are input like any other. */
 #define _CRT_SECURE_NO_WARNINGS
 #include "data.h"
+#include "alps4.h"
 #include <math.h>
 #include <io.h>
 #include <stdio.h>
@@ -128,118 +129,14 @@ uint8_t *n2d_load_file(const char *path, size_t *size)
     return o;
 }
 
-/* ---- the fourth track of Austria: in the original's archive, but in none of its lists and not finished ---- */
-enum { ROAD4 = 1300 };                                   /* its road points */
-static const int tunnel4[3][2] = {{403, 532}, {645, 690}, {1198, 1238}};         /* not marked in the original */
-
-static uint8_t *load_plain(const char *path, size_t *size);
-static void turn_around(uint8_t *b, size_t n)            /* LVL: the same road the other way, as the other tracks' twins have it */
-{
-    uint32_t nv = le16(b), nf = le16(b + 2), nr = le16(b + 4), no = le16(b + 6), ns = le16(b + 8), i, k;
-    uint8_t *road, *shade, *old;
-    size_t need = 12 + 16 * (size_t)nv + 48 * (size_t)nf + 76 * (size_t)nr + 56 * (size_t)no + 2 * (size_t)ns;
-    float dist = 0;
-    if (nr < 8 || n < need || (old = malloc(78 * (size_t)nr)) == NULL)
-        return;
-    road = b + 12 + 16 * nv + 48 * nf, shade = le16(b + 10) && n >= need + 2 * nr ? b + need : NULL;
-    memcpy(old, road, 76 * (size_t)nr);
-    if (shade)
-        memcpy(old + 76 * (size_t)nr, shade, 2 * (size_t)nr);
-    for (i = 0; i < nr; i++) {
-        uint32_t from = (nr - i) % nr;
-        uint8_t *p = road + 76 * i;
-        float f[14], was[3];
-        memcpy(p, old + 76 * from, 76), memcpy(f, p, sizeof f);
-        if (i) {
-            memcpy(was, p - 76, 12);
-            dist += sqrtf((f[0] - was[0]) * (f[0] - was[0]) + (f[1] - was[1]) * (f[1] - was[1]) + (f[2] - was[2]) * (f[2] - was[2]));
-        }
-        f[4] = dist;
-        for (k = 0; k < 3; k++)                          /* right and forward turn round, up stays */
-            f[5 + k] = -f[5 + k], f[11 + k] = -f[11 + k];
-        memcpy(p, f, sizeof f);
-        for (k = 1; k < 3 && from > 1 && from + 2 < nr; k++) {            /* a vertex now belongs to the segment on the other side of its point */
-            const uint8_t *q = old + 76 * (k == 1 ? from - 1 : from + 1) + 56;
-            int e;
-            for (e = 0; e < 4; e++)
-                if (e & 1 ? le16(q + 2 * e) > le16(p + 56 + 2 * e) : le16(q + 2 * e) < le16(p + 56 + 2 * e))
-                    memcpy(p + 56 + 2 * e, q + 2 * e, 2);
-        }
-        if (shade)
-            memcpy(shade + 2 * i, old + 76 * (size_t)nr + 2 * from, 2);
-    }
-    free(old);
-}
-
-static uint8_t *own_sounds(int back, size_t *size)       /* SND: the original's is empty. Wind outside, the tunnels' echo, birds and a farm */
-{
-    enum { POINTS = 14, ZONES = 7 };
-    static const short bird[4] = {1, 7, 8, 7};           /* Bauerhof, Voegel1, Voegel2 of Sounds.txt */
-    size_t n;
-    uint8_t *b = load_plain("Austria\\austria4.LVL", &n), *out = calloc(1, 8 + 20 * POINTS + 8 * ZONES);
-    uint32_t road = b ? 12 + 16 * (uint32_t)le16(b) + 48 * (uint32_t)le16(b + 2) : 0;
-    int i, k, np = 0, nz = 0, from = 0;
-    if (!b || !out || le16(b + 4) != ROAD4 || road + 76u * ROAD4 > n) {
-        free(b), free(out);
-        return NULL;
-    }
-    for (i = 0; i < POINTS; i++) {
-        int at = 40 + i * (ROAD4 - 60) / POINTS;
-        float p[3];
-        short s[4] = {220, 22, 999, bird[i & 3]};
-        for (k = 0; k < 3 && !(at >= tunnel4[k][0] - 20 && at < tunnel4[k][1] + 20); k++)
-            ;
-        if (k < 3)
-            continue;
-        memcpy(p, b + road + 76 * at, 12), p[0] += i & 1 ? 90.0f : -90.0f, p[1] += 60;
-        memcpy(out + 8 + 20 * np, p, 12), memcpy(out + 8 + 20 * np + 12, s, 8), np++;
-    }
-    for (k = 0; k < ZONES; k++) {                        /* open, tunnel, open ... */
-        int in = k & 1, to = k / 2 < 3 ? tunnel4[k / 2][in] : ROAD4;
-        short z[4] = {(short)(back ? (to == ROAD4 ? 0 : ROAD4 - to + 1) : from), (short)(back ? ROAD4 - 1 - (from ? from : 0) : to - 1), (short)(in ? -1 : 10), 0};
-        memcpy(out + 8 + 20 * np + 8 * nz++, z, 8);
-        from = to;
-    }
-    out[0] = (uint8_t)np, out[2] = (uint8_t)nz, *size = 8 + 20 * (size_t)np + 8 * (size_t)nz;
-    free(b);
-    return out;
-}
-
-static uint8_t *fourth(const char *name, size_t *size)   /* files of austria4 and of its twin Rustria4 */
-{
-    int back = (*name | 32) == 'r';
-    char path[40];
-    uint8_t *b;
-    if (_strnicmp(name + 1, "ustria4.", 8))
-        return NULL;
-    if (!_stricmp(name + 9, "snd"))
-        return own_sounds(back, size);
-    if (!_stricmp(name + 9, "txt")) {
-        int k, n = 0;
-        if ((b = malloc(96)) == NULL)
-            return NULL;
-        n = snprintf((char *)b, 96, "#TUNN\r\n");
-        for (k = 0; k < 3; k++)
-            n += snprintf((char *)b + n, 96 - (size_t)n, "%d,%d\r\n", back ? ROAD4 - tunnel4[2 - k][1] + 1 : tunnel4[k][0], back ? ROAD4 - tunnel4[2 - k][0] + 1 : tunnel4[k][1]);
-        *size = (size_t)n;
-        return b;
-    }
-    snprintf(path, sizeof path, "Austria\\austria4.%.3s", name + 9);
-    b = load_plain(path, size);
-    if (b && back && !_stricmp(name + 9, "lvl") && *size > 12)
-        turn_around(b, *size);
-    return b;
-}
-
 uint8_t *n2d_load(const char *path, size_t *size)
 {
     size_t dummy;
-    if (!_strnicmp(path, "Austria\\", 8) && ((path[8] | 32) == 'a' || (path[8] | 32) == 'r') && strlen(path) == 20 && path[15] == '4')
-        return fourth(path + 8, size ? size : &dummy);
-    return load_plain(path, size);
+    uint8_t *b = _strnicmp(path, "Austria\\", 8) ? NULL : alps4_file(path + 8, size ? size : &dummy);
+    return b ? b : n2d_load_packed(path, size);
 }
 
-static uint8_t *load_plain(const char *path, size_t *size)
+uint8_t *n2d_load_packed(const char *path, size_t *size)
 {
     char dir[200], full[520];
     const char *name = strrchr(path, '\\'), *leaf;
@@ -523,6 +420,8 @@ n2d_level *n2d_level_load(const char *track, const char *full)
     for (i = 0; i < l->nshadow; i++, off += 2)
         l->shadow[i] = (int16_t)le16(b + off) / 256.0f;
     l->mirrored = mirrored, l->swapped = mirrored != ((level[0] & ~32) == 'R');
+    if (!_stricmp(level + 1, "ustria4"))
+        alps4_ground(l);
     if (mirrored)
         mirror(l);
     for (i = 0; i < l->nroad && l->swapped; i++)
