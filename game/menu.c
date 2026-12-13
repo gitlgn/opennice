@@ -743,7 +743,7 @@ static void fame_rows(void)
 enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
-static int g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
+static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
 
 static void driver_name(int d, char *out, int size)
 {
@@ -822,7 +822,7 @@ int menu_special(void)
     return klass;
 }
 
-void menu_new_career(void) { career_new(g_new_races, g_new_driver); }
+void menu_new_career(void) { career_new(g_new_races, g_new_driver, g_new_ko); }
 void menu_after_career(void) { g_after_career = 1; }
 
 static void money_row(void)
@@ -833,12 +833,18 @@ static void money_row(void)
     g_row[g_nrow - 1].does = 1;
 }
 
+static const char *mode_name(int ko) { return ko ? T("knock-out: the last one is out", "Knock Out: der Letzte fliegt raus") : T("points", "Punkte"); }
+#define KO_HELP T("Seven races, after each the last one leaves the championship; 1 to 3 go up", "Sieben Rennen, nach jedem ist der Letzte drau\xdf" "en; Platz 1 bis 3 steigt auf")
+
 static void career_new_rows(void)
 {
     if (g_new_driver < 0)
         g_new_driver = g_car_game.on ? g_car_game.driver : rand() % career_drivers();
     driver_row(&g_new_driver);
     snprintf(value(T("Races in a season", "Rennen pro Saison"), &g_new_races, 4, 16, 1, 0, T("For each of the three championships", "F\xfcr jede der drei Meisterschaften"))->shown, 64, "%d", g_new_races);
+    snprintf(value(T("Championship", "Meisterschaft"), &g_new_ko, 0, 1, 1, 0, g_new_ko ? KO_HELP : T("All drivers stay to the end; you can change this for every season in the standings", "Alle fahren bis zum Schluss; in der Tabelle l\xe4sst sich das f\xfcr jede Saison \xe4ndern"))->shown, 64, "%s", mode_name(g_new_ko));
+    if (g_new_ko)
+        snprintf(g_row[g_nrow - 2].shown, 64, "7");
     go(T("Start the career", "Karriere starten"), GO_DO + MENU_CARNEW, g_car_game.on ? T("This ends the running career!", "Damit endet die laufende Karriere!") : T("Goal: win all twelve keys, four in each class of cars", "Ziel: alle zw\xf6lf Schl\xfcssel, vier in jeder Fahrzeugklasse"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
@@ -861,7 +867,10 @@ static void career_rows(void)
     menu_career();
     m = career_mine();
     snprintf(race, sizeof race, T("Start race %d", "Rennen %d starten"), c->next + 1);
-    snprintf(help[1], sizeof help[1], T("Race %d of %d in this season", "Rennen %d von %d in dieser Saison"), c->next + 1, g_car_game.races);
+    if (c->ko)
+        snprintf(help[1], sizeof help[1], T("Race %d of 7, knock-out: the last of the %d drivers is out of the championship", "Rennen %d von 7, Knock Out: der Letzte der %d Fahrer fliegt aus der Meisterschaft"), c->next + 1, career_left(c));
+    else
+        snprintf(help[1], sizeof help[1], T("Race %d of %d in this season", "Rennen %d von %d in dieser Saison"), c->next + 1, career_races(c));
     snprintf(text, sizeof text, "%.40s, %s", g_levels[g_set.track].title, sky_name(g_set.weather));
     if (m)
         start(race, GO_DO + MENU_CARRACE, help[1], text);
@@ -1015,9 +1024,14 @@ static void season_rows(void)
                     go(label[i - 1], DO_TALK, T("Enter: Eddi tells you about this driver", "Enter: Eddi erz\xe4hlt dir etwas \xfc" "ber diesen Fahrer"));
                 else
                     info(label[i - 1], "");
-                snprintf(g_row[g_nrow - 1].shown, 64, T("%d points   %.40s", "%d Punkte   %.40s"), c->points[k], k && at >= 0 ? g_cars[at].title : "");
+                snprintf(g_row[g_nrow - 1].shown, 64, c->out[k] ? T("out, %d points   %.30s", "raus, %d Punkte   %.30s") : T("%d points   %.40s", "%d Punkte   %.40s"), c->points[k], k && at >= 0 ? g_cars[at].title : "");
                 g_row[g_nrow - 1].does = !k && g_row[g_nrow - 1].kind == ROW_INFO;
             }
+    g_ko = c->ko;
+    if (!g_after_career && !c->next)
+        snprintf(value(T("Mode", "Modus"), &g_ko, 0, 1, 1, 0, KO_HELP)->shown, 64, "%s", mode_name(g_ko));
+    else if (!g_after_career)
+        info(T("Mode", "Modus"), mode_name(g_ko));
     if (!g_after_career)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Points for places 1 to 6: 10, 6, 4, 3, 2, 1", "Punkte f\xfcr Platz 1 bis 6: 10, 6, 4, 3, 2, 1"));
 }
@@ -1442,6 +1456,8 @@ static int change(int dir)
         g_set.paint = 0;
     if (r->value == &g_pick_own && n < g_nown)
         g_car_game.use[g_class] = g_own[n], career_save();
+    if (r->value == &g_ko)
+        career_mode(n);
     if (r->value == &g_pick_driver)
         career_driver(n);
     if (r->value == &g_deal_class)

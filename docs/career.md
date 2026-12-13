@@ -38,6 +38,21 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   A variant is added by the code after a race (0x487000 -> 0x496f60) outside multiplayer (0x659028); the list is kept in `strecken.sav` (name stored backwards, 0x496e10). So: what was driven in the career
   becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opeNice2 leaves all tracks free everywhere.
 
+## Knock-out championship
+
+A kind of championship (data field `KnockOut`, names like "Knock Out - Modus", also with weapons and "3x"). After a race the driver on place 8 - races driven is marked as out
+(standings entry +0xd0, n2_std 0x4687b9..0x468874); out drivers are left out of the next field. In the "3x" kinds (flag 0x65902a) one leaves after every third race only. When the player
+himself is out, `KnockOutKO` = "Aus" opens the dialog `KOGameOver` (0x47c2f6..0x47c371).
+
+opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
+(1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows. "3x" is not there.
+
+## Weapons and accessories
+
+In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same. In the career of n2_std they are goods: table
+`Tuningteile` has 3 accessories, 13 attack and 4 defence systems with price (2000 to 25000), ammunition and price of ammunition. Not built yet; how n2_std hands the bought ones to
+a race is not traced.
+
 ## Fox hunting
 
 Engine mode 5 (n2_arc has it, only n2_std's menus offer it). The car on grid position 1 is the fox (0x4ab88c); the others may start when the race clock passes 15 s (0x41fbe5). While the
@@ -72,4 +87,4 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
-* Missing: knock-out, race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: weapons to buy, race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

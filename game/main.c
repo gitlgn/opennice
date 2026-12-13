@@ -1792,6 +1792,7 @@ static void ghost_step(void)                             /* after each step of t
     g_delta = (float)(now - g_ghost_from - g_near) / RACE_RATE;
 }
 
+static int g_driver_of[8];                               /* career: the driver of each car */
 static int g_lap_points, g_lap_seen;                     /* career: points of the player's laps so far, the lap that runs */
 
 static void count_laps(void)                             /* every lap pays by the place at its end */
@@ -1800,7 +1801,7 @@ static void count_laps(void)                             /* every lap pays by th
     race_stand(0, &s);
     if (g_lap_seen >= 0 && (s.lap > g_lap_seen || s.finished)) {
         if (g_lap_seen >= 1)
-            g_lap_points += 9 - s.place;
+            g_lap_points += g_rep->ncars + 1 - s.place;
         g_lap_seen = s.finished ? -1 : s.lap;
     }
 }
@@ -1891,16 +1892,23 @@ static int start_race(void)
     if (g_event == 4 || (g_event == 5 && g_hunt)) {
         const career_class *c = &g_car_game.c[g_class];
         const career_car *m = career_mine();
-        for (k = 1, o.ncars = 8; k < 8; k++)
+        int d;
+        for (d = 1, o.ncars = 1, g_driver_of[0] = 0; d < 8; d++) {
+            if (g_event == 4 && c->out[d])               /* knocked out */
+                continue;
+            k = o.ncars++, g_driver_of[k] = d;
             for (i = 0; i < g_ncars; i++)
-                if (!_stricmp(g_cars[i].dir, c->rival[k]))
+                if (!_stricmp(g_cars[i].dir, c->rival[d]))
                     snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir), o.car[k].paint = menu_paint(i, rand() % menu_paints(i));
-        for (k = 0; k < 8; k++)
-            o.grid[k] = c->grid[k], snprintf(o.name[k], sizeof o.name[k], "%.17s", strcmp(c->name[k], "-") ? c->name[k] : "");
+            snprintf(o.name[k], sizeof o.name[k], "%.17s", strcmp(c->name[d], "-") ? c->name[d] : "");
+        }
+        for (k = 0; k < o.ncars; k++)                    /* as the last race ended, without gaps */
+            for (d = 0, o.grid[k] = 1; d < o.ncars; d++)
+                o.grid[k] += c->grid[g_driver_of[d]] < c->grid[g_driver_of[k]];
         memcpy(o.part, m->part, sizeof o.part), memcpy(o.wear, m->wear, sizeof o.wear);
         o.items = o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         g_lap_points = g_lap_seen = 0;
-        log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, g_car_game.races, g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
+        log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, career_races(c), g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
     }
     if (g_event == 5 && g_hunt) {
         for (k = 0; k < 8; k++)
@@ -1994,24 +2002,22 @@ static void keep_wear(void)
     }
 }
 
-static void career_result(const race_standing *s)        /* sorted by place; lap: which car */
+static void career_result(const race_standing *s, int n)        /* sorted by place; lap: which car */
 {
-    int place[8], i, out = 0;
-    const char *name[8];
-    career_car *m = career_mine();
-    for (i = 0; i < 8; i++)
-        place[s[i].lap] = i + 1, name[s[i].lap] = s[i].name, out = s[i].lap ? out : s[i].wrecked;
+    int place[8] = {0}, i, out = 0;
+    const char *name[8] = {0};
+    for (i = 0; i < n; i++)
+        place[g_driver_of[s[i].lap]] = i + 1, name[g_driver_of[s[i].lap]] = s[i].name, out = s[i].lap ? out : s[i].wrecked;
     if (g_given_up) {                                    /* the last one */
         for (i = 1; i < 8; i++)
             place[i] -= place[i] > place[0];
-        place[0] = 8, out = 2;
+        place[0] = n, out = 2;
     }
-    (void)m;
     keep_wear();
     i = g_car_game.money;
     career_done(place, name, g_lap_points, g_laps, out, (int)(g_laps * g_lap_km + 0.5f));
     menu_after_career();
-    log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, skill %d", place[0], out, g_lap_points, g_laps * 8, i, g_car_game.money, g_car_game.skill);
+    log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, skill %d", place[0], out, g_lap_points, g_laps * n, i, g_car_game.money, g_car_game.skill);
 }
 
 static void results(void)
@@ -2028,8 +2034,8 @@ static void results(void)
     qsort(s, (size_t)n, sizeof *s, by_place);
     if (g_event == 3 && n == 8)
         arcade_result(s);
-    if (g_event == 4 && n == 8)
-        career_result(s);
+    if (g_event == 4)
+        career_result(s, n);
     if (g_hunt) {
         float lost, wait;
         int won;
@@ -3044,7 +3050,7 @@ int main(int argc, char **argv)
         if (g_event == 3 && !g_arc.on && menu_new_arcade())
             return 1;
         if (g_event == 4 && !g_car_game.on)
-            career_new(4, 0), career_buy(car ? car : "CAT", 0);
+            career_new(4, 0, getenv("N2_KO") != NULL), career_buy(car ? car : "CAT", 0);
         if (!start_race())
             return 1;
         g_view = seen;

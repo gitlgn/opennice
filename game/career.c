@@ -84,6 +84,17 @@ char *career_money(char *s, int n)
     return s;
 }
 
+static int career_races2(const career_class *c, int races) { return c->ko ? 7 : races; }
+int career_races(const career_class *c) { return career_races2(c, g_car_game.races); }
+
+int career_left(const career_class *c)
+{
+    int k, n = 0;
+    for (k = 0; k < 8; k++)
+        n += !c->out[k];
+    return n;
+}
+
 /* ---- file ---- */
 void career_save(void)
 {
@@ -102,7 +113,11 @@ void career_save(void)
         fprintf(f, "C;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed);
         for (k = 0; k < 8; k++)
             fprintf(f, "D;%d;%d;%s;%s\n", c->points[k], c->grid[k], c->rival[k][0] ? c->rival[k] : "-", c->name[k][0] ? c->name[k] : "-");
-        for (k = 0; k < g->races; k++)
+        fprintf(f, "K;%d", c->ko);
+        for (k = 0; k < 8; k++)
+            fprintf(f, ";%d", c->out[k]);
+        fputc('\n', f);
+        for (k = 0; k < career_races(c); k++)
             fprintf(f, "R;%s;%s;%d\n", c->plan[k].dir, c->plan[k].level, c->plan[k].weather);
     }
     for (i = 0; i < g->ncar; i++) {
@@ -143,8 +158,12 @@ int career_load(const char *file, const char *dir)
                    && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1) && in(g.skill, 0, 100);
         else if (*line == 'C' && ++cls < 3) {
             career_class *c = &g.c[cls];
-            good = sscanf(line, "C;%d;%d;%d;%d", &c->league, &c->next, &c->season, &c->placed) == 4 && in(c->league, 0, 3) && in(c->next, 0, g.races - 1);
+            good = sscanf(line, "C;%d;%d;%d;%d", &c->league, &c->next, &c->season, &c->placed) == 4 && in(c->league, 0, 3) && in(c->next, 0, 15);
             d = r = 0;
+        } else if (*line == 'K' && in(cls, 0, 2)) {
+            career_class *c = &g.c[cls];
+            int *o = c->out;
+            good = sscanf(line, "K;%d;%d;%d;%d;%d;%d;%d;%d;%d", &c->ko, o, o + 1, o + 2, o + 3, o + 4, o + 5, o + 6, o + 7) == 9 && !o[0];
         } else if (*line == 'D' && in(cls, 0, 2) && d < 8) {
             career_class *c = &g.c[cls];
             good = sscanf(line, "D;%d;%d;%31[^;];%19[^;]", &c->points[d], &c->grid[d], c->rival[d], c->name[d]) == 4 && in(c->grid[d], 1, 8);
@@ -166,13 +185,13 @@ int career_load(const char *file, const char *dir)
         else if (*line == 'S')
             good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 2) && in(g.where.weather, 0, 7);
         else if (*line == 'E')
-            end = d == 8 && r == g.races && cls == 2;
+            end = d == 8 && cls == 2;
         else
             good = 0;
     }
     fclose(f);
     for (i = 0; i < 3; i++)
-        good = good && in(g.use[i], -1, g.ncar - 1);
+        good = good && in(g.use[i], -1, g.ncar - 1) && g.c[i].next < career_races2(&g.c[i], g.races) && g.c[i].plan[career_races2(&g.c[i], g.races) - 1].dir[0];
     while (good && g.driver < 0) {                       /* a file from before the figures: one that no rival has */
         g.driver = rand() % table_rows("FahrerDB"), table_text("FahrerDB", g.driver, "Vorname", first, sizeof first);
         for (i = 0; i < 24; i++)
@@ -220,7 +239,8 @@ static void season(int cls)
     career_class *c = &g_car_game.c[cls];
     int i, k, n = 0, list[64], used[64] = {0}, nlev = g_nlevels < 64 ? g_nlevels : 64;
     c->next = c->placed = 0, c->season++;
-    for (i = 0; i < g_car_game.races && nlev; i++) {     /* every track once before one comes again */
+    memset(c->out, 0, sizeof c->out), memset(c->plan, 0, sizeof c->plan);
+    for (i = 0; i < career_races(c) && nlev; i++) {     /* every track once before one comes again */
         do
             k = rand() % nlev;
         while (used[k] > i / nlev);
@@ -250,14 +270,24 @@ static void season(int cls)
     }
 }
 
-void career_new(int races, int driver)
+void career_mode(int ko)
+{
+    career_class *c = &g_car_game.c[g_class];
+    if (c->next || !c->ko == !ko)
+        return;
+    c->ko = ko, c->season--;
+    season(g_class);                                     /* other races, so a new plan */
+    career_save();
+}
+
+void career_new(int races, int driver, int ko)
 {
     career_game *g = &g_car_game;
     int i;
     memset(g, 0, sizeof *g);
     g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->skill = 30, g->sponsor = -1, g->driver = driver;
     for (i = 0; i < 3; i++)
-        g->use[i] = -1, season(i);
+        g->use[i] = -1, g->c[i].ko = ko, season(i);
     g_class = 0, g_career_nnews = 0;
     career_clip("SpStartMSchaft");
     career_save();
@@ -280,8 +310,10 @@ int career_standing(int d)
 {
     const career_class *c = &g_car_game.c[g_class];
     int k, s = 1;
+    if (c->out[d])
+        return c->out[d];
     for (k = 0; k < 8; k++)
-        s += k != d && (c->points[k] > c->points[d] || (c->points[k] == c->points[d] && c->grid[k] < c->grid[d]));
+        s += k != d && !c->out[k] && (c->points[k] > c->points[d] || (c->points[k] == c->points[d] && c->grid[k] < c->grid[d]));
     return s;
 }
 
@@ -524,7 +556,7 @@ static void season_end(career_class *c)
     if (g->sponsor >= 0) {
         career_sponsor o;
         career_offer(g->sponsor, &o);
-        if (place <= o.standing && c->placed * 100 >= o.share * g->races) {
+        if (place <= o.standing && c->placed * 100 >= o.share * career_races(c)) {
             g->money += o.bonus;
             snprintf(s, sizeof s, T("%s pays the contract bonus: %s $", "%s zahlt die Vertragspr\xe4mie: %s $"), o.name, career_money(a, o.bonus));
             news(s);
@@ -564,16 +596,19 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     career_class *c = &g->c[g_class];
     career_car *m = career_mine();
     char s[96], a[24];
-    int k, p = place[0], won;
-    double pot = constant(prize[g_class]) / (g->races + constant("RENNENPLUS")) * laps / 3 * career_prize(c->league);
+    int k, p = place[0], won, n = career_left(c), last = 0;
+    double pot = constant(prize[g_class]) / (career_races(c) + constant("RENNENPLUS")) * laps / 3 * career_prize(c->league);
     g_career_nnews = 0;
-    won = out == 2 ? 0 : (int)(pot * lap_points / (laps * 36.0));
+    won = out == 2 ? 0 : (int)(pot * lap_points / (laps * n * (n + 1) / 2.0));
     g->money += won;
     snprintf(s, sizeof s, T("Prize money: %s $, %d points", "Preisgeld: %s $, %d Punkte"), career_money(a, won), score[p - 1]);
     news(s);
     if (m)
         m->km += km;
     for (k = 0; k < 8; k++) {
+        if (!place[k])
+            continue;
+        last = place[k] == n ? k : last;
         c->points[k] += score[place[k] - 1], c->grid[k] = place[k];
         snprintf(c->name[k], sizeof c->name[k], "%s", name[k]);
     }
@@ -586,12 +621,20 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
         if (k)
             snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, k)), news(s);
     }
-    g->skill += p == 1 ? 10 : p < 4 ? 4 : p > 5 ? -8 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
+    g->skill += p == 1 ? 10 : p == n || p > 5 ? -8 : p < 4 ? 4 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
     g->skill = g->skill < 0 ? 0 : g->skill > 100 ? 100 : g->skill;
-    place_clip(p, out);
+    if (c->ko) {                                         /* 0x4687b9 */
+        c->out[last] = n;
+        snprintf(s, sizeof s, last ? T("%s is out of the championship", "%s fliegt aus der Meisterschaft") : "KNOCK OUT!", c->name[last]);
+        news(s);
+    }
+    if (c->out[0] > 3)
+        career_answer("KOGameOver");
+    else
+        place_clip(p, out);
     if (c->next & 1)
         offer();
-    if (++c->next >= g->races)
+    if (++c->next >= career_races(c) || c->out[0])
         season_end(c), season(g_class);
     career_save();
 }

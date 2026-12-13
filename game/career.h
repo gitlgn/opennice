@@ -13,6 +13,7 @@ typedef struct {
     int points[8], grid[8];                              /* driver 0 is the player */
     char rival[8][32], name[8][20];
     career_race plan[16];
+    int ko, out[8];                                      /* knock-out: the last of every race is out; out: the place he got, 0 = still in */
 } career_class;
 typedef struct {
     int on, races, money, skill, sponsor, keys, use[3];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none */
@@ -32,7 +33,10 @@ extern int g_career_nnews;
 
 int  career_load(const char *file, const char *game_dir);              /* 0 = the career is not possible: no nice_2.dat */
 int  career_possible(void);
-void career_new(int races, int driver);
+void career_new(int races, int driver, int ko);
+int  career_races(const career_class *c);                /* of the season */
+int  career_left(const career_class *c);                 /* drivers still in */
+void career_mode(int ko);                                /* before the first race of a season */
 int  career_drivers(void);
 void career_driver(int driver);                          /* another figure; a rival who had it takes the old one */
 int  career_who(int k);                                  /* driver k of the class: row of FahrerDB, -1 = unknown */
@@ -57,7 +61,7 @@ career_car *career_mine(void);                           /* the car for the clas
 int  career_strength(void);
 double career_prize(int league);                         /* factor of the prize money */
 int  career_standing(int driver);                        /* from 1 */
-/* the race is over: places from 1, names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
+/* the race is over: places from 1 (0 = was not there any more), names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);
 int  career_special(char *name, int size, int *klass);   /* the prize money of the race on offer, 0 = none */
 int  career_hunt(void);                                  /* the race on offer is a fox hunt, 2 = with weapons */
