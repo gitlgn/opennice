@@ -110,17 +110,29 @@ and `Input\Device` **[i]** layout from a stored value.
   | +6 | race type chosen at sign-up (0x479cd0; type race / class race) |
   | +8 | number of unlockable cars (0x4726d0) |
   | +0xa | level (0x47bd60; race index / races per level, 0 Rookie .. 3 Master) |
-  | +0xc | races finished in the top 4 so far (0x4726dc); unlocks the cars |
+  | +0xc | races finished as 1st to 3rd so far (0x4726dc); unlocks the cars |
   | +0xe | score (0x47bd58, stored as 16 bit) |
   | 0xba0 bytes | 8 driver records of 0x174 (0x4c5b2c); +0x92 finishing position, +0x170 points of the level, +0x172 placement |
   | plan length x 80 | race plan (0x477ed0); +0x48 done flag, +0x4c race conditions |
-  | count x 20 | unlock records (0x472998): +0xc car, +0xe top-4 races needed, +0x10 unlocked |
+  | count x 20 | unlock records (0x472998): +0xc car, +0xe such races needed, +0x10 unlocked |
   | 12 dwords | cars per class (0x472698) |
 
   After a race (0x405bf2..0x405d10) the points for the position (table 0x46b11c) are added to every
-  driver and to the score. When a level is complete, a placement of 5th or worse ends the game
-  (0x405c77), otherwise points and placements are reset and the next level starts; finishing the last
-  race of the plan ends the game as won. A top-4 finish (0x405cbb) can unlock new cars.
+  driver and to the score. When a level is complete, a placement of 4th or worse ends the game
+  (0x405c77: the value counts from 1 and must be below 4), otherwise points and placements are reset and the next level starts; finishing the last
+  race of the plan ends the game as won. A finish among the first three (0x405cbb) can unlock
+  new cars. Points for places 1..6: 10, 6, 4, 3, 2, 1 (the table's entry 0 is the last Hall of Fame score). Equal points: the player first (0x408de5).
+
+  Further rules **[v]**, all ported in game/arcade.c:
+  * Race plan 0x407310: 4 x races per level; scenario, then track, among the least used ones by lot (0x4076a0). Conditions by lot from 14 entries (0x46b448: 8 x day, then
+    morning, night, rain, fog, evening, snow), each again when all have been used; no snow on Austral, Egypt, Hawaii, Arizona, AustKang (0x407240).
+  * The player chooses among the next three open races (0x4051a6). Track mode: as many of normal, mirrored, reversed, both as the level allows (0x40573d).
+  * Opponents' strength at least 40, 60, 80, 90 % by level, at most 100 (0x4051f0); the start grid is the finishing order of the race before, in the first race 1 to 8.
+  * Opponents 0x405d70: type race = the player's car; class race = by lot among the won cars of the player's class, two places up and down in the order of winning, evenly.
+    Weapons only when the player's car is of class 9 (0x405d92).
+  * Cars 0x406e70: in each class the weakest first (best torque x speed of the curve, +0x124, over +0x134 + 0.5, over +0x138); the classes take turns, the one with most cars
+    first. Car i of n needs x^2 * plan / (2 - x^2) good races, x = i / n.
+  * Only a finished game enters the Hall of Fame (0x405d34), not a game over.
 * `Arcade\HiScore.d8a` (0x408fd0 / 0x409070): 10 x {char[20] name, i32 score} + u32 checksum
   (per dword: `acc = rol(acc ^ 0x734c315d, 7) + dword`, 0x408f90); bad checksum = built-in table **[v]**.
 * Ghosts: `Ghosts\<track>\<name>#<n>Lap.rpy`, `...#<laps>#<n>Race.rpy` (0x46d834); replays

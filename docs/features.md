@@ -54,7 +54,8 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Single race | yes |
 | Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | no |
 | Training, time attack with ghost | yes: best lap (endless training) and best race, ghosts of the own car or the best of all cars; a saved original ghost cannot be loaded |
-| Arcade game with weapons, death match | no |
+| Arcade game: 4 levels, points, cars to win, weapons in class 9, Hall of Fame | yes, without mirrored tracks |
+| Death match | no |
 | All-class race | yes: "all classes" for the opponents |
 | Multiplayer up to 8 | no, to be designed anew |
 | Tracks the other way round (n2_arc) | yes, all 30; mirrored tracks no |

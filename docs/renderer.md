@@ -32,6 +32,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `menu.c` | menus, settings file |
 | `demo.c` | import of the 1998 demo's cars |
 | `record.c` | best laps |
+| `arcade.c` | rules, saved game and Hall of Fame of the arcade game |
 | `ghost.c` | ghosts of training and time attack |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
@@ -79,6 +80,14 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 * `replays\*.n2r`: header `own_head`, then the arrays of `n2d_replay` as they are (`data.c`), 60 frames a second with weapons, sounds and weather, about 1 MB for a car
   and minute. Files can come from others, so sizes and indices are checked when reading.
 * For checks: `--home folder` (best laps and replays of that folder, results as text; laps of the computer driver count), `--set name=number` (as in `opennice2.ini`).
+
+## Arcade game
+
+* `arcade.c` follows n2_arc; rules and addresses in docs/menus.md section 2. `opennice2.arc` beside the program keeps the running game (written after every race) and the
+  ten best; a damaged file is not used. The first ten names and the cars' power come from the player's own `n2_arc.exe` and car files (`race_fame`, `race_power`).
+* Differences: mirrored tracks are missing, so the first choice of direction (reversed) comes in the third level, where the original has it too; giving up a race counts as
+  the last place; starting a race again is not offered. Closing the program during a race: that race is not counted. The demo's two extra cars do not take part.
+* For checks: `--arcade N` plays N whole games by lot without races; `--event 3 --race S` lets the computer drive the next race of the saved (or a new) game.
 
 ## Training, time attack, ghosts
 
@@ -322,7 +331,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
+Career, mirrored tracks, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

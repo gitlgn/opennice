@@ -32,6 +32,15 @@ int n2_heap_commit(uint32_t a, uint32_t n)
 
 uint8_t *n2_load_file(const char *path, size_t *size) { return n2d_load(path, size); }
 
+static int fresh_memory(void)                             /* the engine's address space, all zero */
+{
+    if (!n2_base && (n2_base = VirtualAlloc(NULL, SPACE, MEM_RESERVE, PAGE_READWRITE)) == NULL)
+        return 0;
+    VirtualFree(n2_base, SPACE, MEM_DECOMMIT);
+    return VirtualAlloc(n2_base + IMAGE, IMAGE_END - IMAGE, MEM_COMMIT, PAGE_READWRITE) != NULL
+        && VirtualAlloc(n2_base + SCRATCH, 0x8000, MEM_COMMIT, PAGE_READWRITE) != NULL;
+}
+
 static const char *load_program(const char *dir)         /* the original's constant tables: from the player's own n2_arc.exe */
 {
     char path[300];
@@ -513,11 +522,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     memset(&g_feel, 0, sizeof g_feel);
     if (o->ncars < 1 || o->ncars > RACE_CARS)
         return g_error = "wrong number of cars";
-    if (!n2_base && (n2_base = VirtualAlloc(NULL, SPACE, MEM_RESERVE, PAGE_READWRITE)) == NULL)
-        return g_error = "not enough memory";
-    VirtualFree(n2_base, SPACE, MEM_DECOMMIT);           /* everything back to zero */
-    if (!VirtualAlloc(n2_base + IMAGE, IMAGE_END - IMAGE, MEM_COMMIT, PAGE_READWRITE)
-        || !VirtualAlloc(n2_base + SCRATCH, 0x8000, MEM_COMMIT, PAGE_READWRITE))
+    if (!fresh_memory())
         return g_error = "not enough memory";
     __try {
         g_error = set_up(dir, o);
@@ -709,6 +714,44 @@ void race_tune(int spring, int gears, int tyres)
         return;
     tune(spring, gears, tyres);
     n2_car_constants(0);
+}
+
+int race_power(const char *dir, const char *code, int *power)        /* 0x406f02..0x406f93 */
+{
+    static int n;
+    static struct { char code[13]; int power; } car_power[64];
+    int i, k;
+    if (!n) {
+        if (!fresh_memory() || load_program(dir))
+            return 0;
+        n2_heap_reset();
+        n = load_cars(dir);
+        for (i = 0; i < n; i++) {
+            uint32_t t = N2_CAR_TYPES + 512u * (uint32_t)i;
+            float most = 0, p;
+            for (k = 0; k < 16; k++)
+                if ((p = (float)(n2_f32(t + 0xbc + 4 * (uint32_t)k) * k)) > most)
+                    most = p;
+            p = (float)(n2_f32(t + 0x124) * most / (n2_f32(t + 0x134) + 0.5));
+            n2_text(t, car_power[i].code, sizeof car_power[i].code);
+            car_power[i].power = n2_f32(t + 0x138) > 0 ? (int)(p / n2_f32(t + 0x138)) : 0;
+        }
+    }
+    for (i = 0; i < n; i++)
+        if (!_stricmp(car_power[i].code, code)) {
+            *power = car_power[i].power;
+            return 1;
+        }
+    return 0;
+}
+
+void race_fame(const char *dir, int i, char *name, int size, int *score)         /* 0x46b030 */
+{
+    *name = 0, *score = 0;
+    if (i < 0 || i > 9 || (!n2_base && (!fresh_memory() || load_program(dir))))
+        return;
+    n2_text(0x46b030 + 24u * (uint32_t)i, name, size);
+    *score = n2_i32(0x46b030 + 24u * (uint32_t)i + 20);
 }
 
 int race_in_pit(void) { return n2_base && n2_i32(CAR_COUNT) > 0 && n2_u32(car(0) + 0x1c) != 0; }

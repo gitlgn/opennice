@@ -61,6 +61,9 @@ void race_hear(const n2d_replay *r, double frame, int car, int inside, float dt)
 float race_clock_left(void);             /* > 0: seconds until the start */
 void race_tune(int spring, int gears, int tyres);        /* changes it while the race runs */
 int race_in_pit(void);                   /* the player stands at the pit */
+/* both read the player's own files; not while a race is on */
+int race_power(const char *dir, const char *code, int *power);       /* what the arcade game sorts the cars by; 0 = no such car */
+void race_fame(const char *dir, int i, char *name, int size, int *score);       /* the original's ten best */
 int race_adapt(int strength);            /* after the race: what the opponents need next time, as in the original */
 int race_over(void);                     /* the player (or everybody) has finished */
 const char *race_error(void);
