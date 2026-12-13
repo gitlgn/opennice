@@ -18,7 +18,7 @@
 #include "ghost.h"
 #include "arcade.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 1, 0};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0};
 int g_event, g_hunt;
 char g_home[260];
 float g_lap_km;
@@ -40,7 +40,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
-    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 1}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1},
+    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
@@ -315,6 +315,8 @@ static int newest(const void *a, const void *b)
     return x->rank != y->rank ? x->rank - y->rank : (x->when < y->when) - (x->when > y->when);
 }
 
+static const char *track_title(const char *full);
+
 static void add_replays(const char *dir, int rank, int deep)
 {
     char pat[300];
@@ -347,7 +349,7 @@ static void add_replays(const char *dir, int rank, int deep)
             memcpy(level, b + 0x28, 16);
             for (i = 0; i < g_nlevels; i++)
                 if (!_stricmp(g_levels[i].level, level))
-                    title = g_levels[i].title;
+                    title = track_title(b[0x38] ? strcat(level, "-m") : level);
             g_rec = r, r += g_nrec++;
             snprintf(r->path, sizeof r->path, "%s\\%s", g_game_dir, sub);
             snprintf(r->title, sizeof r->title, "%.*s  -  %s  %u:%02u", (int)(e - f.name), f.name, title, frames / 900, frames / 15 % 60);
@@ -358,17 +360,25 @@ static void add_replays(const char *dir, int rank, int deep)
     _findclose(h);
 }
 
-static const char *track_title(const char *level)        /* a reversed track has an R in place of the first letter */
+static const char *way_name(int way)                     /* as g_set.reverse */
+{
+    static const char *const en[] = {"normal", "reversed", "mirrored", "reversed and mirrored"}, *const de[] = {"normal", "r\xfc" "ckw\xe4rts", "gespiegelt", "r\xfc" "ckw\xe4rts und gespiegelt"};
+    return (g_set.german ? de : en)[way & 3];
+}
+
+static const char *track_title(const char *full)         /* the name of a level as data.h says */
 {
     static char t[80];
-    int i, back;
+    char level[24];
+    int i, back, mirrored;
+    snprintf(level, sizeof level, "%s", full), mirrored = n2d_unmirror(level);
     for (back = 0; back < 2; back++)
         for (i = 0; i < g_nlevels; i++)
             if (!_stricmp(g_levels[i].level + back, level + back) && (!back || *level == 'R')) {
-                snprintf(t, sizeof t, back ? (g_set.german ? "%s (r\xfc" "ckw\xe4rts)" : "%s (reversed)") : "%s", g_levels[i].title);
+                snprintf(t, sizeof t, back || mirrored ? "%s (%s)" : "%s", g_levels[i].title, way_name(back + 2 * mirrored));
                 return t;
             }
-    return level;
+    return full;
 }
 
 static void add_saved(void)                              /* the races kept with this program */
@@ -538,10 +548,10 @@ static void info(const char *label, const char *text)
     snprintf(add(ROW_INFO, label, "")->shown, 64, "%s", text);
 }
 
-static void direction(int *v, int does)
+static void direction(int *v, int does, int most, int step)
 {
-    snprintf(value(T("Direction", "Richtung"), v, 0, 1, 1, does, T("Every track can be driven the other way round", "Jede Strecke l\xe4sst sich auch andersherum fahren"))->shown, 64, "%s",
-             *v ? T("reversed", "r\xfc" "ckw\xe4rts") : T("normal", "normal"));
+    snprintf(value(T("Direction", "Richtung"), v, 0, most, step, does, T("Every track can be driven the other way round and with left and right exchanged", "Jede Strecke l\xe4sst sich auch andersherum und seitenverkehrt fahren"))->shown, 64, "%s",
+             way_name(*v));
 }
 
 static void record_rows(void)                            /* the eight best and the way back fill the screen */
@@ -552,7 +562,7 @@ static void record_rows(void)                            /* the eight best and t
     int i, k, n;
     g_table = g_table < g_nlevels ? g_table : 0;
     snprintf(value(T("Track", "Strecke"), &g_table, 0, g_nlevels - 1, 1, MENU_TABLE, "")->shown, 64, "%s", g_levels[g_table].title);
-    direction(&back, 0);
+    direction(&back, MENU_LIST, 3, 1);
     n = record_list(g_levels[g_table].level, back, r, 8);
     for (i = 0; i < n; i++) {
         char a[24];
@@ -587,7 +597,7 @@ static void car_rows(void)
     if (g_nlevels)
         snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
                  "%s", g_levels[g_set.track].title);
-    direction(&g_set.reverse, MENU_TRACK);
+    direction(&g_set.reverse, MENU_TRACK, 3, 1);
     if (g_ncars) {
         const menu_car *c = &g_cars[g_set.car];
         snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
@@ -633,8 +643,8 @@ void menu_arcade(void)                                   /* only what the game a
         if (!strcmp(g_levels[i].dir, g_arc.plan[g_arc_race].dir) && !strcmp(g_levels[i].level, g_arc.plan[g_arc_race].level))
             g_set.track = i;
     g_set.weather = g_arc.plan[g_arc_race].weather, g_set.random = 0;
-    if (g_arc.level < 2)
-        g_set.reverse = 0;
+    if (g_arc.level < 3)                                 /* 0x40573d: mirrored from the second level on, reversed from the third, both in the last */
+        g_set.reverse = g_arc.level == 0 ? 0 : g_arc.level == 1 || g_set.reverse == 3 ? g_set.reverse & 2 : g_set.reverse;
     g_set.strength = arcade_strength(g_set.strength);
     arcade_extra();
     for (g_nwon = 0, c = 0; c < 16; c++)                 /* class by class, the weakest first */
@@ -661,8 +671,8 @@ static void arcade_rows(void)
     snprintf(label[0], sizeof label[0], T("Race %d of %d", "Rennen %d von %d"), g_arc.next + 1, g_arc.nplan);
     snprintf(value(label[0], &g_pick, 0, n - 1, 1, MENU_TRACK, T("You may choose among the next three races", "Du darfst unter den n\xe4" "chsten drei Rennen w\xe4hlen"))->shown, 64, "%.40s, %s", g_levels[g_set.track].title,
              sky_name(g_set.weather));
-    if (g_arc.level >= 2)
-        direction(&g_set.reverse, MENU_TRACK);
+    if (g_arc.level >= 1)
+        direction(&g_set.reverse, MENU_TRACK, g_arc.level == 3 ? 3 : 2, g_arc.level == 1 ? 2 : 1);
     snprintf(name, sizeof name, g_cars[g_set.car].old_paints ? "%.24s / %.24s" : "%s", g_cars[g_set.car].title, g_cars[g_set.car].old_title);
     snprintf(label[1], sizeof label[1], T("Car %d of %d", "Auto %d von %d"), g_pick_car + 1, g_nwon);
     snprintf(help, sizeof help, T("%d of %d cars won; places one to three bring new ones", "%d von %d Autos gewonnen; die Pl\xe4tze eins bis drei bringen neue"), g_nwon, g_arc.ncars);
@@ -1138,7 +1148,7 @@ static void series_rows(void)
     }
     start(T("Start race", "Rennen starten"), GO_DO + MENU_SERIES, T("With your own car against the drivers of your championship", "Mit deinem Auto gegen die Fahrer deiner Meisterschaft"), "");
     snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64, "%s", g_levels[g_set.track].title);
-    direction(&g_set.reverse, MENU_TRACK);
+    direction(&g_set.reverse, MENU_TRACK, 3, 1);
     weather();
     distance();
     onoff(T("Weapons", "Waffen"), &g_series_arms, 0, ARMS_HELP);
@@ -1203,8 +1213,10 @@ static void ghost_row(void)                              /* with the time to bea
     row *r = value(T("Ghost", "Geist"), &g_set.ghost, 0, 2, 1, MENU_LIST, T("A recorded drive runs with you; your own is replaced when you are faster", "Eine Aufzeichnung f\xe4hrt mit; deine eigene wird ersetzt, wenn du schneller bist"));
     int k, ms;
     snprintf(level, sizeof level, "%s", g_levels[g_set.track].level);
-    if (g_set.reverse)
+    if (g_set.reverse & 1)
         level[0] = 'R';
+    if (g_set.reverse & 2)
+        strcat(level, "-m");
     snprintf(now, sizeof now, "%s %s %d %d", level, g_cars[g_set.car].dir, g_set.goal, g_set.triallaps);
     if (strcmp(now, was)) {                              /* looking into files in every frame would be too much */
         strcpy(was, now);

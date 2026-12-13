@@ -14,7 +14,7 @@ typedef struct {
     int shadows, corners, glow;                          /* modern light; shadows: off, normal, fine */
     int rumble;                                          /* strength of the gamepad's motors in percent */
     int wet, flares;                                     /* shiny road in the rain, reflections in the lens */
-    int random, reverse, field, adapt, wait, nitro, trees, realistic, gravity, grip, bykm, km;     /* race options; field: 0 class, 1 all cars, 2 the same car */
+    int random, reverse /* + 2: mirrored */, field, adapt, wait, nitro, trees, realistic, gravity, grip, bykm, km;     /* race options; field: 0 class, 1 all cars, 2 the same car */
     int brakeback, mph;                                  /* the brake also puts in the reverse gear; speed in miles */
     int goal, triallaps, ghost, clearghost;              /* training: goal 0 the lap, 1 a whole race; ghost: 0 none, 1 of this car, 2 the best */
     int spring, gears, tyres;                            /* set-up of the player's car, see race_options */

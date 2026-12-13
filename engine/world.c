@@ -2,7 +2,7 @@
  * opeNice2 - the engine memory a race needs, built from the game files: track tables,
  * surfaces, textures, meshes, car types. C version of tools/world.py (see there for the
  * notes on each routine); tools/native_check.py compares the two byte for byte.
- * Mirrored tracks (0x4b2d98) are not supported.
+ * A mirrored track (0x4b2d98): everything at -x, so left and right change places.
  */
 #include <math.h>
 #include <stdio.h>
@@ -186,6 +186,23 @@ static char *token(char **t)                             /* 0x42e9a0: comma sepa
 }
 
 /* ---- level ---- */
+#define MIRRORED (n2_u32(0x4b2d98) != 0)
+#define SWAPPED  (MIRRORED != (n2_u32(0x4b2dcc) != 0))   /* mirrored or reversed, not both */
+
+static void negate(uint32_t a) { n2_put_u32(a, n2_u32(a) ^ 0x80000000u); }
+
+static void mirror_frame(uint32_t a)                     /* 0x42eb80: a road point's axes; forward is mirrored, right stays right */
+{
+    double m[9];
+    int k;
+    for (k = 0; k < 9; k++)
+        m[k] = n2_f32(a + 4u * (uint32_t)k);
+    negate(a + 8), negate(a + 12), negate(a + 24);
+    n2_put_f32(a + 4, m[3] * m[8] - m[5] * m[6]);
+    n2_put_f32(a + 16, m[0] * m[8] - m[2] * m[6]);
+    n2_put_f32(a + 28, m[2] * m[3] - m[0] * m[5]);
+}
+
 static void level_conditions(void)                       /* 0x42ec83..0x42ed29 */
 {
     static const struct { uint32_t night, precip, fog, dusk, density; } c[7] = {
@@ -314,6 +331,8 @@ static int load_level(const uint8_t *b, size_t size)     /* 0x42ec60 */
         p = va + 20 * i;
         n2_wr(p, s + 4, 12);
         n2_put_f32(p + 12, (int16_t)le16(s) / 256.0);
+        if (MIRRORED)
+            negate(p);
     }
     for (i = 0; i < nf; i++, s += 48) {
         p = fa + 0x4c * i;
@@ -321,12 +340,17 @@ static int load_level(const uint8_t *b, size_t size)     /* 0x42ec60 */
         n2_put_i16(p + 4, (int16_t)le16(s + 20)), n2_put_i16(p + 6, (int16_t)le16(s + 4));
         n2_put_f32(p + 8, s[6] / 255.0), n2_put_f32(p + 12, s[7] / 255.0);
         n2_wr(p + 16, s + 8, 12);
+        if (MIRRORED)
+            negate(p + 16);
         for (k = 0; k < 4; k++) {
+            unsigned n = le16(s + 20) == 4 ? 4 : 3, to = !MIRRORED ? k : n - 1 - k;     /* the corners the other way round */
             if (le16(s + 24 + 6 * k) >= nv && k < le16(s + 20))
                 return 0;
-            n2_put_u32(p + 0x1c + 12 * k, le16(s + 24 + 6 * k));
-            n2_put_f32(p + 0x20 + 12 * k, ((int16_t)le16(s + 26 + 6 * k) + 8.0) / 4096.0);
-            n2_put_f32(p + 0x24 + 12 * k, ((int16_t)le16(s + 28 + 6 * k) + 8.0) / 4096.0);
+            if (MIRRORED && k >= n)
+                break;
+            n2_put_u32(p + 0x1c + 12 * to, le16(s + 24 + 6 * k));
+            n2_put_f32(p + 0x20 + 12 * to, ((int16_t)le16(s + 26 + 6 * k) + 8.0) / 4096.0);
+            n2_put_f32(p + 0x24 + 12 * to, ((int16_t)le16(s + 28 + 6 * k) + 8.0) / 4096.0);
         }
     }
     n2_put_u32(0x4b2d90, fa);
@@ -336,6 +360,10 @@ static int load_level(const uint8_t *b, size_t size)     /* 0x42ec60 */
         int sp = (int16_t)le16(s + 66);
         p = ra + ROAD_SIZE * i;
         n2_wr(p, s, 12), n2_wr(p + 12, s + 20, 36), n2_wr(p + 0x30, s + 16, 4), n2_wr(p + 0x34, s + 12, 4);
+        if (MIRRORED)
+            negate(p), mirror_frame(p + 12);
+        if (SWAPPED)
+            negate(p + 0x34);
         n2_wr(p + 0x38, s + 56, 10);
         if (le16(s + 62) >= nf)
             return 0;
@@ -354,6 +382,8 @@ static int load_level(const uint8_t *b, size_t size)     /* 0x42ec60 */
         return 0;
     for (i = 0; i < no; i++, s += 56) {                  /* the two u16 at the end swap */
         n2_wr(oa + 56 * i, s, 52);
+        if (MIRRORED)                                    /* only the place: the original leaves the rotation as it is */
+            negate(oa + 56 * i);
         n2_wr(oa + 56 * i + 52, s + 54, 2), n2_wr(oa + 56 * i + 54, s + 52, 2);
     }
     n2_put_u32(0x4b2e6c, oa);
@@ -385,8 +415,12 @@ static void load_pits(char *text)                        /* 0x43033b */
         ;
     if (!l)
         return;
-    for (l = n2_text_line(&text), i = 0; l && i < 3 && (t = token(&l)) != NULL; i++)
-        n2_put_f32(edge[i], parse_float(t));
+    for (l = n2_text_line(&text), i = 0; l && i < 3 && (t = token(&l)) != NULL; i++) {
+        uint32_t to = edge[MIRRORED ? 2 - i : i];
+        n2_put_f32(to, parse_float(t));
+        if (MIRRORED)
+            negate(to);
+    }
     for (l = n2_text_line(&text), i = 0; l && i < 6 && (t = token(&l)) != NULL; i++)
         n2_put_f32(mark[i], parse_float(t));
 }
@@ -476,7 +510,7 @@ static int load_mesh(const char *path, char mark, int t, const char *own, const 
     uint8_t *b = n2_load_file(path, &size);
     const uint8_t *s, *names;
     unsigned nv, np, nt, i, j;
-    int chrome_on = n2_i32(0x4b2dbc + 0) != 0, car_paint = n2_i32(0x499170) != 0, ok = 0, handle[64];
+    int flip = mark == '&' && SWAPPED, chrome_on = n2_i32(0x4b2dbc + 0) != 0, car_paint = n2_i32(0x499170) != 0, ok = 0, handle[64];
     uint32_t e = N2_MESHES + 28u * (uint32_t)t, va, pa, p;
     double r = 0, mx = 0;
     float (*V)[3] = NULL;
@@ -496,6 +530,8 @@ static int load_mesh(const char *path, char mark, int t, const char *own, const 
         double d;
         for (j = 0; j < 3; j++)
             V[i][j] = bef(s + 4 + 4 * j);
+        if (flip)
+            V[i][0] = -V[i][0];
         if (V[i][0] > mx)
             mx = V[i][0];
         d = F(sqrt(((double)V[i][0] * V[i][0] + (double)V[i][1] * V[i][1]) + (double)V[i][2] * V[i][2]));
@@ -518,10 +554,11 @@ static int load_mesh(const char *path, char mark, int t, const char *own, const 
         else if (mark == '%')
             base.a = 0;
         for (k = 0; k < n; k++) {
-            c[k].v = (int)be16(s + 16 + 6 * k);
-            c[k].u = (float)(((int16_t)be16(s + 18 + 6 * k) + 8.0) / 4096.0);
-            c[k].t = (float)(((int16_t)be16(s + 20 + 6 * k) + 8.0) / 4096.0);
-            if (c[k].v >= (int)nv)
+            corner *o = &c[flip ? n - 1 - k : k];
+            o->v = (int)be16(s + 16 + 6 * k);
+            o->u = (float)(((int16_t)be16(s + 18 + 6 * k) + 8.0) / 4096.0);
+            o->t = (float)(((int16_t)be16(s + 20 + 6 * k) + 8.0) / 4096.0);
+            if (o->v >= (int)nv)
                 goto out;
         }
         memset(base.c, 0, sizeof base.c);

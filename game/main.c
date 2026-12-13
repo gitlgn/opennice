@@ -308,6 +308,18 @@ static int paved(const char *table, const char *name)
     return 0;
 }
 
+static void flip_mesh(n2d_mesh *m)                       /* left and right exchanged */
+{
+    int i, k;
+    for (i = 0; m && i < m->nverts; i++)
+        m->pos[i][0] = -m->pos[i][0], m->normal[i][0] = -m->normal[i][0];
+    for (i = 0; m && i < m->npolys; i++)
+        for (k = 0; k < m->poly[i].n / 2; k++) {
+            n2d_corner c = m->poly[i].c[k], *other = &m->poly[i].c[m->poly[i].n - 1 - k];
+            m->poly[i].c[k] = *other, *other = c;
+        }
+}
+
 static int load_track(const char *track, const char *level)
 {
     char path[160], *ground;
@@ -357,6 +369,8 @@ static int load_track(const char *track, const char *level)
     for (i = 0; i < l->nobi; i++) {
         snprintf(path, sizeof path, "%s\\Objects\\%s.OIF", track, l->obi[i].name + (l->obi[i].name[0] == '&'));
         mesh[i] = n2d_mesh_load(path);
+        if (l->obi[i].name[0] == '&' && l->swapped)      /* plants (0x42d034) */
+            flip_mesh(mesh[i]);
     }
     for (i = 0; i < l->nobjects; i++) {
         const n2d_object *o = &l->object[i];
@@ -374,6 +388,8 @@ static int load_track(const char *track, const char *level)
     free(mesh);
     snprintf(path, sizeof path, "%s\\Objects\\SkyBall.OIF", track);
     if ((sky = n2d_mesh_load(path)) != NULL) {
+        if (l->mirrored)                                 /* not in the original; keeps the clouds with the sun */
+            flip_mesh(sky);
         add_sky(&t, sky, track);
         g_sky = tris_mesh(&t);
         n2d_mesh_free(sky);
@@ -622,6 +638,8 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
     v->shade = shade[g_set.weather];
     v->sun_scale = 1.25f, v->ambient = v->night ? 0.015f : 0.15f;
     memcpy(v->sun, dusk ? low : high, 12);
+    if (g_level && g_level->mirrored)                    /* 0x40eede */
+        v->sun[0] = -v->sun[0];
     unit(v->sun);
     memcpy(v->tint, dusk ? warm : white, 12);
     memcpy(v->sky, v->night ? dark : v->tint, 12);
@@ -1636,12 +1654,14 @@ static int open_replay(const char *file)
     return 1;
 }
 
-static const char *chosen_level(void)                   /* driven the other way round it is a level of its own: R for the first letter */
+static const char *chosen_level(void)                   /* driven the other way round or mirrored it is a level of its own (data.h) */
 {
     static char name[24];
     snprintf(name, sizeof name, "%s", g_levels[g_set.track].level);
-    if (g_set.reverse)
+    if (g_set.reverse & 1)
         name[0] = 'R';
+    if (g_set.reverse & 2)
+        strcat(name, "-m");
     return name;
 }
 
@@ -1864,7 +1884,7 @@ static int start_race(void)
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
     o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
-    o.reversed = g_set.reverse, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
+    o.reversed = g_set.reverse & 1, o.mirrored = g_set.reverse >> 1, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
     o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
     o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
     if (ALONE) {                                         /* alone, and always comparable */
@@ -1964,7 +1984,7 @@ static int start_race(void)
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, vsync %d, vibration %d %%", g_set.full,
              g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
-    log_line("options: reversed %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.nitro, o.trees,
+    log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
     if (bad || !show_replay(r)) {
         log_line("race did not start: %s", bad ? bad : "not enough memory");
@@ -2777,6 +2797,8 @@ static int check_race(const char *dir, const char *track, const char *level, cha
     snprintf(o.track, sizeof o.track, "%s", track), snprintf(o.level, sizeof o.level, "%s", level);
     o.word = (int)(word & 0xffffffffu), o.sound = word & 0x8000 ? 2 : 0;
     o.laps = 3, o.strength = 100, o.autopilot = 2, o.seed = 0x12345;
+    if (o.level[0] == '!')                               /* !Austria1: the other way round, with the option set */
+        memmove(o.level, o.level + 1, strlen(o.level)), o.reversed = 1;
     for (c = strtok(cars, ","); c && o.ncars < RACE_CARS; c = strtok(NULL, ","), o.ncars++)
         snprintf(o.car[o.ncars].car, sizeof o.car[0].car, "%s", c), o.grid[o.ncars] = o.ncars + 1;
     QueryPerformanceFrequency(&f), QueryPerformanceCounter(&a);

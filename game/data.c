@@ -309,13 +309,49 @@ void n2d_mesh_free(n2d_mesh *m)
 }
 
 /* ---- tracks ---- */
-n2d_level *n2d_level_load(const char *track, const char *level)
+int n2d_unmirror(char *level)
 {
-    char path[128];
+    size_t n = strlen(level);
+    if (n < 3 || strcmp(level + n - 2, "-m"))
+        return 0;
+    level[n - 2] = 0;
+    return 1;
+}
+
+static void mirror(n2d_level *l)                         /* as engine/world.c does it */
+{
+    int i, k;
+    for (i = 0; i < l->nverts; i++)
+        l->vert[i].pos[0] = -l->vert[i].pos[0];
+    for (i = 0; i < l->nfaces; i++) {
+        n2d_poly *p = &l->face[i];
+        p->normal[0] = -p->normal[0];
+        for (k = 0; k < p->n / 2; k++) {                 /* the corners the other way round */
+            n2d_corner c = p->c[k];
+            p->c[k] = p->c[p->n - 1 - k], p->c[p->n - 1 - k] = c;
+        }
+    }
+    for (i = 0; i < l->nroad; i++) {
+        float *m = l->road[i].mat;
+        double a[9];
+        for (k = 0; k < 9; k++)
+            a[k] = m[k];
+        l->road[i].pos[0] = -l->road[i].pos[0];
+        m[2] = -m[2], m[3] = -m[3], m[6] = -m[6];
+        m[1] = (float)(a[3] * a[8] - a[5] * a[6]), m[4] = (float)(a[0] * a[8] - a[2] * a[6]), m[7] = (float)(a[2] * a[3] - a[0] * a[5]);
+    }
+    for (i = 0; i < l->nobjects; i++)                    /* not their rotation: what a car hits stands like that, too */
+        l->object[i].pos[0] = -l->object[i].pos[0];
+}
+
+n2d_level *n2d_level_load(const char *track, const char *full)
+{
+    char path[128], level[24];
     size_t n = 0, nt = 0, no = 0, off = 12, need;
     uint8_t *b, *t, *o;
     n2d_level *l = calloc(1, sizeof *l);
-    int i, k;
+    int i, k, mirrored;
+    snprintf(level, sizeof level, "%s", full), mirrored = n2d_unmirror(level);
     snprintf(path, sizeof path, "%s\\%s.LVL", track, level), b = n2d_load(path, &n);
     snprintf(path, sizeof path, "%s\\%s.TXI", track, level), t = n2d_load(path, &nt);
     snprintf(path, sizeof path, "%s\\%s.OBI", track, level), o = n2d_load(path, &no);
@@ -375,6 +411,11 @@ n2d_level *n2d_level_load(const char *track, const char *level)
     }
     for (i = 0; i < l->nshadow; i++, off += 2)
         l->shadow[i] = (int16_t)le16(b + off) / 256.0f;
+    l->mirrored = mirrored, l->swapped = mirrored != ((level[0] & ~32) == 'R');
+    if (mirrored)
+        mirror(l);
+    for (i = 0; i < l->nroad && l->swapped; i++)
+        l->road[i].line = -l->road[i].line;
     goto done;
 bad:
     n2d_level_free(l);
@@ -680,6 +721,8 @@ static n2d_replay *original_load(const uint8_t *b, size_t n)
         goto bad;
     total = le32(b);
     memcpy(r->track, b + 0x18, 16), memcpy(r->level, b + 0x28, 16);
+    if (le16(b + 0x38) && strlen(r->level) < 15)
+        strcat(r->level, "-m");
     r->ncars = le16(b + 0x3e);
     o = 0x58 + 48u * r->ncars;
     if (r->ncars < 1 || r->ncars > 16 || o > n || total < 1 || total > n / 64)

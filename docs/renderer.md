@@ -52,6 +52,20 @@ The tree is section 8 of [menus.md](menus.md), as far as there is something behi
 * `opennice2.ini` beside the program keeps the game folder, the race and the settings.
   `--shot` neither reads nor writes it.
 
+## Mirrored tracks
+
+Option +0x18 (0x4d3e2c, then 0x4b2d98), independent of "reversed" (+0x1a, 0x4b2dcc). There are no files for it, the level loader does it. *Checked*: its loops run in the emulator give
+the same bytes as `tools/world.py` (austria1, Rustria1, egypt1), and `native_check.py --mirror [--reverse]` compares `engine/world.c` with that.
+
+* Vertices, face normals, road points: x negated. Corners of a face in reverse order (0x42f1a0). Texture coordinates stay, so writing on walls and banners is mirror writing.
+* Road frame (0x42eb80): forward is mirrored, right stays right, up is their product. Racing line negated when only one of mirrored and reversed is set (0x42f31a).
+* Placed objects: x negated, the rotation stays (0x42f60d): barriers and benches stand a little askew. Plants (`&`) have their mesh mirrored when only one of the two is set (0x42d034).
+* Pit lane: the three edges across the road negated and swapped (0x43039a). Sun: x negated (0x40eede). Curve arrows: sign negated (0x421ff9). The start grid is not mirrored.
+* Own: the sounds' places are mirrored too (the original forgets them, so they are heard elsewhere), and the sky ball.
+
+The menu has one row with four values (`g_set.reverse`: 1 reversed, 2 mirrored, 3 both). In names of levels a mirrored one has `-m` at the end (`Rustria1-m`): so in `.n2r` files and
+ghosts, whose format stays; best laps keep the number in the column of the direction. The flag at +0x38 of an original `.rpy` is read.
+
 ## Cars of the 1998 demo
 
 Players who have the free demo (docs/formats.md) can add its cars: the program asks on its first start, later there is an entry in the settings.
@@ -88,7 +102,8 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 
 * `arcade.c` follows n2_arc; rules and addresses in docs/menus.md section 2. `opennice2.arc` beside the program keeps the running game (written after every race) and the
   ten best; a damaged file is not used. The first ten names and the cars' power come from the player's own `n2_arc.exe` and car files (`race_fame`, `race_power`).
-* Differences: mirrored tracks are missing, so the first choice of direction (reversed) comes in the third level, where the original has it too; giving up a race counts as
+* Direction as in the original (0x40573d): mirrored from the second level on, reversed from the third, both at once in the last.
+* Differences: giving up a race counts as
   the last place; starting a race again is not offered. Closing the program during a race: that race is not counted. The demo's two extra cars, once imported, are won together with the next
   stronger car of their class (`arcade_extra`), also in a running game.
 * For checks: `--arcade N` plays N whole games by lot without races; `--event 3 --race S` lets the computer drive the next race of the saved (or a new) game.
@@ -338,7 +353,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, mirrored tracks, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
+Career, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

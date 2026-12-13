@@ -5,7 +5,7 @@ the Python version it was ported from: both build a race of computer drivers fro
 files and run it, then the whole engine memory must be equal, byte for byte.
 
     native_check.py <opennice2.exe> <game dir> [--track Austria --level austria1]
-                    [--cars MARK5,YASH] [--steps 600]
+                    [--cars MARK5,YASH] [--steps 600] [--reverse] [--mirror]
 
 The physics step, AI and items run in the C port on both sides (engine/build/n2test.dll);
 they are checked against the original elsewhere (docs/hook.md). What is new here is
@@ -34,7 +34,7 @@ REGIONS = {'drivers': (0x4c5b2c, 8 * 372), 'cars': (ph.CARS, 8 * ph.CAR_SIZE), '
            'palettes': (world.PALETTES, 32768), 'surfaces': (world.G_SURF, 1536), 'heap': (world.HEAP, 0x10000000)}
 
 
-def python_race(root, track, level, cars, seed, word=0):
+def python_race(root, track, level, cars, seed, word=0, reverse=0, mirror=0):
     """word: the options word; with 0x8000 the sound logic runs too (no voice ever starts)."""
     exe = os.path.join(root, 'n2_arc.exe')
     boot = world.World(exe)
@@ -46,7 +46,7 @@ def python_race(root, track, level, cars, seed, word=0):
             rec[0:12] = cars[c].encode().ljust(12, bytes(1))
         drivers[c] = bytes(rec)
     setup = sim.Setup(drivers=drivers, seed=seed, ndrivers=len(cars),
-                      opts=sim.options_block(track, level, 3, 0, 100, 180, 100, word))
+                      opts=sim.options_block(track, level, 3, 0, 100, 180, 100, word, mirror=mirror, reversed_=reverse))
     race = sim.Race(exe, root, track, level, [(None, None) for _ in cars], setup)
     m = race.w.m
     m.put_u32(0x46f5dc, int(word & 0x8000 != 0))
@@ -120,17 +120,19 @@ def main():
     ap.add_argument('--cars', default='MARK5')
     ap.add_argument('--steps', type=int, default=600)
     ap.add_argument('--word', type=lambda s: int(s, 16), default=0, help='options word in hex; 20000 = damage, 8000 = sound logic')
+    ap.add_argument('--reverse', action='store_true')
+    ap.add_argument('--mirror', action='store_true')
     a = ap.parse_args()
     cars = a.cars.split(',')
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, 'mem')
-        r = subprocess.run([os.path.abspath(a.exe), a.root, '--check-race', a.track, a.level, a.cars, str(a.steps), out, f'{a.word:x}'],
+        r = subprocess.run([os.path.abspath(a.exe), a.root, '--check-race', a.track, '!' * a.reverse + a.level + '-m' * a.mirror, a.cars, str(a.steps), out, f'{a.word:x}'],
                            capture_output=True, text=True)
         print(r.stdout + r.stderr, end='')
         port = sim.C_PORT = cport.CPort()
         for p in (port.patch_race, port.patch_items, port.patch_tail, port.patch_controls):
             p(R)
-        race = python_race(a.root, a.track, a.level, cars, 0x12345, a.word)
+        race = python_race(a.root, a.track, a.level, cars, 0x12345, a.word, int(a.reverse), int(a.mirror))
         bad = []
         skip = SOUND_ONLY + [(ph.CARS + ph.CAR_SIZE * c + 0x71c, 0x14) for c in range(8)] if a.word & 0x8000 else ()
         for k, steps in enumerate((0, a.steps)):
