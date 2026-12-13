@@ -59,6 +59,8 @@ void draw_corners(void);                                 /* after everything sol
 int  draw_mirror(int w, int h);
 #define DRAW_MIRROR (-2)
 void draw_mesh_draw(const draw_mesh *m, const float world[12]);  /* 3 axis rows + position row; NULL = identity */
+/* for the next meshes: 0 = only their depth, below 1 = mixed with what is behind, 1 = normal */
+void draw_fade(float a);
 void draw_reflection(int tex);                           /* picture for SHINE_REFLECT */
 /* darkens what is behind: triangles with pos, uv and b = strength */
 void draw_shadow(const draw_vertex *v, int nv, int tex);

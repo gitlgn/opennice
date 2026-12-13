@@ -619,7 +619,7 @@ static int own_sound(const own_head *h)
            && !h->track[16] && !h->level[16];
 }
 
-int n2d_replay_head(const char *file, char level[17], int *seconds)
+int n2d_replay_head(const char *file, char level[17], int *seconds, char name[20])
 {
     own_head h;
     FILE *f = fopen(file, "rb");
@@ -627,7 +627,7 @@ int n2d_replay_head(const char *file, char level[17], int *seconds)
     if (f)
         fclose(f);
     if (ok)
-        memcpy(level, h.level, 17), *seconds = h.nframes / h.rate;
+        memcpy(level, h.level, 17), *seconds = h.nframes / h.rate, memcpy(name, h.driver[0].name, 20), name[19] = 0;
     return ok;
 }
 

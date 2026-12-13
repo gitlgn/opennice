@@ -420,6 +420,15 @@ static int guard(EXCEPTION_POINTERS *e)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+static void tune(int spring, int gears, int tyres)       /* the F12 window, 0x4246d8..0x4248bb */
+{
+    uint32_t d = N2_DRIVERS;
+    int sky = n2_i16(0x4d3e30), wet = sky == 2 || sky == 3;
+    n2_put_i16(d + 0x58, (int16_t)(spring < -2 ? -2 : spring > 2 ? 2 : spring));
+    n2_put_i16(d + 0x5a, (int16_t)(gears < -2 ? -2 : gears > 2 ? 2 : gears));
+    n2_put_i16(d + 0x5c, (int16_t)(tyres ? tyres == 2 : wet));
+}
+
 static const char *set_up(const char *dir, const race_options *o)
 {
     const char *bad = load_program(dir);
@@ -444,7 +453,7 @@ static const char *set_up(const char *dir, const race_options *o)
     n2_put_i16(0x4d3e30, (int16_t)o->weather), n2_put_i16(0x4d3e34, (int16_t)o->laps);
     n2_put_u32(0x4d3e3c, word), n2_put_i16(0x4d3e50, (int16_t)o->strength);
     n2_put_i16(0x4d3e58, (int16_t)(o->gravity ? o->gravity : 180)), n2_put_i16(0x4d3e5a, (int16_t)(o->grip ? o->grip : 100));
-    n2_put_i16(0x4d3e2e, (int16_t)(o->reversed != 0));
+    n2_put_i16(0x4d3e2e, (int16_t)(o->reversed != 0)), n2_put_i16(0x4d3e32, (int16_t)(o->endless != 0));
     for (c = 0; c < o->ncars; c++) {
         uint32_t d = N2_DRIVERS + 372u * (uint32_t)c;
         put_name(d, o->car[c].car);
@@ -453,6 +462,7 @@ static const char *set_up(const char *dir, const race_options *o)
     }
     if (!n2_race_setup(o->ncars, level))
         return "this kind of race is not supported";
+    tune(o->spring, o->gears, o->tyres);
     if (!n2_build_track(o->track, level))
         return "the track cannot be loaded for the race";
     n2_world_reset();
@@ -692,6 +702,16 @@ void race_hear(const n2d_replay *r, double frame, int follow, int inside, float 
         audio_silence();
     }
 }
+
+void race_tune(int spring, int gears, int tyres)
+{
+    if (!n2_base || g_error || n2_i32(CAR_COUNT) < 1)
+        return;
+    tune(spring, gears, tyres);
+    n2_car_constants(0);
+}
+
+int race_in_pit(void) { return n2_base && n2_i32(CAR_COUNT) > 0 && n2_u32(car(0) + 0x1c) != 0; }
 
 int race_adapt(int strength)                             /* 0x423be6..0x423d12: time far behind as the last, time in front */
 {

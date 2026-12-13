@@ -32,6 +32,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `menu.c` | menus, settings file |
 | `demo.c` | import of the 1998 demo's cars |
 | `record.c` | best laps |
+| `ghost.c` | ghosts of training and time attack |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |
@@ -78,6 +79,18 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 * `replays\*.n2r`: header `own_head`, then the arrays of `n2d_replay` as they are (`data.c`), 60 frames a second with weapons, sounds and weather, about 1 MB for a car
   and minute. Files can come from others, so sizes and indices are checked when reading.
 * For checks: `--home folder` (best laps and replays of that folder, results as text; laps of the computer driver count), `--set name=number` (as in `opennice2.ini`).
+
+## Training, time attack, ghosts
+
+* Training is the original's mode 1 (0x4d3e32 = 1: laps without end, no damage), the time attack over a distance an ordinary race with one car. Both always run with
+  default power, gravity and grip, so every lap counts for the best laps.
+* Set-up (F12, code 0x4246d8..0x4248bb): springs driver +0x58 and gears +0x5a, -2..2, tyres +0x5c, 0 dry, 1 wet; afterwards the car constants are computed again (0x4253c0),
+  also while driving. Tyres that do not fit the weather have 0.7 of the grip.
+* `ghost.c`: `ghosts\<level> <car> lap.n2r` or `... <laps>.n2r`, an own replay file with one car; the time stands in the driver's name (`1:17.202`). A lap's ghost goes from line
+  to line and starts again with every lap; a race's ghost starts with the clock. A better drive replaces the file of its car; a better lap runs from the next lap on.
+* The time beside the lap time: frames since the start minus the ghost's frame nearest to the car (searched near the last one). Green = in front of the ghost.
+* See-through: the ghost is drawn after the sky, first its depth alone, then its colours mixed 40 : 60 with the picture (`draw_fade`).
+* For checks: `--event 1` (training) or `2` (time attack) with `--race`.
 
 ## Live race
 
@@ -309,7 +322,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
+Career, arcade game, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

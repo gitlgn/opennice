@@ -27,6 +27,7 @@
 #include "log.h"
 #include "demo.h"
 #include "record.h"
+#include "ghost.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -365,17 +366,17 @@ static void load_car(const n2d_driver *d, car_model *c)
 }
 
 /* pose at a fractional frame; no blending across a jump in the recording */
-static n2d_pose pose_at(int car, double frame)
+static n2d_pose pose_of(const n2d_replay *from, int car, double frame)
 {
     int i = (int)frame, j, k, q;
     float t;
     n2d_pose a, b;
-    if (i >= g_rep->nframes)
-        i = g_rep->nframes - 1;
+    if (i >= from->nframes)
+        i = from->nframes - 1;
     t = (float)(frame - i);
-    j = i + 1 < g_rep->nframes ? i + 1 : i;
-    a = g_rep->pose[(size_t)i * g_rep->ncars + car], b = g_rep->pose[(size_t)j * g_rep->ncars + car];
-    if (g_rep->tick[j] - g_rep->tick[i] != 1)
+    j = i + 1 < from->nframes ? i + 1 : i;
+    a = from->pose[(size_t)i * from->ncars + car], b = from->pose[(size_t)j * from->ncars + car];
+    if (from->tick[j] - from->tick[i] != 1)
         return a;
     for (k = 0; k < 9; k++)
         a.rot[k] += (b.rot[k] - a.rot[k]) * t;
@@ -394,6 +395,7 @@ static n2d_pose pose_at(int car, double frame)
     a.steer += (b.steer - a.steer) * t;
     return a;
 }
+static n2d_pose pose_at(int car, double frame) { return pose_of(g_rep, car, frame); }
 
 /* highest ground under (x, top, z); faces looking down or sideways do not count */
 static float ground_y(const int *near_faces, int n, float x, float top, float z, float none)
@@ -464,42 +466,76 @@ static void draw_car_shadow(const car_model *c, const n2d_pose *p)
     draw_shadow(v, nv, g_shadow_tex);
 }
 
+static void draw_car(const car_model *c, const n2d_pose *at)
+{
+    n2d_pose p = *at;
+    const float *r = p.rot;
+    float w[12];
+    int q, j;
+    for (j = 0; j < 3; j++)                              /* the recorded position is on the ground */
+        p.pos[j] += c->info.radius * r[3 + j];
+    memcpy(w, r, 36);
+    memcpy(w + 9, p.pos, 12);
+    draw_mesh_draw(c->body, w);
+    for (q = 0; q < 4; q++) {    /* assumed: front left, front right, rear left, rear right */
+        float side = q & 1 ? 1.0f : -1.0f, s = sinf(p.wheel[q][0]), k = cosf(p.wheel[q][0]);
+        float x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear;
+        float y = c->info.wheel_y + p.wheel[q][1], axle[3], roll[3];
+        float ts = q < 2 ? sinf(p.steer) : 0, tk = q < 2 ? cosf(p.steer) : 1;
+        for (j = 0; j < 3; j++)
+            axle[j] = tk * r[j] - ts * r[6 + j], roll[j] = ts * r[j] + tk * r[6 + j];
+        for (j = 0; j < 3; j++) {
+            w[j] = side * axle[j];
+            w[3 + j] = k * r[3 + j] - s * roll[j];
+            w[6 + j] = s * r[3 + j] + k * roll[j];
+            w[9 + j] = p.pos[j] + x * r[j] + y * r[3 + j] + z * r[6 + j];
+        }
+        draw_mesh_draw(c->wheel, w);
+    }
+}
+
+/* ---- the ghost of a training lap or a time attack ---- */
+static n2d_replay *g_ghost;
+static car_model g_ghost_car;
+static int g_ghost_from = -1;                            /* frame of the race in which it starts; -1: not on the road */
+
+static int ghost_pose(double frame, n2d_pose *p)
+{
+    if (!g_ghost || !g_live || g_ghost_from < 0 || frame < g_ghost_from || frame - g_ghost_from > g_ghost->nframes - 1)
+        return 0;
+    *p = pose_of(g_ghost, 0, frame - g_ghost_from);
+    return 1;
+}
+
+static void draw_ghost(double frame)                     /* after the sky, so that all solid things are there */
+{
+    n2d_pose p;
+    if (!ghost_pose(frame, &p))
+        return;
+    if (g_set.clearghost)                                /* its depth first: then nothing of its inside shows */
+        draw_fade(0), draw_car(&g_ghost_car, &p), draw_fade(0.4f);
+    else
+        draw_fade(1);
+    draw_car(&g_ghost_car, &p);
+    draw_fade(1);
+}
+
 static void draw_cars(const draw_view *v, double frame)
 {
-    int i, q, j;
+    int i, j;
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
         const car_model *c = &g_car[i];
         int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
-        const float *r = p.rot;
-        float w[12];
+        float ahead = 0;
         if (!c->body || g_cast == 2 + i)
             continue;
-        for (w[0] = 0, j = 0; j < 3; j++)                /* finding the ground takes longer than all the rest */
-            w[0] += (p.pos[j] - v->eye[j]) * v->fwd[j];
-        if (!g_cast && w[0] > -150 && w[0] < 4000 && !(g_mirror && i == g_follow))
+        for (j = 0; j < 3; j++)                          /* finding the ground takes longer than all the rest */
+            ahead += (p.pos[j] - v->eye[j]) * v->fwd[j];
+        if (!g_cast && ahead > -150 && ahead < 4000 && !(g_mirror && i == g_follow))
             draw_car_shadow(c, &p);
-        for (j = 0; j < 3; j++)                          /* the recorded position is on the ground */
-            p.pos[j] += c->info.radius * r[3 + j];
-        memcpy(w, r, 36);
-        memcpy(w + 9, p.pos, 12);
         if (!inside)
-            draw_mesh_draw(c->body, w);
-        for (q = 0; q < 4 && !inside; q++) {                        /* assumed: front left, front right, rear left, rear right */
-            float side = q & 1 ? 1.0f : -1.0f, s = sinf(p.wheel[q][0]), k = cosf(p.wheel[q][0]);
-            float x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear;
-            float y = c->info.wheel_y + p.wheel[q][1], axle[3], roll[3];
-            float ts = q < 2 ? sinf(p.steer) : 0, tk = q < 2 ? cosf(p.steer) : 1;
-            for (j = 0; j < 3; j++)
-                axle[j] = tk * r[j] - ts * r[6 + j], roll[j] = ts * r[j] + tk * r[6 + j];
-            for (j = 0; j < 3; j++) {
-                w[j] = side * axle[j];
-                w[3 + j] = k * r[3 + j] - s * roll[j];
-                w[6 + j] = s * r[3 + j] + k * roll[j];
-                w[9 + j] = p.pos[j] + x * r[j] + y * r[3 + j] + z * r[6 + j];
-            }
-            draw_mesh_draw(c->wheel, w);
-        }
+            draw_car(c, &p);
     }
 }
 
@@ -1145,6 +1181,7 @@ static void draw_scene(draw_view *v, double frame)
     shots(v, frame, 1);
     draw_corners();
     draw_sky(g_sky, 30);
+    draw_ghost(frame);
     sun_star(v);
     if (g_rep) {
         n2d_pose a = pose_at(g_follow, frame > 1 ? frame - 1 : 0), b = pose_at(g_follow, frame);
@@ -1303,6 +1340,11 @@ static void map(const draw_view *v, double frame)
         dot[n].kind = i == g_follow ? 2 : g_live && race_out(i) ? 1 : 0;
         n++;
     }
+    if (g_rep && n < 16) {
+        n2d_pose p;
+        if (ghost_pose(frame, &p))
+            dot[n].x = 0.5f + (p.pos[0] - g_map_mid[0]) * g_map_scale, dot[n].y = 0.5f - (p.pos[2] - g_map_mid[1]) * g_map_scale, dot[n++].kind = 0;
+    }
     menu_map(g_w, g_h, g_map, dot, n);
 }
 
@@ -1390,6 +1432,8 @@ static int display_key(WPARAM k)                         /* the original's keys 
     return v != NULL;
 }
 
+static char g_hint[80];                                  /* a line for the driver */
+static double g_hint_left;
 static void key(HWND h, WPARAM k)
 {
     if (k == VK_F6) {                                    /* the player saw something odd */
@@ -1403,7 +1447,12 @@ static void key(HWND h, WPARAM k)
             return;
         else if (k == 'V' || k == VK_F1)
             g_view = g_view == VIEW_CHASE ? VIEW_HOOD : VIEW_CHASE;
-        else if (k == VK_RETURN && g_live == 2)
+        else if (k == VK_F12 && g_live == 1) {
+            if (g_event || race_in_pit())
+                g_menu = 1, menu_open(SCREEN_TUNE);
+            else
+                snprintf(g_hint, sizeof g_hint, "%s", g_set.german ? "Abstimmung nur im Training oder an der Box" : "Set-up only in training or at the pit"), g_hint_left = 3;
+        } else if (k == VK_RETURN && g_live == 2)
             results();
         return;
     }
@@ -1575,6 +1624,100 @@ static void lap_news(float best)
     g_news = was || how == 1 ? 4 : 0;                    /* the very first time is no news */
 }
 
+/* ---- training and time attack: what the ghosts need ---- */
+static int g_lap_from, g_near;                           /* frame in which the lap (or the race) began; the ghost's frame beside the car */
+static float g_clock;                                    /* lap time at the last step */
+static int g_against;
+static float g_delta;                                    /* seconds behind the ghost */
+static n2d_replay *g_new_ghost;                          /* the last best lap, runs from the next lap on */
+
+static void drop_ghost(void)
+{
+    n2d_replay_free(g_ghost), n2d_replay_free(g_new_ghost);
+    draw_mesh_free(g_ghost_car.body), draw_mesh_free(g_ghost_car.wheel);
+    memset(&g_ghost_car, 0, sizeof g_ghost_car);
+    g_ghost = g_new_ghost = NULL, g_ghost_from = -1, g_lap_from = -1, g_clock = 0, g_against = 0;
+}
+
+static void use_ghost(n2d_replay *g)
+{
+    if (g == NULL || g->ncars != 1 || g->rate != RACE_RATE) {
+        n2d_replay_free(g);
+        return;
+    }
+    if (!g_ghost || _stricmp(g_ghost->driver[0].car, g->driver[0].car) || g_ghost->driver[0].paint != g->driver[0].paint || !g_ghost_car.body) {
+        draw_mesh_free(g_ghost_car.body), draw_mesh_free(g_ghost_car.wheel);
+        memset(&g_ghost_car, 0, sizeof g_ghost_car);
+        load_car(&g->driver[0], &g_ghost_car);
+    }
+    n2d_replay_free(g_ghost);
+    g_ghost = g;
+}
+
+static void find_ghost(void)
+{
+    char path[300];
+    drop_ghost();
+    if (g_event && g_set.ghost && ghost_find(g_home, g_rep->level, g_event == 2 ? g_laps : 0, g_set.ghost == 1 ? g_rep->driver[0].car : NULL, path))
+        use_ghost(ghost_load(path));
+    if (g_event)
+        log_line("ghost: %s", g_ghost ? g_ghost->driver[0].name : "none");
+}
+
+static void keep_ghost(float time)                       /* the drive from g_lap_from to now, if it is the best of this car */
+{
+    int ms = (int)(time * 1000 + 0.5f), laps = g_event == 2 ? g_laps : 0;
+    int old = ghost_find(g_home, g_rep->level, laps, g_rep->driver[0].car, NULL), first;
+    n2d_replay *g;
+    if (g_lap_from < 0 || ms <= 0 || (old && ms >= old) || (g = ghost_cut(g_rep, g_lap_from, g_rep->nframes - 1, ms)) == NULL)
+        return;
+    log_line("new ghost %s: %s", g->driver[0].name, ghost_save(g_home, laps, g) ? "saved" : "not saved");
+    first = !g_ghost;
+    if (g_event == 2)
+        snprintf(g_new, sizeof g_new, "%s", g_set.german ? "Neues bestes Rennen!" : "New best race!");
+    if (g_event == 1 && (g_set.ghost == 1 || (g_set.ghost == 2 && (first || ms < ghost_find(g_home, g_rep->level, 0, NULL, NULL) + 1))))
+        n2d_replay_free(g_new_ghost), g_new_ghost = g;
+    else
+        n2d_replay_free(g);
+}
+
+static void ghost_step(void)                             /* after each step of the race */
+{
+    race_standing s;
+    int now = g_rep->nframes - 1, i, k, best;
+    float least = 1e30f;
+    const float *me;
+    race_stand(0, &s);
+    if (g_event == 1 && s.lap > 0 && s.lap_time < g_clock) {             /* over the line */
+        if (g_lap_from >= 0)
+            keep_ghost(s.last_lap);
+        g_lap_from = now;
+    } else if (g_event == 1 && s.lap > 0 && g_lap_from < 0)
+        g_lap_from = now;
+    else if (g_event == 2 && g_lap_from < 0 && race_clock_left() <= 0)
+        g_lap_from = now;
+    g_clock = s.lap_time;
+    if (g_lap_from == now) {
+        if (g_new_ghost)
+            use_ghost(g_new_ghost), g_new_ghost = NULL;
+        g_ghost_from = now, g_near = 0;
+    }
+    g_against = 0;
+    if (!g_ghost || g_ghost_from < 0)
+        return;
+    me = g_rep->pose[now].pos, best = g_near;            /* one car: a pose is a frame */
+    for (i = max(g_near - 30, 0); i < g_ghost->nframes && i <= g_near + 60; i++) {
+        float d = 0;
+        for (k = 0; k < 3; k += 2)
+            d += (g_ghost->pose[i].pos[k] - me[k]) * (g_ghost->pose[i].pos[k] - me[k]);
+        if (d < least)
+            least = d, best = i;
+    }
+    g_near = best;
+    g_against = now > g_ghost_from + RACE_RATE / 2;
+    g_delta = (float)(now - g_ghost_from - g_near) / RACE_RATE;
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -1594,6 +1737,11 @@ static int start_race(void)
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     o.reversed = g_set.reverse, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
     o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
+    o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
+    if (g_event) {                                       /* alone, and always comparable */
+        o.ncars = 1, o.endless = g_event == 1;
+        o.damage = o.items = o.nitro = o.realistic = 0, o.gravity = 180, o.grip = 100;
+    }
     for (i = 0; i < g_ncars; i++)
         same += g_cars[i].klass == klass;
     for (k = 0; k < o.ncars; k++) {
@@ -1612,13 +1760,14 @@ static int start_race(void)
     if (!show_track(l->dir, chosen_level()))
         bad = "the track cannot be loaded";
     else {
-        o.laps = g_laps = menu_laps();
+        o.laps = g_laps = g_event ? g_set.triallaps : menu_laps();
         bad = race_start(g_game_dir, &o, r);
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, g_set.opponents, o.strength, o.damage, o.items, o.seed);
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, vsync %d, vibration %d %%", g_set.full,
              g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.vsync, g_set.rumble);
+    log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
     if (bad || !show_replay(r)) {
@@ -1634,6 +1783,7 @@ static int start_race(void)
     g_nitro = o.nitro;
     g_counts = (!g_demo || g_check) && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
+    find_ghost();
     memset(g_down, 0, sizeof g_down);
     audio_music(music_folder());
     g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0, g_arrow_shown = 0;
@@ -1709,6 +1859,8 @@ static void race_time(double dt)
     for (; n > 0 && going; n--) {
         race_input in = driver_input(1.0 / RACE_RATE);
         going = race_step(&in);
+        if (g_event && g_live == 1 && !race_error())
+            ghost_step();
         g_nitro = g_nitro ? 1 + ((in.keys & RACE_LAUNCH) != 0) : 0;
     }
     arrow_time(dt);
@@ -1725,8 +1877,10 @@ static void race_time(double dt)
     if (g_live == 1) {
         race_standing s;
         race_stand(0, &s);
-        g_news = max(g_news - dt, 0);
+        g_news = max(g_news - dt, 0), g_hint_left = max(g_hint_left - dt, 0);
         lap_news(s.best_lap);
+        if (g_event == 2 && s.finished && !s.wrecked)
+            keep_ghost(s.total);
         if (s.finished || s.wrecked || race_over())
             g_live = 2, g_after = 0;
     } else if ((g_after += dt) > 6)
@@ -1743,15 +1897,16 @@ static void dashboard(void)
     race_stand(0, &s);
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
+    d.event = g_event, d.against = g_against && g_live == 1, d.delta = g_delta;
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
     if (g_live == 2)
-        snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
+        snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : g_event ? (g_set.german ? "Ziel!" : "Finish!") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
     else
         race_message(text, sizeof text);
-    if (g_news > 0)
-        snprintf(text, sizeof text, "%s", g_new);
+    if (g_news > 0 || g_hint_left > 0)
+        snprintf(text, sizeof text, "%s", g_news > 0 ? g_new : g_hint);
     d.message = text;
     menu_race(g_w, g_h, &d);
 }
@@ -1839,7 +1994,14 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_RESUME: g_menu = 0; break;
+    case MENU_RACE: g_event = 0, start_race(); break;
+    case MENU_TRIAL: g_event = 1 + g_set.goal, start_race(); break;
     case MENU_START: start_race(); break;
+    case MENU_TUNE:
+        if (g_live)
+            race_tune(g_set.spring, g_set.gears, g_set.tyres);
+        break;
+    case MENU_FINISH: results(); break;
     case MENU_WATCH: g_menu = g_pause = 0, g_play = 1, g_frame = 0, g_view = VIEW_CHASE; break;
     case MENU_LEAVE: menu_scene(), menu_open(SCREEN_MAIN); break;
     case MENU_QUIT: g_quit = 1; break;
@@ -2325,7 +2487,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--help")) {
         printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
-               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--set name=number (as in opennice2.ini)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
+               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--event 1 (training) or 2 (time attack)] [--set name=number (as in opennice2.ini)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
                "       --import-demo file folder    --demo folder, --home folder, in this order before all others\n"
                "       <game dir> --check-race track level car,car,... steps file [options word]\n");
         return 0;
@@ -2383,6 +2545,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(o, "--light")) g_set.shadows = atoi(a) & 3, g_set.corners = atoi(a) >> 2 & 1, g_set.glow = atoi(a) >> 3 & 1;
         else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
+        else if (!strcmp(o, "--event")) g_event = atoi(a) % 3;
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
         else if (!strcmp(o, "--weather")) {

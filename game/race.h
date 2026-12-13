@@ -15,6 +15,8 @@ typedef struct {
     int autopilot;                       /* no player: the computer drives car 0 as well */
     int manual_gears, sound, word;       /* word: option bits for tools/native_check.py (autopilot 2) */
     int reversed, nitro, trees, realistic, alone, pedals;        /* trees: solid; alone: the opponents do not wait; pedals: no reverse gear with the brake */
+    int endless;                         /* training: laps without end, no damage (the original's mode 1) */
+    int spring, gears, tyres;            /* set-up of car 0: -2 soft .. 2 hard, -2 short .. 2 long; tyres 0 for the weather, 1 dry, 2 wet */
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
@@ -57,6 +59,8 @@ const char *race_stage(const char *game_dir, const n2d_replay *r);   /* engine, 
 void race_hear(const n2d_replay *r, double frame, int car, int inside, float dt);     /* inside: the camera travels with the car */
 
 float race_clock_left(void);             /* > 0: seconds until the start */
+void race_tune(int spring, int gears, int tyres);        /* changes it while the race runs */
+int race_in_pit(void);                   /* the player stands at the pit */
 int race_adapt(int strength);            /* after the race: what the opponents need next time, as in the original */
 int race_over(void);                     /* the player (or everybody) has finished */
 const char *race_error(void);

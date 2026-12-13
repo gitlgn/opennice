@@ -14,8 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "record.h"
+#include "ghost.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 1, 0};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 1, 0};
+int g_event;
 char g_home[260];
 float g_lap_km;
 menu_level *g_levels;
@@ -40,6 +42,8 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
+    {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
+    {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
     {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
@@ -372,11 +376,11 @@ static void add_saved(void)                              /* the races kept with 
     if (!g_home[0] || (h = _findfirst(pat, &f)) == -1)
         return;
     do {
-        char path[300], level[17];
+        char path[300], level[17], name[20];
         int seconds;
         replay *r;
         snprintf(path, sizeof path, "%s\\replays\\%s", g_home, f.name);
-        if (strlen(path) >= sizeof r->path || !n2d_replay_head(path, level, &seconds) || (r = realloc(g_rec, sizeof *r * (size_t)(g_nrec + 1))) == NULL)
+        if (strlen(path) >= sizeof r->path || !n2d_replay_head(path, level, &seconds, name) || (r = realloc(g_rec, sizeof *r * (size_t)(g_nrec + 1))) == NULL)
             continue;
         g_rec = r, r += g_nrec++;
         snprintf(r->path, sizeof r->path, "%s", path);
@@ -466,10 +470,13 @@ static const char *title_of(int s)
     case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
     case SCREEN_OPTIONS: return T("Race options", "Rennoptionen");
     case SCREEN_RECORDS: return T("Best laps", "Bestzeiten");
+    case SCREEN_TRIAL: return T("Training and time attack", "Training und Zeitfahren");
+    case SCREEN_TUNE: return T("Set-up", "Abstimmung");
     }
     return "opeNice 2";
 }
 
+static int g_fresh;                                      /* a screen was opened: look for ghosts again */
 static menu_result g_result[8];
 static int g_nresult;
 static char g_problem[160], g_note[3][80];
@@ -526,6 +533,47 @@ static void record_rows(void)                            /* the eight best and t
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Counted: races without weapons and nitro, with normal power, gravity and grip", "Es z\xe4hlen Rennen ohne Waffen und Nitro mit normaler Leistung, Schwerkraft und Haftung"));
 }
 
+static void car_rows(void)
+{
+    if (g_nlevels)
+        snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
+                 "%s", g_levels[g_set.track].title);
+    direction(&g_set.reverse, MENU_TRACK);
+    if (g_ncars) {
+        const menu_car *c = &g_cars[g_set.car];
+        snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
+        if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
+            snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
+                           T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
+                     64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
+        snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
+                 g_set.paint + 1, menu_paints(g_set.car));
+    }
+}
+
+static void ghost_row(void)                              /* with the time to beat */
+{
+    static char was[80], shown[3][16];
+    char now[80], level[24], a[24];
+    row *r = value(T("Ghost", "Geist"), &g_set.ghost, 0, 2, 1, MENU_LIST, T("A recorded drive runs with you; your own is replaced when you are faster", "Eine Aufzeichnung f\xe4hrt mit; deine eigene wird ersetzt, wenn du schneller bist"));
+    int k, ms;
+    snprintf(level, sizeof level, "%s", g_levels[g_set.track].level);
+    if (g_set.reverse)
+        level[0] = 'R';
+    snprintf(now, sizeof now, "%s %s %d %d", level, g_cars[g_set.car].dir, g_set.goal, g_set.triallaps);
+    if (strcmp(now, was)) {                              /* looking into files in every frame would be too much */
+        strcpy(was, now);
+        for (k = 1; k < 3; k++)
+            if ((ms = ghost_find(g_home, level, g_set.goal ? g_set.triallaps : 0, k == 1 ? g_cars[g_set.car].dir : NULL, NULL)) != 0)
+                snprintf(shown[k], sizeof shown[k], "  (%s)", clock_text(a, ms / 1000.0f));
+            else
+                snprintf(shown[k], sizeof shown[k], "  (%s)", T("none yet", "noch keiner"));
+    }
+    if (g_fresh)
+        *was = 0, g_fresh = 0;
+    snprintf(r->shown, sizeof r->shown, "%s%s", !g_set.ghost ? T("off", "aus") : g_set.ghost == 1 ? T("with this car", "mit diesem Auto") : T("best of all cars", "bester aller Autos"), shown[g_set.ghost]);
+}
+
 static void build(void)
 {
     const char *later = T("Not available yet", "Noch nicht verf\xfcgbar");
@@ -534,9 +582,9 @@ static void build(void)
     switch (g_screen) {
     case SCREEN_MAIN:
         go(T("Quick race", "Einzelrennen"), SCREEN_RACE, T("Choose track, car and conditions", "Strecke, Auto und Bedingungen w\xe4hlen"));
+        go(T("Training and time attack", "Training und Zeitfahren"), SCREEN_TRIAL, T("Alone on the track, against the clock and your ghost", "Allein auf der Strecke, gegen die Uhr und deinen Geist"));
         add(ROW_OFF, T("Career", "Karriere"), later);
         add(ROW_OFF, T("Arcade game", "Arcade-Spiel"), later);
-        add(ROW_OFF, T("Time attack", "Zeitfahren"), later);
         add(ROW_OFF, T("Multiplayer", "Mehrspieler"), later);
         go(T("Best laps", "Bestzeiten"), SCREEN_RECORDS, T("The fastest lap of each car on every track", "Die schnellste Runde jedes Autos auf jeder Strecke"));
         go("Replays", SCREEN_REPLAYS, T("Watch recorded races", "Aufgezeichnete Rennen ansehen"));
@@ -544,20 +592,7 @@ static void build(void)
         go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
         break;
     case SCREEN_RACE:
-        if (g_nlevels)
-            snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
-                     "%s", g_levels[g_set.track].title);
-        direction(&g_set.reverse, MENU_TRACK);
-        if (g_ncars) {
-            const menu_car *c = &g_cars[g_set.car];
-            snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
-            if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
-                snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
-                               T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
-                         64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
-            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
-                     g_set.paint + 1, menu_paints(g_set.car));
-        }
+        car_rows();
         weather();
         if (g_set.bykm)
             snprintf(value(T("Distance", "Renndistanz"), &g_set.km, 5, 100, 5, 0, T("In whole laps; the race options change it back to laps", "In ganzen Runden; die Rennoptionen stellen auf Runden um"))->shown, 64,
@@ -567,7 +602,7 @@ static void build(void)
                      T("%d  (%.1f km)", "%d  (%.1f km)"), g_set.laps, g_set.laps * g_lap_km);
         value(T("Opponents", "Gegner"), &g_set.opponents, 0, 7, 1, 0, T("You start from the last place", "Du startest vom letzten Platz"));
         go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Opponents, damage, weapons, nitro, driving physics", "Gegner, Schaden, Waffen, Nitro, Fahrphysik"));
-        go(T("Start race", "Rennen starten"), GO_DO + MENU_START, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"));
+        go(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"));
         go(T("Track tour", "Streckenfahrt"), GO_DO + MENU_RIDE, T("A camera ride along the whole track", "Kamerafahrt \xfc" "ber die ganze Strecke"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -586,8 +621,30 @@ static void build(void)
                  64, "%s", g_set.realistic ? T("realistic", "realistisch") : T("tuned", "ver\xe4ndert"));
         strcat(value(T("Gravity", "Schwerkraft"), &g_set.gravity, 100, 300, 10, 0, T("Normal is 180 %; with less the cars fly further", "Normal sind 180 %; mit weniger fliegen die Autos weiter"))->shown, " %");
         strcat(value(T("Grip", "Haftung"), &g_set.grip, 20, 100, 5, 0, T("Normal is 100 %; with less the cars slide", "Normal sind 100 %; mit weniger rutschen die Autos"))->shown, " %");
+        go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres of your car", "Fahrwerk, Getriebe und Reifen deines Autos"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
+    case SCREEN_TRIAL:
+        car_rows();
+        weather();
+        snprintf(value(T("Goal", "Ziel"), &g_set.goal, 0, 1, 1, 0, T("Training goes on until you end it", "Das Training l\xe4uft, bis du es beendest"))->shown, 64, "%s",
+                 g_set.goal ? T("best race", "bestes Rennen") : T("best lap (training)", "beste Runde (Training)"));
+        if (g_set.goal)
+            snprintf(value(T("Laps", "Runden"), &g_set.triallaps, 1, 24, 1, 0, "")->shown, 64, "%d  (%.1f km)", g_set.triallaps, g_set.triallaps * g_lap_km);
+        ghost_row();
+        go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres; with F12 also while driving", "Fahrwerk, Getriebe und Reifen; mit F12 auch w\xe4hrend der Fahrt"));
+        go(T("Start", "Starten"), GO_DO + MENU_TRIAL, T("Always with normal power, gravity and grip, without damage", "Immer mit normaler Leistung, Schwerkraft und Haftung, ohne Schaden"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        break;
+    case SCREEN_TUNE: {
+        static const char *const en[3][5] = {{"very soft", "soft", "normal", "hard", "very hard"}, {"very short", "short", "normal", "long", "very long"}, {"for the weather", "dry", "wet"}};
+        static const char *const de[3][5] = {{"sehr weich", "weich", "normal", "hart", "sehr hart"}, {"sehr kurz", "kurz", "normal", "lang", "sehr lang"}, {"passend zum Wetter", "trocken", "nass"}};
+        snprintf(value(T("Springs", "Fahrwerk"), &g_set.spring, -2, 2, 1, MENU_TUNE, T("Hard: the car leans less and jumps sooner", "Hart: Das Auto neigt sich weniger und springt eher"))->shown, 64, "%s", T(en, de)[0][g_set.spring + 2]);
+        snprintf(value(T("Gears", "Getriebe"), &g_set.gears, -2, 2, 1, MENU_TUNE, T("Short: more thrust; long: more top speed", "Kurz: mehr Durchzug; lang: mehr Spitze"))->shown, 64, "%s", T(en, de)[1][g_set.gears + 2]);
+        snprintf(value(T("Tyres", "Reifen"), &g_set.tyres, 0, 2, 1, MENU_TUNE, T("The wrong ones have 30 % less grip", "Die falschen haben 30 % weniger Haftung"))->shown, 64, "%s", T(en, de)[2][g_set.tyres]);
+        go(g_depth ? T("Back", "Zur\xfc" "ck") : T("Drive on", "Weiterfahren"), GO_BACK, "");
+        break;
+    }
     case SCREEN_RECORDS:
         record_rows();
         break;
@@ -639,6 +696,7 @@ static void build(void)
         onoff(T("Drivers' names", "Fahrernamen"), &g_set.names, 0, T("F4 in the race", "F4 im Rennen"));
         onoff(T("Damage", "Schadensanzeige"), &g_set.wear, 0, T("White: sound, red: nearly broken; only in races with damage", "Wei\xdf: heil, rot: fast kaputt; nur in Rennen mit Schaden"));
         snprintf(value(T("Speed", "Geschwindigkeit"), &g_set.mph, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.mph ? "mph" : "km/h");
+        onoff(T("See-through ghost", "Durchsichtiger Geist"), &g_set.clearghost, 0, T("In the time attack", "Beim Zeitfahren"));
         onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("F7 in the race; red: too fast for the curves ahead", "F7 im Rennen; rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -666,7 +724,11 @@ static void build(void)
         break;
     case SCREEN_HALT:
         go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
-        go(T("Start again", "Neu starten"), GO_DO + MENU_START, T("The same race from the start", "Dasselbe Rennen von vorne"));
+        if (g_event)
+            go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Also with F12", "Auch mit F12"));
+        if (g_event == 1)
+            go(T("End the training", "Training beenden"), GO_DO + MENU_FINISH, T("Shows the result; from there you can save the replay", "Zeigt das Ergebnis; dort l\xe4sst sich das Replay speichern"));
+        go(T("Start again", "Neu starten"), GO_DO + MENU_START, T("The same from the start", "Dasselbe von vorne"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
         go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, T("Ends the race", "Beendet das Rennen"));
         break;
@@ -678,7 +740,7 @@ static void build(void)
             snprintf(label[i], sizeof label[i], "%d.  %s", i + 1, r->mine ? T("You", "Du") : r->name);
             clock_text(b, r->best);
             info(label[i], "");
-            snprintf(g_row[g_nrow - 1].shown, 64, "%s   %s%s   %.30s", r->time > 0 ? clock_text(a, r->time) : r->out ? T("out", "ausgefallen") : T("on the road", "unterwegs"),
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s   %s%s   %.30s", r->time > 0 ? clock_text(a, r->time) : r->out ? T("out", "ausgefallen") : g_event == 1 ? T("Training:", "Training:") : T("on the road", "unterwegs"),
                      r->best > 0 ? T("lap ", "Runde ") : "", r->best > 0 ? b : "", r->car);
             g_row[g_nrow - 1].does = r->mine;
         }
@@ -753,7 +815,7 @@ static void enter(int screen, int at)
 {
     if (screen == SCREEN_REPLAYS)
         find_replays();
-    g_screen = screen, g_at = at, g_top = 0;
+    g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
     build();
     while (g_at < g_nrow - 1 && FIXED(g_row[g_at]))
         g_at++;
@@ -769,7 +831,7 @@ static int back(void)
         g_depth--;
         enter(g_from[g_depth], g_from_at[g_depth]);
         settings_save();
-    } else if (g_screen == SCREEN_PAUSE || g_screen == SCREEN_HALT)
+    } else if (g_screen == SCREEN_PAUSE || g_screen == SCREEN_HALT || g_screen == SCREEN_TUNE)
         return MENU_RESUME;
     else if (g_screen == SCREEN_RESULT || g_screen == SCREEN_FAILED)
         return MENU_LEAVE;
@@ -868,7 +930,7 @@ int menu_mouse(int mx, int my, int w, int h, int click)
 
 int menu_shows_car(void)
 {
-    return g_screen == SCREEN_RACE && g_row[g_at].does == MENU_CAR;
+    return (g_screen == SCREEN_RACE || g_screen == SCREEN_TRIAL) && g_row[g_at].does == MENU_CAR;
 }
 const char *menu_replay(void) { return g_chosen < g_nrec ? g_rec[g_chosen].path : ""; }
 
@@ -934,11 +996,17 @@ void menu_race(int w, int h, const menu_dash *d)
     float y = 12, part = d->rpm < 0 ? 0 : d->rpm > 1 ? 1 : d->rpm;
     measure(w, h);
     box(10, 8, 250, (d->last > 0 ? 150.0f : 98.0f) + (d->record > 0 ? 23 : 0), -1, 0, 0, 0.03f, 0.45f);
-    snprintf(s, sizeof s, T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
+    snprintf(s, sizeof s, d->event == 1 ? "Training" : d->event ? T("Time attack", "Zeitfahren") : T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
     text_at(&g_text, 22, y, 34, s, orange, 1), y += 34;
-    snprintf(s, sizeof s, T("Lap %d / %d", "Runde %d / %d"), d->lap < 1 ? 1 : d->lap > d->laps ? d->laps : d->lap, d->laps);
+    snprintf(s, sizeof s, d->event == 1 ? T("Lap %d", "Runde %d") : T("Lap %d / %d", "Runde %d / %d"), d->lap < 1 ? 1 : d->lap > d->laps && d->event != 1 ? d->laps : d->lap, d->laps);
     text_at(&g_text, 22, y, 26, s, white, 1), y += 27;
-    text_at(&g_text, 22, y, 26, clock_text(a, d->time), white, 1), y += 30;
+    text_at(&g_text, 22, y, 26, clock_text(a, d->time), white, 1);
+    if (d->against) {                                    /* green: in front of the ghost */
+        static const float good[3] = {0.35f, 1, 0.35f}, bad[3] = {1, 0.4f, 0.3f};
+        snprintf(s, sizeof s, "%+.2f", d->delta);
+        text_at(&g_text, 160, y, 26, s, d->delta <= 0 ? good : bad, 1);
+    }
+    y += 30;
     if (d->last > 0) {
         snprintf(s, sizeof s, T("Last   %s", "Letzte   %s"), clock_text(a, d->last));
         text_at(&g_text, 22, y, 21, s, white, 1), y += 23;

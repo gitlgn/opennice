@@ -87,6 +87,6 @@ typedef struct {
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);
 /* the program's own files (.n2r) keep all of a race, with 60 frames a second, weapons and weather */
 int n2d_replay_save(const char *file, const n2d_replay *r);
-int n2d_replay_head(const char *file, char level[17], int *seconds);
+int n2d_replay_head(const char *file, char level[17], int *seconds, char name[20]);        /* name of driver 0 */
 void n2d_replay_free(n2d_replay *r);
 #endif

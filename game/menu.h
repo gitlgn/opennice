@@ -16,6 +16,8 @@ typedef struct {
     int wet, flares;                                     /* shiny road in the rain, reflections in the lens */
     int random, reverse, field, adapt, wait, nitro, trees, realistic, gravity, grip, bykm, km;     /* race options; field: 0 class, 1 all cars, 2 the same car */
     int brakeback, mph;                                  /* the brake also puts in the reverse gear; speed in miles */
+    int goal, triallaps, ghost, clearghost;              /* training: goal 0 the lap, 1 a whole race; ghost: 0 none, 1 of this car, 2 the best */
+    int spring, gears, tyres;                            /* set-up of the player's car, see race_options */
     int demo, old;                                       /* show the imported demo's cars; its look for cars renamed later */
 } menu_settings;
 extern menu_settings g_set;
@@ -29,9 +31,11 @@ extern int g_nlevels, g_ncars;
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
        MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */,
        MENU_CARS /* demo cars on or off */, MENU_IMPORT,
-       MENU_SAVE /* the race just driven as a file */ };
+       MENU_SAVE /* the race just driven as a file */,
+       MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */ };
+extern int g_event;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
-enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS };
+enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
@@ -46,7 +50,7 @@ int  menu_mouse(int x, int y, int w, int h, int click);
 void menu_wheel(int lines);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
-typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro; const char *message; } menu_dash;    /* heat: < 0 = no nitro */
+typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, event, against; float delta; const char *message; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
 void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
 typedef struct { float x, y; int kind; } menu_dot;       /* place in the map picture, 0 .. 1; kind 0 other car, 1 out or through, 2 own */
 void menu_map(int w, int h, int tex, const menu_dot *dot, int n);

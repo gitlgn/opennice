@@ -24,7 +24,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Displays on and off | F8 | yes |
 | Reverse by braking, forward by throttle | F9 | yes, a switch in the controls menu instead of the key |
 | Trees can be hit or not | F11 | yes, in the race options |
-| Car set-up in training, time attack or at the pit stop | F12 | no |
+| Car set-up in training, time attack or at the pit stop | F12 | yes: springs, gears, tyres; at the pit stop only while standing there |
 | Automatic or manual gears | | yes |
 | Horn | | yes |
 | Pit stop: tyres, fuel, repair | | engine; nothing to set |
@@ -53,7 +53,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 |---|---|
 | Single race | yes |
 | Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | no |
-| Training, time attack with ghost | no |
+| Training, time attack with ghost | yes: best lap (endless training) and best race, ghosts of the own car or the best of all cars; a saved original ghost cannot be loaded |
 | Arcade game with weapons, death match | no |
 | All-class race | yes: "all classes" for the opponents |
 | Multiplayer up to 8 | no, to be designed anew |

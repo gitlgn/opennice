@@ -56,7 +56,8 @@ static ID3D11Buffer *cb, *dyn;
 static ID3D11SamplerState *aniso, *linear_clamp;
 static ID3D11RasterizerState *rs_cull, *rs_both;
 static ID3D11DepthStencilState *ds_on, *ds_off, *ds_test;
-static ID3D11BlendState *a2c, *darken, *cover;
+static ID3D11BlendState *a2c, *darken, *cover, *mix, *unseen;
+static float fade = 1;
 static int env_tex = -1, ntex, captex, win_w, win_h, ren_w, ren_h, samples;
 static float scale = 1.0f;
 /* modern light */
@@ -324,12 +325,17 @@ static int make_states(void)
     ID3D11Device_CreateBlendState(dev, &bl, &cover);     /* covers with alpha 1, adds light with alpha 0 */
     bl.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
     ID3D11Device_CreateBlendState(dev, &bl, &plus);
+    bl.RenderTarget[0].SrcBlend = bl.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_BLEND_FACTOR;
+    bl.RenderTarget[0].DestBlend = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_BLEND_FACTOR;
+    ID3D11Device_CreateBlendState(dev, &bl, &mix);
+    bl.RenderTarget[0].RenderTargetWriteMask = 0;
+    ID3D11Device_CreateBlendState(dev, &bl, &unseen);
     z.DepthEnable = TRUE, z.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL;
     ID3D11Device_CreateDepthStencilState(dev, &z, &ds_test);
     d.ByteWidth = DYN_MAX * sizeof(draw_vertex), d.Usage = D3D11_USAGE_DYNAMIC, d.BindFlags = D3D11_BIND_VERTEX_BUFFER;
     d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     ID3D11Device_CreateBuffer(dev, &d, NULL, &dyn);
-    return compare && rs_cast && ds_cast && plus && cover && darken && ds_test && dyn && cb && aniso && linear_clamp && rs_cull && rs_both && ds_on && ds_off && a2c ? 1 : fail("state objects", E_FAIL);
+    return mix && unseen && compare && rs_cast && ds_cast && plus && cover && darken && ds_test && dyn && cb && aniso && linear_clamp && rs_cull && rs_both && ds_on && ds_off && a2c ? 1 : fail("state objects", E_FAIL);
 }
 
 static void drop_states(void)
@@ -342,6 +348,8 @@ static void drop_states(void)
     REL(darken);
     REL(cover);
     REL(ds_test);
+    REL(mix);
+    REL(unseen);
     REL(cb);
     REL(aniso);
     REL(linear_clamp);
@@ -918,7 +926,8 @@ static void draw_parts(const draw_mesh *m, const float w[12], int sky)
         holes = textured && tex_holes[t];
         if (holes != last_holes) {
             ID3D11DeviceContext_PSSetShader(ctx, casting ? holes ? cast_ps : NULL : holes ? holes_ps : ps, NULL, 0);
-            ID3D11DeviceContext_OMSetBlendState(ctx, holes && !casting ? a2c : NULL, NULL, 0xffffffff);
+            const float part[4] = {fade, fade, fade, fade};
+            ID3D11DeviceContext_OMSetBlendState(ctx, fade < 1 ? fade > 0 ? mix : unseen : holes && !casting ? a2c : NULL, part, 0xffffffff);
             last_holes = holes;
         }
         if (textured)
@@ -931,6 +940,12 @@ void draw_mesh_draw(const draw_mesh *m, const float world[12])
 {
     if (m)
         draw_parts(m, world, 0);
+}
+
+void draw_fade(float a)
+{
+    fade = a;
+    ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);          /* the sky before it left another one */
 }
 
 void draw_reflection(int tex) { env_tex = tex < ntex ? tex : -1; }
