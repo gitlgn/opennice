@@ -34,6 +34,8 @@ Wishes and ideas; none is begun, each waits for a decision.
 * "Look" and paint as one row in the car choice; open: what the opponents get then
 * The original's cheats
 * Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
+* The fourth track of Austria: `Austria.SYN` holds a finished looking `austria4` (LVL, TXI, OBI, an almost empty SND; no TXT, no reversed version) that is not in `Strecken.txt`. A race of computer drivers over one lap works; missing are a name, lists of tunnels and petrol station, reversed direction, sounds, and a rail that leads up into the sky has to be looked at
+* More of Eddi's clips: help on request, questions before quitting, the clips of weapons; about 20 clips are in no table of the original
 * Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
 
 ## To be tried by hand
