@@ -22,7 +22,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 
 ## Open
 
-* Multiplayer (to be designed anew)
+* Multiplayer (plan: multiplayer.md)
 
 ## To be thought about
 

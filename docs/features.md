@@ -58,7 +58,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Arcade game: 4 levels, points, cars to win, weapons in class 9, Hall of Fame | yes |
 | Death match | yes: quick race and special race of the career |
 | All-class race | yes: "all classes" for the opponents |
-| Multiplayer up to 8 | no, to be designed anew |
+| Multiplayer up to 8 | no, plan in multiplayer.md |
 | Tracks the other way round and mirrored (n2_arc) | yes, all 30, also both at once |
 | (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo |
 | Replay archive | yes: play; no editing |
