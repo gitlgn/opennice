@@ -1464,3 +1464,17 @@ int menu_init(const char *dir)
         g_set.paint = 0;
     return g_nlevels > 0 && g_ncars > 0;
 }
+
+void menu_film(int w, int h, int tex, float u, float v, int fw, int fh)       /* a clip over everything */
+{
+    static const float full[4] = {1, 1, 1, 1};
+    float uv[4] = {0.5f / 512, 0.5f / 512, u - 0.5f / 512, v - 0.5f / 512}, size = fh >= 240 ? 2.6f : 2.9f, x, y;
+    measure(w, h);
+    box(0, 0, g_wide, 720, -1, 0, 0, 0.02f, 0.82f);
+    if (tex < 0)
+        return;
+    x = (g_wide - fw * size) / 2, y = (690 - fh * size) / 2;
+    box(x - 6, y - 6, fw * size + 12, fh * size + 12, -1, 0.45f, 0.45f, 0.5f, 1);
+    box4(x, y, fw * size, fh * size, uv, tex, full, full);
+    centered(&g_text, 690, 18, T("any key: go on", "beliebige Taste: weiter"), grey);
+}

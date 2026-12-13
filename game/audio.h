@@ -4,6 +4,8 @@
 #ifndef N2_AUDIO_H
 #define N2_AUDIO_H
 
+#include <stddef.h>
+
 void audio_start(void);                                  /* opens the default device, follows when it changes */
 void audio_quit(void);
 int  audio_load(const char *path);                       /* a WAV of the game: handle or -1 */
@@ -26,6 +28,8 @@ void audio_pause(int on);                                /* holds all channels, 
 void audio_levels(int effects, int music);               /* 0 .. 100 */
 void audio_music(const char *folder);                    /* plays its WAVs in random order; NULL = stop */
 void audio_music_step(void);                             /* once a frame: next track */
+
+void audio_clip(const void *pcm, size_t n, int channels, int rate, int bits);       /* sound of a video; the memory stays the caller's; NULL = stop */
 
 void audio_format(int channels, int rate);               /* without a device, for checks */
 void audio_render(float *out, int frames);               /* interleaved */

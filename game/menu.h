@@ -51,6 +51,7 @@ void menu_open(int screen);
 int  menu_key(int key);                                  /* each returns what the program has to do */
 int  menu_mouse(int x, int y, int w, int h, int click);
 void menu_wheel(int lines);
+void menu_film(int w, int h, int tex, float u, float v, int fw, int fh);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
 typedef struct { int place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */

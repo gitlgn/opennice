@@ -712,6 +712,18 @@ int draw_texture(const uint8_t *rgba, int w, int h, int keyed)
     return ntex++;
 }
 
+int draw_texture_again(int id, const uint8_t *rgba, int w, int h)
+{
+    ID3D11Resource *t = NULL;
+    if (id < 0 || id >= ntex || !tex_srv[id])
+        return draw_texture(rgba, w, h, 0);
+    ID3D11ShaderResourceView_GetResource(tex_srv[id], &t);
+    ID3D11DeviceContext_UpdateSubresource(ctx, t, 0, NULL, rgba, (UINT)w * 4, 0);
+    ID3D11DeviceContext_GenerateMips(ctx, tex_srv[id]);
+    REL(t);
+    return id;
+}
+
 draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int np)
 {
     D3D11_BUFFER_DESC d = {0};

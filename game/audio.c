@@ -303,6 +303,26 @@ void audio_levels(int effects, int music)                /* squared: even steps 
     g_effects = effects * effects / 1e4f, g_tunes = music * music / 1e4f;
 }
 
+/* ---- the sound of a video, heard whatever else is held; the music steps back ---- */
+static struct { const uint8_t *d; size_t n; int ch, bits; double at, step; } g_film;
+static float g_back = 1;
+
+void audio_clip(const void *pcm, size_t n, int channels, int rate, int bits)
+{
+    ENTER;
+    memset(&g_film, 0, sizeof g_film);
+    if (pcm && channels > 0 && (bits == 8 || bits == 16) && rate > 0)
+        g_film.d = pcm, g_film.n = n / (size_t)(channels * bits / 8), g_film.ch = channels, g_film.bits = bits, g_film.step = (double)rate / g_rate;
+    LEAVE;
+}
+
+static float film_sample(size_t i, int side)
+{
+    const uint8_t *d = g_film.d;
+    i = i * (size_t)g_film.ch + (size_t)(g_film.ch > 1 ? side : 0);
+    return g_film.bits == 8 ? (d[i] - 128) / 128.0f : (int16_t)(d[2 * i] | d[2 * i + 1] << 8) / 32768.0f;
+}
+
 /* ---- mixing ---- */
 static float curve(float a, float b, float c, float d, float t)          /* Catmull-Rom */
 {
@@ -386,6 +406,19 @@ static void mix(float *out, int frames)
                     tune[k] = (a + (song_sample(n + 1, k) - a) * t) * g_tunes;
                 }
             g_song.at += (double)g_song.rate / g_rate;
+        }
+        g_back += ((g_film.d ? 0.25f : 1) - g_back) * slow * 0.05f;
+        tune[0] *= g_back, tune[1] *= g_back;
+        if (g_film.d) {
+            size_t n = (size_t)g_film.at;
+            if (n + 2 >= g_film.n)
+                g_film.d = NULL;
+            else
+                for (k = 0; k < 2; k++) {
+                    float a = film_sample(n, k);
+                    tune[k] += (a + (film_sample(n + 1, k) - a) * (float)(g_film.at - n)) * g_effects;
+                }
+            g_film.at += g_film.step;
         }
         for (k = 0; k < g_out; k++)
             sum += g_angle[k] == 999 ? 0 : o[k];

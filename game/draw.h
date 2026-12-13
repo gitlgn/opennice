@@ -44,6 +44,7 @@ void draw_quit(void);
 void draw_resize(int w, int h);
 void draw_scale(float s);                                /* render size / window size */
 int  draw_texture(const uint8_t *rgba, int w, int h, int keyed);   /* id, -1 = failed */
+int  draw_texture_again(int id, const uint8_t *rgba, int w, int h);    /* new picture of the same size; id -1 = a new texture */
 draw_mesh *draw_mesh_new(const draw_vertex *v, int nv, const draw_part *p, int np);
 void draw_mesh_free(draw_mesh *m);
 /* modern light: shadow maps (0 off, 1, 2 finer), dark corners, glow around what is bright; changeable at any time */

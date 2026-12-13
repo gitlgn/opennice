@@ -22,6 +22,7 @@
 #include "data.h"
 #include "draw.h"
 #include "menu.h"
+#include "video.h"
 #include "audio.h"
 #include "race.h"
 #include "log.h"
@@ -1498,6 +1499,8 @@ static int display_key(WPARAM k)                         /* the original's keys 
 #define ALONE (g_event == 1 || g_event == 2)
 static char g_hint[80];                                  /* a line for the driver */
 static double g_hint_left;
+static int film_skip(void);
+
 static void key(HWND h, WPARAM k)
 {
     if (k == VK_F6) {                                    /* the player saw something odd */
@@ -2069,6 +2072,35 @@ static int save_replay(void)
 static double g_reload;                                  /* seconds until a newly chosen track is loaded */
 static int g_stale;
 
+/* ---- clips, one after the other; any key ends the one that runs ---- */
+static char g_film[4][64];
+static int g_films;
+
+static void film_next(void)
+{
+    video_close();
+    while (g_films && !video_open(g_film[0]))
+        log_line("clip %s cannot be played", g_film[0]), memmove(g_film[0], g_film[1], sizeof g_film - sizeof g_film[0]), g_films--;
+}
+
+static void film(const char *path)
+{
+    if (g_films == 4)
+        return;
+    snprintf(g_film[g_films++], sizeof g_film[0], "%s", path);
+    if (g_films == 1)
+        film_next();
+}
+
+static int film_skip(void)                               /* 1 = a clip was running */
+{
+    if (!g_films)
+        return 0;
+    memmove(g_film[0], g_film[1], sizeof g_film - sizeof g_film[0]), g_films--;
+    film_next();
+    return 1;
+}
+
 static void act(int what)                                /* what a menu entry asks for */
 {
     if (what != MENU_NOTHING && what != MENU_TRACK && what != MENU_LOOK && what != MENU_PICTURE && what != MENU_SOUND && g_stale)
@@ -2141,6 +2173,8 @@ static void turn_shown_car(void)
 
 static void step(double dt)                              /* time passes */
 {
+    if (g_films && !video_step(dt))
+        film_skip();
     if (g_menu && !g_play) {
         g_view = menu_shows_car() ? VIEW_SHOW : VIEW_RIDE;
         if (g_stale && (g_reload -= dt) <= 0)
@@ -2177,6 +2211,12 @@ static void picture(draw_view *v, const char *note)
         dashboard();
     if (g_menu)
         menu_draw(g_w, g_h);
+    if (g_films) {
+        float u = 0, v2 = 0;
+        int fw, fh, tex = video_picture(&u, &v2);
+        video_size(&fw, &fh);
+        menu_film(g_w, g_h, tex, u, v2, fw, fh);
+    }
     if (note)
         menu_hud(g_w, g_h, note);
 }
@@ -2184,6 +2224,8 @@ static void picture(draw_view *v, const char *note)
 /* ---- input ---- */
 static void key_menu(WPARAM k)
 {
+    if (film_skip())
+        return;
     static const struct { WPARAM vk; int key; } map[] = {{VK_UP, KEY_UP}, {VK_DOWN, KEY_DOWN}, {VK_LEFT, KEY_LEFT}, {VK_RIGHT, KEY_RIGHT},
         {VK_RETURN, KEY_OK}, {VK_SPACE, KEY_OK}, {VK_ESCAPE, KEY_BACK}, {VK_BACK, KEY_BACK}};
     int i;
@@ -2320,6 +2362,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_w = LOWORD(l), g_h = HIWORD(l), draw_resize(g_w, g_h);
         return 0;
     case WM_LBUTTONDOWN:
+        if (film_skip())
+            return 0;
         if (g_menu) {
             act(menu_mouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), g_w, g_h, 1));
             return 0;
@@ -2664,7 +2708,7 @@ static int record_sound(draw_view *v, const char *how)   /* for checks: what wou
 
 int main(int argc, char **argv)
 {
-    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL;
+    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL, *clip = NULL;
     char dir[260] = "", ini[300];
     float cam[13];
     int i, aa = 4, fixed = 0, bench = 0, paint = 0, first = 1, direct = 0, race = 0, arcade = 0;
@@ -2687,6 +2731,17 @@ int main(int argc, char **argv)
         n2d_set_extra(argv[2]), argv += 2, argc -= 2;
     if (argc > 3 && !strcmp(argv[1], "--home"))          /* for checks: best laps and replays of this folder */
         snprintf(g_home, sizeof g_home, "%s", argv[2]), g_check = 1, argv += 2, argc -= 2;
+    if (argc > 3 && !strcmp(argv[2], "--check-clips")) { /* all pictures of these clips */
+        int frames, bad, all = 0, wrong = 0;
+        n2d_set_root(argv[1]);
+        for (i = 3; i < argc; i++)
+            if (!video_check(argv[i], &frames, &bad))
+                printf("%s: not readable\n", argv[i]), wrong++;
+            else if (all += frames, bad)
+                printf("%s: %d of %d pictures damaged\n", argv[i], bad, frames), wrong++;
+        printf("%d clips, %d pictures, %d clips with faults\n", argc - 3, all, wrong);
+        return wrong != 0;
+    }
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
         return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7], argc > 8 ? _strtoi64(argv[8], NULL, 16) : 0);
@@ -2733,6 +2788,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--arcade")) arcade = atoi(a);
         else if (!strcmp(o, "--event")) g_event = atoi(a) % 4;
+        else if (!strcmp(o, "--clip")) clip = a;
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
         else if (!strcmp(o, "--weather")) {
@@ -2823,6 +2879,13 @@ int main(int argc, char **argv)
         g_view = seen;
         for (i = 0; i < race * 10 && !g_menu; i++)
             step(0.1);
+    }
+    if (clip) {                                          /* file,seconds */
+        char name[64];
+        snprintf(name, sizeof name, "%.*s", (int)strcspn(clip, ","), clip);
+        film(name);
+        for (i = strchr(clip, ',') ? (int)(atof(strchr(clip, ',') + 1) * 15) : 0; i >= 0; i--)
+            step(1 / 15.0);
     }
     for (; keys && *keys; keys++) {                      /* for checks */
         const char *all = "udlreb", *k = strchr(all, *keys);
