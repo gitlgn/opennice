@@ -13,6 +13,7 @@ typedef struct {
     int points[8], grid[8];                              /* driver 0 is the player */
     char rival[8][32], name[8][20];
     career_race plan[16];
+    int series;                                          /* the race outside the championship before the next one is driven */
     int ko, out[8];                                      /* ko: 1 knock-out, the last of every race is out, + 2 with weapons; out: the place he got, 0 = still in */
 } career_class;
 typedef struct {
@@ -31,7 +32,7 @@ typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonu
 extern career_game g_car_game;
 extern int g_class;                                      /* the championship that is looked at, 0 .. 2 */
 extern char g_career_news[6][96];
-extern int g_career_nnews;
+extern int g_career_nnews, g_career_ended;               /* ended: the race was the last of a season */
 
 int  career_load(const char *file, const char *game_dir);              /* 0 = the career is not possible: no nice_2.dat */
 int  career_possible(void);
@@ -77,6 +78,8 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
 int  career_special(char *name, int size, int *klass);   /* the prize money of the race on offer, 0 = none */
 int  career_hunt(void);                                  /* the race on offer is a fox hunt, 2 = with weapons */
 void career_hunt_done(int fox, int won, int laps, int out, int km);     /* fox: the player was it */
+double career_pot(int laps);                              /* the prize money of a race of the class */
+void career_series_done(int place, int laps, int out, int km);
 void career_special_done(int place, int laps, int out);
 void career_clip(const char *group);                     /* one of EddiDB's group, or a file if it has a dot */
 void career_answer(const char *name);                    /* Eddi's clip of a message (table Requester) */

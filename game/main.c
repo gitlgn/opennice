@@ -1850,11 +1850,16 @@ static int start_race(void)
         if (!k)
             return 0;
     }
+    if (g_event == 6) {                                  /* race series: own car, chosen track */
+        menu_series(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
+        if (!career_mine())
+            return 0;
+    }
     if (g_event == 7)                                    /* test drive: the dealer's car on a track by lot, 0x52e0d9 */
         g_set.track = rand() % g_nlevels, g_set.weather = g_set.reverse = 0, l = &g_levels[g_set.track];
     if (g_event == 3)
         menu_arcade(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
-    if (g_set.random && g_event < 3)
+    if (g_set.random && (g_event < 3 || g_event == 6))
         g_set.weather = rand() % WEATHERS;
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
     o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
@@ -1892,7 +1897,7 @@ static int start_race(void)
         o.strength = arcade_strength(g_set.strength);
         log_line("arcade: race %d of %d, level %d, score %d", g_arc.next + 1, g_arc.nplan, g_arc.level, g_arc.score);
     }
-    if (g_event == 4 || (g_event == 5 && g_hunt)) {
+    if (g_event == 4 || g_event == 6 || (g_event == 5 && g_hunt)) {
         const career_class *c = &g_car_game.c[g_class];
         const career_car *m = career_mine();
         int d;
@@ -1913,7 +1918,11 @@ static int start_race(void)
         g_lap_points = g_lap_seen = 0;
         log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, career_races(c), g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
     }
-    if (g_event == 5 && g_hunt) {
+    if (g_event == 6) {
+        for (k = 0; k < 8; k++)
+            o.grid[k] = k ? k : 8;
+        o.items = menu_series();
+    } else if (g_event == 5 && g_hunt) {
         for (k = 0; k < 8; k++)
             o.grid[k] = k ? k : 8;
         o.items = career_hunt() > 1;
@@ -2071,6 +2080,11 @@ static void results(void)
         if (g_check)
             printf("%s (player %s), frame %d, lost %.1f, fox wrecked %d\n", hunt, g_hunt == 1 ? "fox" : "hunter", g_rep->nframes, lost, race_out(fox));
     }
+    if (g_event == 6)
+        keep_wear();
+    for (i = 0; g_event == 6 && i < n; i++)
+        if (s[i].lap == 0)
+            career_series_done(g_given_up ? n : i + 1, g_laps, g_given_up ? 2 : s[i].wrecked, (int)(g_laps * g_lap_km + 0.5f)), menu_after_career();
     for (i = 0; g_event == 5 && !g_hunt && i < n; i++)
         if (s[i].lap == 0) {
             career_special_done(g_given_up ? n : i + 1, g_laps, g_given_up ? 2 : s[i].wrecked), menu_after_career();
@@ -2338,6 +2352,7 @@ static void act(int what)                                /* what a menu entry as
         menu_open(g_event >= 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
     case MENU_CARNEW: menu_new_career(); menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_SPECIAL: g_event = 5, start_race(); break;
+    case MENU_SERIES: g_event = 6, start_race(); break;
     case MENU_TEST: g_event = 7, start_race(); break;
     case MENU_DEALER: menu_scene(), menu_dealer(), act(MENU_CAR); break;
     case MENU_CARRACE: g_event = 4, start_race(); break;

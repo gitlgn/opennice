@@ -51,6 +51,14 @@ himself is out, `KnockOutKO` = "Aus" opens the dialog `KOGameOver` (0x47c2f6..0x
 opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
 (1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows.
 
+## Race series
+
+Kind of race 0 of the calendar ("Rennserie", `N2_RENNSERIE1`): an ordinary race of a class outside the championship, on free weekends, also as "Shoot Out". The pot is that of a
+championship race (0x488640, kinds 0 and 1 share the code), paid by the final place (11, 7, 5, 4, 3, 2, 1, 1 of 34).
+
+opeNice2: one such race before each championship race of the class, with the own car, track and conditions by choice, with or without weapons. Own: the limit of one replaces the free
+weekends of the calendar; the standings a series has of its own in the original are not there.
+
 ## Weapons and accessories
 
 In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same in quick races and the arcade game. In the career of n2_std they are goods: table
@@ -94,4 +102,4 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
-* Missing: race series, transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

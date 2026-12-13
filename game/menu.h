@@ -35,14 +35,15 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
-       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */ };
+       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES };
+int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */
 void menu_dealer(void);
 extern int g_event, g_hunt /* fox hunting: 1 the player is the fox, 2 a hunter */;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance, 3 a race of the arcade game, 4 of the career, 5 a special race of it */
 extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
        SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
-       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS };
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
