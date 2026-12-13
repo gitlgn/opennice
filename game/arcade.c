@@ -189,6 +189,34 @@ static void win_cars(void)                               /* 0x406e70: which car 
     g_arc.ncars = all;
 }
 
+void arcade_extra(void)                                  /* won together with the next stronger car of the class */
+{
+    int i, k, at, like, mine, power;
+    for (i = 0; i < g_ncars; i++) {
+        if (!g_cars[i].demo)
+            continue;
+        for (k = 0; k < g_arc.ncars && _stricmp(g_arc.car[k].car, g_cars[i].dir); k++)
+            ;
+        if (k < g_arc.ncars || k == 64 || !race_power(g_game, g_cars[i].dir, &mine))
+            continue;
+        for (at = like = -1, k = 0; k < g_arc.ncars && at < 0; k++)
+            if (g_arc.car[k].klass == g_cars[i].klass) {
+                like = k;
+                if (race_power(g_game, g_arc.car[k].car, &power) && power > mine)
+                    at = k;
+            }
+        if (like < 0)
+            continue;
+        at = at < 0 ? like + 1 : at;
+        power = g_arc.car[like].need;
+        memmove(g_arc.car + at + 1, g_arc.car + at, sizeof *g_arc.car * (size_t)(g_arc.ncars++ - at));
+        memset(&g_arc.car[at], 0, sizeof *g_arc.car);
+        snprintf(g_arc.car[at].car, sizeof g_arc.car[at].car, "%s", g_cars[i].dir);
+        g_arc.car[at].klass = g_cars[i].klass, g_arc.car[at].need = power, g_arc.car[at].open = power <= g_arc.tops;
+        save();
+    }
+}
+
 const char *arcade_new(void)
 {
     int i;
@@ -205,6 +233,7 @@ const char *arcade_new(void)
     if (!g_arc.ncars)
         return "the cars' data cannot be read";
     g_arc.on = 1;
+    arcade_extra();
     save();
     return NULL;
 }

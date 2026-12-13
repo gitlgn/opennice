@@ -548,6 +548,14 @@ static void record_rows(void)                            /* the eight best and t
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Counted: races without weapons and nitro, with normal power, gravity and grip", "Es z\xe4hlen Rennen ohne Waffen und Nitro mit normaler Leistung, Schwerkraft und Haftung"));
 }
 
+static void look_row(void)
+{
+    if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
+        snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
+                       T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
+                 64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
+}
+
 static void car_rows(void)
 {
     if (g_nlevels)
@@ -557,10 +565,7 @@ static void car_rows(void)
     if (g_ncars) {
         const menu_car *c = &g_cars[g_set.car];
         snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
-        if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
-            snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
-                           T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
-                     64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
+        look_row();
         snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
                  g_set.paint + 1, menu_paints(g_set.car));
     }
@@ -605,6 +610,7 @@ void menu_arcade(void)                                   /* only what the game a
     if (g_arc.level < 2)
         g_set.reverse = 0;
     g_set.strength = arcade_strength(g_set.strength);
+    arcade_extra();
     for (g_nwon = 0, c = 0; c < 16; c++)                 /* class by class, the weakest first */
         for (i = 0; i < g_arc.ncars; i++)
             for (k = 0; k < g_ncars && g_arc.car[i].open && g_arc.car[i].klass == c; k++)
@@ -621,6 +627,7 @@ void menu_arcade(void)                                   /* only what the game a
 static void arcade_rows(void)
 {
     static char label[2][40], help[96];
+    char name[64];
     int open[3], n;
     menu_arcade();
     n = arcade_open(open);
@@ -629,10 +636,11 @@ static void arcade_rows(void)
              sky_name(g_set.weather));
     if (g_arc.level >= 2)
         direction(&g_set.reverse, MENU_TRACK);
+    snprintf(name, sizeof name, g_cars[g_set.car].old_paints ? "%.24s / %.24s" : "%s", g_cars[g_set.car].title, g_cars[g_set.car].old_title);
     snprintf(label[1], sizeof label[1], T("Car %d of %d", "Auto %d von %d"), g_pick_car + 1, g_nwon);
     snprintf(help, sizeof help, T("%d of %d cars won; places one to three bring new ones", "%d von %d Autos gewonnen; die Pl\xe4tze eins bis drei bringen neue"), g_nwon, g_arc.ncars);
-    snprintf(value(label[1], &g_pick_car, 0, g_nwon - 1, 1, MENU_CAR, help)->shown, 64, T("%.40s  (class %d)", "%.40s  (Klasse %d)"),
-             g_cars[g_set.car].title, g_cars[g_set.car].klass);
+    snprintf(value(label[1], &g_pick_car, 0, g_nwon - 1, 1, MENU_CAR, help)->shown, 64, T("%.40s  (class %d)", "%.40s  (Klasse %d)"), name, g_cars[g_set.car].klass);
+    look_row();
     snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
     snprintf(value(T("Opponents", "Gegner"), &g_arc.kind, 0, 1, 1, 0, T("Of your class: only cars that you have won already", "Deine Klasse: nur Autos, die du schon gewonnen hast"))->shown, 64, "%s", g_arc.kind ? T("your class", "deine Klasse") : T("the same car", "dasselbe Auto"));
     distance();

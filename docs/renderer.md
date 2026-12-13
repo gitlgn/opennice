@@ -86,7 +86,8 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 * `arcade.c` follows n2_arc; rules and addresses in docs/menus.md section 2. `opennice2.arc` beside the program keeps the running game (written after every race) and the
   ten best; a damaged file is not used. The first ten names and the cars' power come from the player's own `n2_arc.exe` and car files (`race_fame`, `race_power`).
 * Differences: mirrored tracks are missing, so the first choice of direction (reversed) comes in the third level, where the original has it too; giving up a race counts as
-  the last place; starting a race again is not offered. Closing the program during a race: that race is not counted. The demo's two extra cars do not take part.
+  the last place; starting a race again is not offered. Closing the program during a race: that race is not counted. The demo's two extra cars, once imported, are won together with the next
+  stronger car of their class (`arcade_extra`), also in a running game.
 * For checks: `--arcade N` plays N whole games by lot without races; `--event 3 --race S` lets the computer drive the next race of the saved (or a new) game.
 
 ## Training, time attack, ghosts

@@ -24,6 +24,7 @@ extern arcade_driver g_table_after[8];                   /* as the last race lef
 enum { ARCADE_UP = 1 /* next level */, ARCADE_OVER = 2, ARCADE_WON = 4 };
 void arcade_load(const char *file, const char *game_dir);
 const char *arcade_new(void);                            /* with g_arc.name, per and kind; a problem or NULL */
+void arcade_extra(void);                                 /* the demo's own cars join the game, also a running one */
 int  arcade_open(int race[3]);                           /* the next three that can be chosen */
 int  arcade_strength(int wish);                          /* the opponents' least strength grows with the level */
 void arcade_field(int car, int paint, int cars[8], int paints[8]);       /* all as numbers in g_cars; [0] is the player */

@@ -718,10 +718,11 @@ void race_tune(int spring, int gears, int tyres)
 
 int race_power(const char *dir, const char *code, int *power)        /* 0x406f02..0x406f93 */
 {
-    static int n;
+    static int n, with;                                  /* the demo may come in later */
     static struct { char code[13]; int power; } car_power[64];
     int i, k;
-    if (!n) {
+    if (!n || with != (n2d_extra()[0] != 0)) {
+        with = n2d_extra()[0] != 0;
         if (!fresh_memory() || load_program(dir))
             return 0;
         n2_heap_reset();
