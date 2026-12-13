@@ -872,8 +872,9 @@ void menu_cross(int w, int h, float x, float y, int locked, int parts)       /* 
 }
 
 /* the car seen from above, part by part, 0x40f030 and its table 0x46be48: width, height, x, y (from 84 above the lower
- * edge), place in the picture, which damage, picture */
-void menu_damage(int w, int h, int body, int parts, const float *damage, float now)
+ * edge), place in the picture, which damage, picture. flat: 1 = left tyres, 2 = right; nails and shots burst them without
+ * damage, and the original then shows nothing here. The car looks at us: its left side is on the right */
+void menu_damage(int w, int h, int body, int parts, const float *damage, int flat, float now)
 {
     enum { ENGINE, TYRES, BRAKES, CHASSIS = 4, SHOCKS = 7, GEARBOX };
     static const short part[17][8] = {
@@ -888,7 +889,8 @@ void menu_damage(int w, int h, int body, int parts, const float *damage, float n
     for (i = 0; i < 17; i++) {
         const short *p = part[i];
         const float e = 0.25f / 256;
-        float d = damage[p[6]], k = (d - 0.5f) / 0.4f, c[4] = {1, 1, 1, 1};
+        int burst = p[6] == TYRES && flat & (p[2] > 56 ? 1 : 2);
+        float d = burst ? 1 : damage[p[6]], k = (d - 0.5f) / 0.4f, c[4] = {1, 1, 1, 1};
         float uv[4] = {p[4] / 256.0f + e, p[5] / 256.0f + e, (p[4] + p[0]) / 256.0f - e, (p[5] + p[1]) / 256.0f - e};
         if (d > 0.5f && !(d >= 0.9f && now - floorf(now) < 0.5f))            /* from 90 % on it flashes */
             c[1] = c[2] = k > 1 ? 0 : 1 - k;

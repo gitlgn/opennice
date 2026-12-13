@@ -1255,7 +1255,7 @@ static void displays(const draw_view *v, double frame)
         int i;
         for (i = 0; i < 9; i++)
             d[i] = race_damage(0, i);
-        menu_damage(g_w, g_h, g_shadow_tex, g_display_tex, d, (float)fmod(frame / rate(), 1));
+        menu_damage(g_w, g_h, g_shadow_tex, g_display_tex, d, race_flat(0), (float)fmod(frame / rate(), 1));
     }
     if (g_live)
         weapon(v);
