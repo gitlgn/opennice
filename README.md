@@ -4,7 +4,17 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: phase 0 (asset understanding) done, phase 1 (hook DLL) started.** It is not a game yet. What works:
+**Status: playable, not released.** `opennice2.exe` (Windows, Direct3D 11) has quick races, training, time attack
+with ghosts, the arcade game, a career, fox hunting and replays, with the original's physics and computer drivers.
+Done, begun, open and the differences from the original: **[docs/status.md](docs/status.md)**.
+
+## What is in here
+
+* `game/`: the program itself ([docs/renderer.md](docs/renderer.md)).
+* `engine/`: physics, computer drivers, race rules and items in C.
+* `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; runs unattended test races, logs every physics step and
+  can replace original routines with those of `engine/`, or run both and log differences ([docs/hook.md](docs/hook.md)).
+* `viewer/` and `tools/`: the earlier browser viewer and the Python tools the knowledge was gained with:
 
 * `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
   (including the `!SSM` LZSS compression).
@@ -20,13 +30,6 @@ the original game data.
 * `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
   camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
 
-* `game/`: `opennice2.exe`, the native program (C, Direct3D 11): races against the
-  original's computer drivers with the physics and AI of `engine/`, plays replays, has menus and sound (stereo to 7.1);
-  everything from the original files ([docs/renderer.md](docs/renderer.md)).
-* `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; it can run an unattended
-  autopilot race and log every physics step ([docs/hook.md](docs/hook.md)). Its
-  `[swap]` section replaces original routines with the C port in `engine/` (first:
-  the road point walk 0x4169d0), or runs both and logs differences.
 * `tools/physics.py`: the car physics step (0x431a80) reimplemented: drag, engine,
   clutch, automatic gearbox, drive force, grip, contacts with road, objects and
   other cars, suspension, damage, skid marks, dust, stuck reset, track items.
@@ -48,9 +51,7 @@ the original game data.
   `race.race_setup` ports the menu's race set-up (0x423080), so `sim.py start` runs a
   whole AI race (one or more cars) from the game files alone, to the finish. A 4-car
   recording replays bit-identically for all cars (2999/2999 frames), and a whole recorded
-  4-car race (21,082 steps, to the finish) replays from the files plus the game's clock. The per-frame item
-  routine (items option, 0x443fa0) is ported and equal to the original in the emulator
-  on fuzzed states; the object pools it feeds are not ported yet.
+  4-car race (21,082 steps, to the finish) replays from the files plus the game's clock.
 
 Format notes: [docs/formats.md](docs/formats.md).
 
@@ -60,7 +61,18 @@ This repository contains only our own code and format documentation. You need
 a legal copy of N.I.C.E. 2 (for example from GOG). Never commit extracted
 assets or decompiled code.
 
-## Quick start
+## Build and start
+
+With Visual Studio 2022 and the Windows SDK:
+
+```
+game\build.cmd
+game\build\opennice2.exe
+```
+
+The program asks for the folder of the game the first time. It only reads there; settings and saved games lie beside the program.
+
+## Python tools and viewer
 
 ```
 python -m venv .venv
@@ -72,19 +84,6 @@ python -m venv .venv
 ```
 
 Then open http://127.0.0.1:5190/.
-
-## Roadmap (draft)
-
-Same approach as OpenRCT2 and re3: replace the original exe piece by piece
-through DLL hooks, comparing each part against the original, so the game
-stays playable the whole time. Arcade (`n2_arc`) comes before the simulation
-(`n2_std`). After that: own renderer, SDL3 input and force feedback, own
-audio, a fixed physics tick, and finally an exe of its own.
-
-Ideas for later (not started):
-- Own audio: optional extra tracks for the shuffle music, e.g. the N.I.C.E. 1
-  soundtrack ("Have a N.I.C.E day! Soundtrack", available on Steam). The
-  player points the game at their own copy; no music in this repository.
 
 ## License
 
