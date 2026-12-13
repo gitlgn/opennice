@@ -158,6 +158,7 @@ static n2d_level *g_level;
 static n2d_replay *g_rep;
 static draw_mesh *g_ground, *g_things, *g_sky;
 static int g_shadow_tex = -1;
+static float g_haze[3] = {0.6f, 0.66f, 0.74f};           /* far away, from the sky's picture */
 static car_model g_car[16];
 
 enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD, VIEW_SEAT /* further back, the own car in sight */ };
@@ -236,6 +237,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
  * colour for all below there; here each corner takes the edge's colour beside it, and the middle their mean. */
 static void add_sky(tris *l, n2d_mesh *m, const char *track)
 {
+    double far_off[4] = {0};
     float (*edge)[4] = calloc((size_t)m->nverts + 1, sizeof *edge), top[3] = {0}, mean[4] = {0};
     int *cap = calloc((size_t)m->npolys + 1, sizeof *cap), i, k, j, x, first = 1;
     for (i = 0; edge && cap && i < m->npolys; i++) {
@@ -253,6 +255,9 @@ static void add_sky(tris *l, n2d_mesh *m, const char *track)
             for (j = 0; j < 3 && first; j++)
                 top[j] = im.rgba[j] / 255.0f;
             first = 0;
+            for (x = im.w * (im.h * 2 / 5); x < im.w * (im.h * 7 / 10); x++, far_off[3]++)
+                for (j = 0; j < 3; j++)
+                    far_off[j] += im.rgba[4 * x + j] / 255.0;
             for (k = 0; k < p->n; k++) {
                 const n2d_corner *c = &p->c[k];
                 int row = (int)(c->v * im.h) - 1, at = (int)(c->u * im.w);
@@ -267,6 +272,8 @@ static void add_sky(tris *l, n2d_mesh *m, const char *track)
         }
         free(b);
     }
+    for (j = 0; j < 3 && far_off[3] > 0; j++)            /* half of the horizon's colours, half grey blue */
+        g_haze[j] = (float)(0.55 * far_off[j] / far_off[3]) + 0.45f * (0.70f + 0.06f * j);
     add_mesh(l, m, track, NULL, NULL, MESH_OBJECT, -1, NULL);
     for (i = 0; edge && i < m->nverts; i++)
         for (j = 0; j < 4; j++)
@@ -649,6 +656,14 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
     v->fog_density = fog[g_set.weather];
     for (k = 0; k < 3; k++)
         v->fog_color[k] = (v->night ? 0.03f : 0.5f) * v->tint[k];
+    {                                                    /* own choice, see docs/renderer.md "Air" */
+        static const float shafts[WEATHERS] = {1.0f, 0, 0.15f, 0.25f, 0.5f, 1.3f, 1.1f, 0}, cones[WEATHERS] = {0, 0.30f, 0, 0, 0, 0, 0, 0.55f};
+        static const float haze[WEATHERS] = {1 / 13000.0f, 0, 0, 0, 0, 1 / 9000.0f, 0, 0};
+        v->air = g_set.air, v->nflashes = 0;
+        v->shafts = g_set.shadows ? shafts[g_set.weather] : 0, v->cones = cones[g_set.weather], v->haze = haze[g_set.weather];
+        for (k = 0; k < 3; k++)
+            v->haze_color[k] = g_haze[k] * v->tint[k];
+    }
 }
 
 typedef struct { draw_vertex *v; int n, cap; } quads;
@@ -725,6 +740,62 @@ static void lamps(draw_view *v, double frame)            /* headlights on the ro
         car_point(&p, 0, g_car[i].info.radius, 0, v->lamp[v->nlamps].pos);
         memcpy(v->lamp[v->nlamps].right, p.rot, 12), memcpy(v->lamp[v->nlamps].up, p.rot + 3, 12);
         memcpy(v->lamp[v->nlamps++].fwd, p.rot + 6, 12);
+    }
+}
+
+/* what shines on all around for a moment: the strongest few for this eye */
+static void flash(draw_view *v, const float *at, float reach, float r, float g, float b, float k)
+{
+    float score[DRAW_FLASHES + 1], mine, d = 0;
+    int i, worst = 0;
+    for (i = 0; i <= v->nflashes; i++) {
+        const float *p = i < v->nflashes ? v->flash[i].pos : at, *c = v->flash[i < v->nflashes ? i : 0].color;
+        d = sqrtf((p[0] - v->eye[0]) * (p[0] - v->eye[0]) + (p[1] - v->eye[1]) * (p[1] - v->eye[1]) + (p[2] - v->eye[2]) * (p[2] - v->eye[2]));
+        score[i] = i < v->nflashes ? (c[0] + c[1] + c[2]) * v->flash[i].reach / (d + 100) : (r + g + b) * k * reach / (d + 100);
+        worst = score[i] < score[worst] ? i : worst;
+    }
+    mine = score[v->nflashes];
+    if (k <= 0.01f || d > 5000)
+        return;
+    i = v->nflashes < DRAW_FLASHES ? v->nflashes++ : worst;
+    if (i == DRAW_FLASHES || (v->nflashes == DRAW_FLASHES && score[i] > mine))
+        return;
+    memcpy(v->flash[i].pos, at, 12), v->flash[i].reach = reach;
+    v->flash[i].color[0] = r * k, v->flash[i].color[1] = g * k, v->flash[i].color[2] = b * k;
+}
+
+static void flashes(draw_view *v, double frame)
+{
+    int f = (int)frame, i, k;
+    float at[3];
+    v->nflashes = 0;
+    if (!v->air || !g_rep)
+        return;
+    for (i = 0; v->night && i < g_rep->ncars; i++) {     /* tail lights, brighter when braking */
+        n2d_pose p = pose_at(i, frame);
+        const float *l = g_car[i].info.lights;
+        car_point(&p, 0, l[1] + g_car[i].info.radius, l[2] - 5, at);
+        flash(v, at, 55, 1, 0.07f, 0.04f, p.brake >= 0.2f ? 0.8f : 0.10f);
+    }
+    for (i = g_rep->shot_at && f < g_rep->nframes ? g_rep->shot_at[f] : 0; g_rep->shot_at && f < g_rep->nframes && i < g_rep->shot_at[f + 1]; i++) {
+        const n2d_shot *s = &g_rep->shot[i];
+        const float noise = 0.75f + 0.25f * sinf((float)frame * 9 + i * 2);
+        memcpy(at, s->pos, 12);
+        if (s->kind == SHOT_BOOM)                        /* size: which of the 16 pictures */
+            at[1] += 12, flash(v, at, 200, 1, 0.55f, 0.22f, (v->night ? 1.3f : 0.9f) * min(1, (s->size + 1) / 3) * max(0, 1 - s->size / 15));
+        else if (s->kind == SHOT_ROCKET)
+            flash(v, at, 90, 1, 0.6f, 0.3f, 1.1f * noise);
+        else if (s->kind == SHOT_TRACER)
+            flash(v, at, 45, 1, 0.8f, 0.4f, 0.6f);
+        else if ((s->kind == SHOT_LIGHTNING || s->kind == SHOT_BEAM) && s->car >= 0 && s->car < g_rep->ncars) {
+            n2d_pose q = pose_at(s->car, frame);
+            for (k = 0; k < 3; k++)
+                at[k] = q.pos[k] + 14 * q.rot[3 + k];
+            if (s->kind == SHOT_LIGHTNING)
+                flash(v, at, 130, 0.55f, 0.65f, 1, 1.5f * noise * (v->night ? 0.8f : 0.5f) * (s->size > 1.5f ? max(2 - s->size, 0) : min(s->size, 1)));
+            else
+                flash(v, at, 110, 0.5f, 0.6f, 1, 0.8f * max(min(min(2 * s->size, (10 - s->size) / 3), 1), 0));
+        }
     }
 }
 
@@ -1233,6 +1304,7 @@ static void shadows(draw_view *v, double frame)          /* once per picture, al
     int i, k;
     conditions(v);
     lamps(v, frame);
+    flashes(v, frame);
     for (k = 0; k < DRAW_SUNS && draw_cast_sun(v, k); k++)
         cast(v, frame, 1);
     for (i = k = 0; v->night && g_rep && i < g_rep->ncars && k < v->nlamps; i++)
@@ -1276,6 +1348,7 @@ static void draw_scene(draw_view *v, double frame)
     int k, wet = raining() && g_set.wet && !g_mirror;
     conditions(v);
     lamps(v, frame);
+    flashes(v, frame);
     if (v->night && g_view == VIEW_RIDE && v->nlamps < DRAW_LAMPS) {        /* the camera has headlights of its own */
         memcpy(v->lamp[v->nlamps].pos, v->eye, 12), memcpy(v->lamp[v->nlamps].right, v->right, 12);
         memcpy(v->lamp[v->nlamps].up, v->up, 12), memcpy(v->lamp[v->nlamps++].fwd, v->fwd, 12);
@@ -1306,6 +1379,7 @@ static void draw_scene(draw_view *v, double frame)
         draw_glow(g_shine.v, g_shine.n, g_flare_tex);
         draw_wet(g_ground, 1, (float)fmod(g_rep ? now : frame / 8, 1000));
     }
+    draw_air();
     if (raining() || g_set.weather == SNOW)
         fall(v, g_rep ? now : frame / 8, speed);
     draw_glow(g_floor.v, g_floor.n, g_shadow_tex);
@@ -2270,8 +2344,8 @@ static int run_race(race_options o, const menu_level *l)
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, o.ncars - 1, o.strength, o.damage, o.items, o.seed);
-    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, vsync %d, vibration %d %%", g_set.full,
-             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.vsync, g_set.rumble);
+    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, vsync %d, vibration %d %%", g_set.full,
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);

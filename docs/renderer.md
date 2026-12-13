@@ -260,7 +260,7 @@ Time per frame, four cars at 2560x1440 with all displays: 3.5 ms off, 3.8 normal
 
 Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
 
-* Bright light: the scene is drawn with 16 bit floats a colour, light may go beyond white (sunlit ground and several lamps up to 1.8, lit faces at night 1.7,
+* Bright light: the scene is drawn with 16 bit floats a colour, light may go beyond white (sunlit ground up to 1.8, several lamps 1.3, lit faces at night 1.7,
   bright parts of the sky up to 1.5, the sun in the paint far more). At the end up to 0.82 stays as it is, above it a curve nears 1 ever slower, half by brightness, half
   colour by colour. The glow takes what is above 0.9. Light is still added up in the picture's own values as in the original, not in linear ones, or every track would look different.
 * Surroundings (`draw_around`): once per picture ground, things, other cars and sky all around the followed car, six faces of 256 (fine: 512) pixels, with smaller copies. All cars use
@@ -269,6 +269,19 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   colour comes from the blurred surroundings. The sun is a small spot with a soft ring. Where a round edge shows much of the world in a few pixels a smaller copy is taken (it glittered).
 * Windows are the faces marked `chrome`, paint the car's own texture; other smooth faces shine less. With `paintwork` 0 the original's `chrome2` picture is used.
 * Cost at 2560x1440 with four cars: 0.4 ms for both together, fine hardly more.
+
+## Air
+
+Own additions, all under the setting `atmosphere` (0, 1).
+
+* Shafts of light (`draw_air`, half size): each look is followed in 24 steps, short ones first, through the sun's shadow maps (2200 units) or at night those of the headlights (900); what
+  is lit adds light, much more when looking towards the sun, 40 % of it in front of the sky. A 4 x 4 pattern shifts the steps, the way back to full size averages it out
+  along the depth. Strength by weather: day 1, evening 1.3, morning 1.1, fog 0.5, snow 0.25, rain 0.15; cones of the headlights at night 0.3, in a rainy night 0.55. Needs shadows.
+* Haze: by day and in the evening far things go over into the sky's own colour near the horizon (half of it, half grey blue), e-fold after 13000 units by day, 9000 in the
+  evening. The other conditions have the original's fog. Not in the rear-view mirror.
+* Flashes: explosions (reach 200), rockets, tracers, lightning, the beam and at night the tail lights shine on everything around and in the air; the eight strongest for the eye.
+* Smoke and dust are lit as round puffs: sunny and shaded side, light through them against the sun, shadows, at night headlights and flashes (they were nearly black there).
+* Cost at 2560x1440: 0.2 to 0.3 ms.
 
 ## Rain, smoke and the sun
 

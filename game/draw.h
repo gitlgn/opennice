@@ -24,6 +24,7 @@ typedef struct { int tex, first, count; } draw_part;     /* triangle list; tex -
 
 #define DRAW_LAMPS 8
 #define DRAW_SUNS 4                                      /* shadow maps of the sun, each wider than the one before */
+#define DRAW_FLASHES 8
 #define DRAW_BEAMS 4                                     /* of the first lamps */
 typedef struct {
     float eye[3], right[3], up[3], fwd[3];
@@ -37,6 +38,11 @@ typedef struct {
     float shade;                                         /* how much of the sun a shadow takes away, 0 .. 1 */
     int nlamps;
     struct { float pos[3], right[3], up[3], fwd[3]; } lamp[DRAW_LAMPS];   /* cars with headlights */
+    /* the air (draw_air): 0 = as in 1998 */
+    int air;
+    float shafts, cones, haze, haze_color[3];            /* light of the sun and of the lamps in it; haze: what a unit of way takes */
+    int nflashes;
+    struct { float pos[3], reach, color[3]; } flash[DRAW_FLASHES];        /* explosions, weapons, brake lights: shine on all around */
 } draw_view;
 
 int  draw_init(void *hwnd, int w, int h, int samples);   /* hwnd NULL = picture only */
@@ -80,6 +86,8 @@ void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behi
 /* a wet road: draws the ground again as a mirror for what the picture holds so far (after the sky and the lamps, before smoke
  * and rain); time moves the rings of the drops */
 void draw_wet(const draw_mesh *ground, float strength, float time);
+/* after everything solid, the sky and the wet road, before smoke: shafts of light, headlights and flashes in the air, haze far away */
+void draw_air(void);
 /* reflections in the lens: pos x, y as for draw_ui; they fade as the place `at` in the world is covered */
 void draw_lens(const draw_view *v, const float at[3], const draw_vertex *q, int nv, int tex);
 void draw_finish(void);                                  /* scene to the window's size; then draw_ui, then draw_present */

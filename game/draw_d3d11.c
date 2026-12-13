@@ -33,7 +33,11 @@ typedef struct {
     float rain[4];               /* x: wetness, y: size of the roof map (0 = none), z: time */
     float star[4];               /* place of the sun on the screen, 0 .. 1, half size of the looked at square */
     float depth[4];              /* distance = y / (depth - x); half the picture's width, height at distance 1 */
-    float look[4];               /* x: light beyond white, y: the surroundings are there, z: their smallest picture */
+    float look[4];               /* x: light beyond white, y: the surroundings are there, z: their smallest picture, w: the air is drawn */
+    float ray[3][4];             /* right, up, ahead */
+    float air[4];                /* light of the sun and of the lamps in the air, haze */
+    float haze[4];               /* rgb, number of flashes */
+    float flash[2 * DRAW_FLASHES][4];    /* place, 1 / reach squared; rgb */
 } cbuf;
 
 static ID3D11Device *dev;
@@ -75,8 +79,8 @@ static ID3D11SamplerState *compare;
 static ID3D11RasterizerState *rs_cast;
 static ID3D11DepthStencilState *ds_cast;
 static ID3D11BlendState *plus;
-static ID3D11PixelShader *cast_ps, *corner_ps, *corner_ms_ps, *corner_put_ps, *bright_ps, *down_ps, *up_ps;
-static layer corner, glows[GLOWS];
+static ID3D11PixelShader *cast_ps, *corner_ps, *corner_ms_ps, *corner_put_ps, *bright_ps, *down_ps, *up_ps, *air_ps, *air_ms_ps, *air_put_ps, *air_put_ms_ps;
+static layer corner, airs, glows[GLOWS];
 static int want_hdr, want_gloss, around_size, around_ready;
 static ID3D11Texture2D *around_tex, *around_depth;
 static ID3D11ShaderResourceView *around_srv;
@@ -97,7 +101,7 @@ static const char hlsl[] =
     "cbuffer C : register(b0) { row_major float4x4 viewproj; row_major float4x4 world;\n"
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
-    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; };\n"
+    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; };\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
     "TextureCube<float3> around_car : register(t6);\n"
@@ -131,6 +135,12 @@ static const char hlsl[] =
     "      float s = soft(sunmaps, q, k, max(0.9 / cast.y, 0.35 / texel / cast.y));\n"
     "      return lerp(1, s, cast.x * (k == 3 ? saturate((0.98 - far) * 10) : 1)); } }\n"
     "  return 1; }\n"
+    "float sunpoint(float3 p) { if (cast.x <= 0) return 1;\n"
+    "  for (int k = 0; k < 4; k++) { float3 q = mul(float4(p, 1), sunmap[k]).xyz;\n"
+    "    if (max(abs(q.x), abs(q.y)) < 0.98) return sunmaps.SampleCmpLevelZero(cmp, float3(q.xy * float2(0.5, -0.5) + 0.5, k), q.z - 0.0002); }\n"
+    "  return 1; }\n"
+    "float beampoint(float3 p, int k) { if (k >= (int)cast.z) return 1; float4 q = mul(float4(p, 1), beam[k]); if (q.w < 6) return 1; q.xyz /= q.w;\n"
+    "  if (max(abs(q.x), abs(q.y)) > 0.99) return 1; return beams.SampleCmpLevelZero(cmp, float3(q.xy * float2(0.5, -0.5) + 0.5, k), q.z); }\n"
     "float beamlight(float3 p, int k) { if (k >= (int)cast.z) return 1;\n"
     "  float4 q = mul(float4(p, 1), beam[k]); if (q.w < 6) return 1; q.xyz /= q.w;\n"
     "  if (max(abs(q.x), abs(q.y)) > 0.99) return 1;\n"
@@ -139,6 +149,11 @@ static const char hlsl[] =
     "  for (int k = 0; k < (int)tint.w; k++) { float3 d = p - lamp[4 * k].xyz;\n"
     "    float z = dot(d, lamp[4 * k + 3].xyz), x = abs(dot(d, lamp[4 * k + 1].xyz)), y = abs(dot(d, lamp[4 * k + 2].xyz));\n"
     "    if (z > -100 && z < 600) sum += beamlight(p, k) * max(1 - x / (z + 100), 0) * max(1 - 2 * y / (z + 100), 0) * (z < 0 ? 2 + z / 50 : 2 - z / 300); }\n"
+    "  return sum; }\n"
+    /* explosions, weapons, brake lights */
+    "float3 flashes(float3 p, float3 n) { float3 sum = 0;\n"
+    "  for (int k = 0; k < (int)haze.w; k++) { float3 d = flash[2 * k].xyz - p; float q = dot(d, d), f = saturate(1 - q * flash[2 * k].w);\n"
+    "    if (f > 0) sum += flash[2 * k + 1].rgb * f * f * (0.25 + 0.75 * saturate(dot(n, d) / sqrt(q + 1))); }\n"
     "  return sum; }\n"
     "float clear_air(float3 p) { float f = 1 - saturate((distance(p, eye.xyz) - 15) * fog.w); return f * f * f; }\n"
     "float4 shade(VO i, bool holes) { float4 c = float4(i.col, 1);\n"
@@ -162,7 +177,7 @@ static const char hlsl[] =
     "  if (i.s > 0.5 && i.s < 2.5 && flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0);\n"
     "    L = min(0.4 * L + 0.6 * (h * h * sun.w * i.m.z * sh + 0.5 * eye.w), 1); add = pow(max(h - 0.75, 0) * 4, 3) * sh * sh; }\n"
     /* beyond white: what the sun or several lamps light fully */
-    "  float most = look.x > 0.5 && L > 1 ? min(1 + (L - 1) * 0.6, 1.8) : 1;\n"
+    "  float most = look.x > 0.5 && L > 1 ? min(1 + (L - 1) * (flags.w > 0.5 ? 0.3 : 0.6), flags.w > 0.5 ? 1.3 : 1.8) : 1;\n"
     "  L = i.s > 2.5 && flags.w > 0.5 ? (look.x > 0.5 ? 1.7 : 1) : clamp(i.m.x * clamp(L, 0, most) + i.m.y, 0, most);\n"
     /* clear coat: mirrors the surroundings, the more the flatter one looks at it; under it the paint's metal shows them blurred
      * in its own colour. The sun is a small bright spot with a soft ring. Untextured shining faces are windows. Squares, because
@@ -176,7 +191,7 @@ static const char hlsl[] =
     "  }\n"
     "  else if (i.s > 1.5 && i.s < 2.5 && flags.z > 0.5) { float k = 0.5 * sqrt(max(2 - 2 * r.y, 0));\n"
     "    add += env.Sample(smp, 0.5 - k * r.xz).rgb * (0.025 + 0.15 * L); }\n"
-    "  c.rgb = (c.rgb * L + add) * tint.rgb; if (lacquer) c.rgb = sqrt(c.rgb * c.rgb + coat);\n"
+    "  c.rgb = (c.rgb * (L + flashes(i.w, n)) + add) * tint.rgb; if (lacquer) c.rgb = sqrt(c.rgb * c.rgb + coat);\n"
     "  c.rgb = look.x > 0.5 ? clamp(c.rgb, 0, 12) : min(saturate(c.rgb), lacquer ? 1 : tint.rgb);\n"
     "  if (fog.w > 0) c.rgb = lerp(fog.rgb, c.rgb, clear_air(i.w));\n"
     "  return c; }\n"
@@ -255,10 +270,40 @@ static const char hlsl[] =
     "  return float4(sum / 5 * k * air, (1 - (1 - k) * dark) * air); }\n"
     /* smoke (2) fades out towards what it touches */
     "float4 gps(VO i) : SV_Target { float4 t = flags.x > 0.5 ? tex.Sample(smp, i.uv) : 1; float k = clear_air(i.w);\n"
-    "  if (i.m.z > 1.5) i.m.x *= saturate((place(int2(i.pos.xy), 1 << 20).z - i.pos.w) / 9);\n"
+    "  if (i.m.z > 1.5) { i.m.x *= saturate((place(int2(i.pos.xy), 1 << 20).z - i.pos.w) / 9);\n"
+    /* a puff is round: the sun lights one side, shines through when it is behind, and shadows fall on it; at night the headlights */
+    "    if (look.w > 0.5) { float2 u = float2(i.uv.x / 0.1836, (i.uv.y - 0.5) / 0.1836) * 2 - 1; float3 e = normalize(i.w - eye.xyz);\n"
+    "      float3 n = normalize(normalize(ddx(i.w)) * u.x - normalize(ddy(i.w)) * -u.y - e * 0.9);\n"
+    "      float3 all = flags.w > 0.5 ? i.col / 0.12 : i.col; float sh = flags.w > 0.5 ? 0 : sunpoint(i.w + n * 4);\n"
+    "      if (flags.w < 0.5) i.col *= 0.62 + sh * (0.42 * saturate(dot(n, sun.xyz) * 0.6 + 0.4) + 0.55 * pow(saturate(dot(e, sun.xyz)), 5));\n"
+    "      i.col += all * (flags.w > 0.5 ? 0.30 * lamps(i.w) : 0) + all * flashes(i.w, n) * 0.8; } }\n"
     "  else if (i.m.z > 0.5) { i.m.x *= saturate(4 * open_sky(i.w - float3(0, 14, 0)) - 3); clip(i.m.x - 0.004); }\n"
     "  if (i.m.y > 0.5) return float4(t.rgb * t.a * i.col * (i.m.x * k), 0);\n"
     "  return float4(lerp(fog.rgb, i.col * tint.rgb, k), 1) * (t.a * i.m.x); }\n"
+    /* the air, at half size: follows each look through the shadow maps of sun and lamps and adds up what is lit; 24 steps, longer
+     * ones far away, the first of them shifted by a 4 x 4 pattern that the way back to full size evens out again */
+    "float4 vps(BO i) : SV_Target { int2 size;\n"
+    "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
+    "  int2 cell = int2(i.pos.xy), at = cell * 2; float z = place(at, size).z; float2 c = (at + 0.5) / size * float2(2, -2) + float2(-1, 1);\n"
+    "  float3 way = ray[0].xyz * c.x * depth.z + ray[1].xyz * c.y * depth.w + ray[2].xyz; float l = length(way), far = z * l; way /= l;\n"
+    "  static const float shift[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};\n"
+    "  float s = (shift[(cell.x & 3) + 4 * (cell.y & 3)] + 0.5) / 16, end = min(far, flags.w > 0.5 ? 900 : 2200), before = 0; float3 light = 0;\n"
+    "  float ahead = saturate(dot(way, sun.xyz)), toward = (0.10 + 0.35 * pow(ahead, 3) + 0.9 * pow(ahead, 24)) * (z > 59000 ? 0.4 : 1);\n"
+    "  if (air.x + air.y + haze.w > 0) for (int k = 0; k < 24; k++) { float a = (k + s) / 24, t = end * a * a, next = end * (k + 1) * (k + 1) / 576, part = next - before; before = next;\n"
+    "    float3 p = eye.xyz + way * t; float thin = exp(-t / 1500);\n"
+    "    if (air.x > 0) light += sunpoint(p) * air.x * toward * thin * part / 900 * tint.rgb;\n"
+    "    if (air.y > 0) for (int j = 0; j < (int)tint.w; j++) { float3 d = p - lamp[4 * j].xyz; float f = dot(d, lamp[4 * j + 3].xyz) - 12;\n"
+    "      if (f > 0 && f < 500) { float x = dot(d, lamp[4 * j + 1].xyz) / (9 + 0.34 * f), y = (dot(d, lamp[4 * j + 2].xyz) - 2) / (3 + 0.13 * f);\n"
+    "        light += exp(-2.5 * (x * x + y * y)) * beampoint(p, j) * air.y * (1 - f / 500) / (1 + f / 70) * part / 60 * float3(1, 0.97, 0.88); } }\n"
+    "    for (int m = 0; m < (int)haze.w; m++) { float3 d = flash[2 * m].xyz - p; float f = saturate(1 - dot(d, d) * flash[2 * m].w * 1.7); light += flash[2 * m + 1].rgb * f * f * f * part / 900; } }\n"
+    "  float mist = z > 59000 ? 0 : 1 - exp(-max(far - 250, 0) * air.z);\n"
+    "  return float4(light * (1 - mist) + haze.rgb * mist, mist); }\n"
+    "float4 qps(BO i) : SV_Target { int2 cell = int2(i.pos.xy) / 2, size, full; tex.GetDimensions(size.x, size.y);\n"
+    "#ifdef MS\n int count; zbuf.GetDimensions(full.x, full.y, count);\n#else\n zbuf.GetDimensions(full.x, full.y);\n#endif\n"
+    "  float z = place(int2(i.pos.xy), full).z, all = 0; float4 sum = 0;\n"
+    "  for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) { int2 p = clamp(cell + int2(x, y), 0, size - 1);\n"
+    "    float w = abs(place(p * 2, full).z - z) < 0.06 * z + 3 ? 1 : 0.002; sum += tex.Load(int3(p, 0)) * w, all += w; }\n"
+    "  return sum / all; }\n"
     /* reflections in the lens: as strong as the sun is uncovered (the original reads the picture back for that, 0x411e60) */
     "VO fvs(VI i) { VO o = (VO)0; o.pos = float4(i.pos.xy, 0, 1); o.uv = i.uv; o.col = i.col; float open = 0;\n"
     "  for (int y = 0; y < 6; y++) for (int x = 0; x < 6; x++) open += seen(star.xy + (float2(x, y) / 2.5 - 1) * star.zw) > 59000;\n"
@@ -517,6 +562,7 @@ static void drop_targets(void)
 {
     int i;
     drop_layer(&corner);
+    drop_layer(&airs);
     for (i = 0; i < GLOWS; i++)
         drop_layer(&glows[i]);
     if (ctx)
@@ -659,7 +705,11 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     corner_ps = make_ps("aps"), corner_put_ps = make_ps("pps");
     defines = many;
     corner_ms_ps = make_ps("aps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
+    air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
     defines = NULL;
+    air_ps = make_ps("vps"), air_put_ps = make_ps("qps");
+    if (!air_ps || !air_ms_ps || !air_put_ps || !air_put_ms_ps)
+        return err[0] ? 0 : fail("shader creation", E_FAIL);
     wet_ps = make_ps("wps"), lens_vs = make_vs("fvs", 0), lens_ps = make_ps("fps");
     if (!wet_ps || !wet_ms_ps || !lens_vs || !lens_ms_vs || !lens_ps || !glow_ms_ps)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
@@ -680,6 +730,10 @@ void draw_quit(void)
     REL(cast_ps);
     REL(wet_ps);
     REL(wet_ms_ps);
+    REL(air_ps);
+    REL(air_ms_ps);
+    REL(air_put_ps);
+    REL(air_put_ms_ps);
     REL(lens_ps);
     REL(glow_ms_ps);
     REL(lens_vs);
@@ -996,6 +1050,14 @@ void draw_begin(const draw_view *v)
     cbv.cast[0] = sun_ready ? v->shade : 0, cbv.cast[2] = v->night ? (float)beams_ready : 0;
     ID3D11ShaderResourceView *seen = around_ready ? around_srv : NULL;
     ID3D11DeviceContext_PSSetShaderResources(ctx, 6, 1, &seen);
+    cbv.look[3] = (float)v->air;
+    memcpy(cbv.ray[0], v->right, 12), memcpy(cbv.ray[1], v->up, 12), memcpy(cbv.ray[2], v->fwd, 12);
+    cbv.air[0] = v->shafts, cbv.air[1] = v->cones, cbv.air[2] = v->haze;
+    memcpy(cbv.haze, v->haze_color, 12), cbv.haze[3] = v->air ? (float)v->nflashes : 0;
+    for (i = 0; i < v->nflashes; i++) {
+        memcpy(cbv.flash[2 * i], v->flash[i].pos, 12), cbv.flash[2 * i][3] = 1 / (v->flash[i].reach * v->flash[i].reach);
+        memcpy(cbv.flash[2 * i + 1], v->flash[i].color, 12);
+    }
     cbv.look[0] = (float)want_hdr, cbv.look[1] = (float)around_ready, cbv.look[2] = around_size > 256 ? 9.0f : 8.0f;
     if (!roof_ready)
         cbv.rain[1] = 0;
@@ -1154,17 +1216,9 @@ static void whole_picture(ID3D11RenderTargetView *to, int w, int h, ID3D11PixelS
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
 }
 
-void draw_corners(void)
+static void scene_again(void)                            /* after whole_picture */
 {
-    ID3D11ShaderResourceView *none = NULL;
     D3D11_VIEWPORT vp = {0, 0, (float)into->w, (float)into->h, 0, 1};
-    if (!want_corners || into != &whole || !into->depth_srv || !make_layer(&corner, (into->w + 1) / 2, (into->h + 1) / 2, DXGI_FORMAT_R16G16_FLOAT))
-        return;
-    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &into->depth_srv);
-    whole_picture(corner.rtv, corner.w, corner.h, samples > 1 ? corner_ms_ps : corner_ps, NULL, NULL);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
-    whole_picture(into->rtv, into->w, into->h, corner_put_ps, darken, corner.srv);
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &into->rtv, into->dsv);
     ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
     ID3D11DeviceContext_IASetInputLayout(ctx, layout);
@@ -1172,6 +1226,32 @@ void draw_corners(void)
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &aniso);
     ID3D11DeviceContext_OMSetBlendState(ctx, NULL, NULL, 0xffffffff);
     ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);
+}
+
+void draw_corners(void)
+{
+    ID3D11ShaderResourceView *none = NULL;
+    if (!want_corners || into != &whole || !into->depth_srv || !make_layer(&corner, (into->w + 1) / 2, (into->h + 1) / 2, DXGI_FORMAT_R16G16_FLOAT))
+        return;
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &into->depth_srv);
+    whole_picture(corner.rtv, corner.w, corner.h, samples > 1 ? corner_ms_ps : corner_ps, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
+    whole_picture(into->rtv, into->w, into->h, corner_put_ps, darken, corner.srv);
+    scene_again();
+}
+
+void draw_air(void)
+{
+    ID3D11ShaderResourceView *none = NULL;
+    if (!cbv.look[3] || into != &whole || !into->depth_srv || !make_layer(&airs, (into->w + 1) / 2, (into->h + 1) / 2, DXGI_FORMAT_R16G16B16A16_FLOAT))
+        return;
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &into->depth_srv);
+    whole_picture(airs.rtv, airs.w, airs.h, samples > 1 ? air_ms_ps : air_ps, NULL, NULL);
+    whole_picture(into->rtv, into->w, into->h, samples > 1 ? air_put_ms_ps : air_put_ps, cover, airs.srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
+    scene_again();
 }
 
 static void resolve(void)

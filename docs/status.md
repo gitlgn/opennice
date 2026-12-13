@@ -7,7 +7,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 | Area | |
 |---|---|
 | Engine | car physics, computer drivers, race rules, items and weapons of `n2_arc.exe` in C; checked against the original byte by byte on recordings and random states ([hook.md](hook.md), [porting.md](porting.md)) |
-| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
+| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
 | Sound | cars, track, music, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
