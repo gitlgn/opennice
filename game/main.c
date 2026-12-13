@@ -25,9 +25,11 @@
 #include "audio.h"
 #include "race.h"
 #include "log.h"
+#include "demo.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
+#include <commdlg.h>
 #include <xinput.h>
 #include <math.h>
 #include <stdio.h>
@@ -336,9 +338,20 @@ static draw_mesh *car_mesh(const char *dir, const char *name, int paint, const c
 static void load_car(const n2d_driver *d, car_model *c)
 {
     char dir[64];
+    const char *old = d->paint >= OLD_PAINT ? n2d_old_car(d->car) : NULL;
+    n2d_car was;
     int paint = -1;
     if (!n2d_car_load(d->car, &c->info)) {
         fprintf(stderr, "no car data for %s\n", d->car);
+        return;
+    }
+    if (old && n2d_car_load(old, &was)) {                /* the demo's mesh and paint; all measures stay the final game's */
+        int k = d->paint - OLD_PAINT;
+        snprintf(dir, sizeof dir, "Autos\\%s", was.dir);
+        paint = texture_as(dir, was.paint[k < was.npaints ? k : 0].name, 1);
+        c->body = car_mesh(dir, was.dir, paint, was.dir, c);
+        c->wheel = car_mesh(dir, was.wheel_mesh, paint, was.dir, NULL);
+        memcpy(c->info.title, was.title, sizeof was.title);
         return;
     }
     snprintf(dir, sizeof dir, "Autos\\%s", c->info.dir);
@@ -1492,7 +1505,7 @@ static int menu_scene(void)
     g_play = 0, g_pause = 0;
     audio_silence(), audio_music(NULL);
     leave_replay();
-    return show_track(l->dir, l->level) && show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point));
+    return show_track(l->dir, l->level) && show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point));
 }
 
 /* ---- the live race ---- */
@@ -1539,7 +1552,7 @@ static int start_race(void)
         while (k && (i == g_set.car || g_cars[i].klass != klass) && (same > 1 || g_ncars > 1) && !(same < 2 && i != g_set.car))
             i = rand() % g_ncars;
         snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
-        o.car[k].paint = k ? rand() % g_cars[i].paints : g_set.paint;
+        o.car[k].paint = menu_paint(i, k ? rand() % menu_paints(i) : g_set.paint);
         o.grid[k] = k ? k : o.ncars;
     }
     if ((r = calloc(1, sizeof *r)) == NULL)
@@ -1657,6 +1670,37 @@ static void dashboard(void)
     menu_race(g_w, g_h, &d);
 }
 
+static char g_demo_dir[300];                             /* beside the program: where the demo's cars go */
+
+static int ask_demo(void)                                /* lets the player choose the disc image; 1 if the cars are there now */
+{
+    char file[520] = "", text[400], title[] = "opeNice2";
+    OPENFILENAMEA o = {0};
+    const char *bad, *cut;
+    HCURSOR before;
+    o.lStructSize = sizeof o, o.hwndOwner = g_window, o.lpstrFile = file, o.nMaxFile = sizeof file;
+    o.lpstrFilter = "Demo (*.iso, *.zip, *.bin, *.img, DATA1.CAB)\0*.iso;*.zip;*.bin;*.img;*.cab\0";
+    o.lpstrTitle = g_set.german ? "Demo von N.I.C.E. 2 (1998) ausw\xe4hlen" : "Choose the N.I.C.E. 2 demo of 1998";
+    o.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameA(&o))
+        return 0;
+    before = SetCursor(LoadCursorA(NULL, IDC_WAIT));
+    bad = demo_import(file, g_demo_dir);
+    SetCursor(before);
+    log_line("demo import: %s", bad ? bad : "done");
+    if (bad) {
+        cut = strchr(bad, '|');
+        if (g_set.german)
+            snprintf(text, sizeof text, "Die Demo-Autos wurden nicht geladen: %s.", cut + 1);
+        else
+            snprintf(text, sizeof text, "The demo cars were not added: %.*s.", (int)(cut - bad), bad);
+        MessageBoxA(g_window, text, title, MB_ICONWARNING);
+        return 0;
+    }
+    n2d_set_extra(g_demo_dir), g_set.demo = 1;
+    return 1;
+}
+
 static double g_reload;                                  /* seconds until a newly chosen track is loaded */
 static int g_stale;
 
@@ -1666,7 +1710,15 @@ static void act(int what)                                /* what a menu entry as
         g_stale = 0, menu_scene();
     switch (what) {
     case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
-    case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, g_set.paint, start_point)); break;
+    case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point)); break;
+    case MENU_IMPORT:
+        if (!ask_demo())
+            break;                                       /* else as if switched on */
+    case MENU_CARS:
+        menu_cars();
+        if (!g_play)
+            menu_scene();
+        break;
     case MENU_PICTURE:
         draw_light(g_set.shadows, g_set.corners, g_set.glow);
         draw_scale(g_set.scale / 4.0f);
@@ -2046,6 +2098,7 @@ static int is_game(const char *dir)
 
 static int ask_game(char *dir)                           /* first start: where is the original game? */
 {
+    int first = !is_game(dir);
     while (!is_game(dir)) {
         BROWSEINFOA b = {0};
         LPITEMIDLIST id;
@@ -2059,6 +2112,13 @@ static int ask_game(char *dir)                           /* first start: where i
         if (!is_game(dir))
             MessageBoxA(NULL, "This folder does not contain the game (Strecken.txt and Autos are missing).", "opeNice2", MB_ICONWARNING);
     }
+    if (first && !n2d_extra()[0]
+        && MessageBoxA(NULL, g_set.german ? "Hast du auch die freie Demo von N.I.C.E. 2 (April 1998) als ISO oder ZIP?\n\nopeNice2 kann daraus zwei Autos \xfc" "bernehmen, die im fertigen Spiel fehlen, "
+                                            "und f\xfcr 19 weitere die Originalnamen und -texturen.\n\nDas geht auch sp\xe4ter in den Einstellungen."
+                                          : "Do you also have the free demo of N.I.C.E. 2 (April 1998) as ISO or ZIP?\n\nopeNice2 can take two cars from it that the final game lacks, "
+                                            "and the original names and paints of 19 others.\n\nYou can also do this later in the settings.",
+                       "opeNice2", MB_YESNO | MB_ICONQUESTION) == IDYES)
+        ask_demo();
     return 1;
 }
 
@@ -2162,9 +2222,17 @@ int main(int argc, char **argv)
         printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
                "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
+               "       --import-demo file folder    --demo folder, before all others\n"
                "       <game dir> --check-race track level car,car,... steps file [options word]\n");
         return 0;
     }
+    if (argc == 4 && !strcmp(argv[1], "--import-demo")) {
+        const char *bad = demo_import(argv[2], argv[3]);
+        printf("%s\n", bad ? bad : "done");
+        return bad != NULL;
+    }
+    if (argc > 3 && !strcmp(argv[1], "--demo"))          /* for checks: an imported demo */
+        n2d_set_extra(argv[2]), argv += 2, argc -= 2;
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
         return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7], argc > 8 ? _strtoi64(argv[8], NULL, 16) : 0);
@@ -2183,6 +2251,10 @@ int main(int argc, char **argv)
         aa = 1 << g_set.aa;
         if (!dir[0])
             snprintf(dir, sizeof dir, "%s", g_game_dir);
+        snprintf(g_demo_dir, sizeof g_demo_dir, "%s", ini);
+        strcpy(strrchr(g_demo_dir, '\\') ? strrchr(g_demo_dir, '\\') + 1 : g_demo_dir, "demo1998");
+        if (demo_there(g_demo_dir))
+            n2d_set_extra(g_demo_dir);
         OleInitialize(NULL);
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (!ask_game(dir))

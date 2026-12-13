@@ -678,11 +678,12 @@ References (only read, no code copied):
 but loose files instead of SYN archives. Differences:
 
 * All cars are in one `Autos\autos.txt`: sections like the later `<car>.txt` with quoted fields, `"!CODE","number"`, separated by empty lines. `#LITS`
-  has only the head lamp (3 values instead of 8), `#KLAS` and `#REFU` are missing, `#GRIP` 3 is 16000 or 0. With class, refuelling line, eight `#LITS` values and
-  a `#GRIP` 3 of about 12 x `#GRIP` 2 added, the cars race in the engine (FORD, VW, F40 driven for 12,000 steps); without them even other cars hardly move.
+  has only the tail lights (3 values instead of 8), `#KLAS` and `#REFU` are missing, `#GRIP` 3 is 16000 or 0 (never read again in n2_arc). The final game's
+  reader stops at the short `#LITS` line, and then this car and all behind it in the list have no data.
+* Names: `nice_2.dat`, int32 number, 1, 2, 2, then the zero-terminated name. The number is the one in `autos.txt`.
 * 21 car meshes, 20 with data (`lotus` has none). Compared by the share of equal vertices with every final mesh: 2cv = bagu, 300sl = tcoup, 500sl = t73l, cobra = mamba,
   f50 = mistfx, lambo = tails, pors = sgtt, viper = sptf, viper_gt = sphc, bmw = bave, corv = eagle, db5 = shado, fiat = stalio, jag = panth, lotus = revo, mcla = ninja,
   must = phant, trabbi = rennpa (0.70 to 1.00 equal). f40 was rebuilt as mistxt (0.10). **ford** (pick-up) and **vw** (the classic beetle; the final kugel
   is another model) have no counterpart.
 * Tracks: arizona1, austral2, egypt3 and Melbourn (later AustKang), same road points as the final ones, 1 to 3 % fewer faces, fewer objects (egypt3 506 instead of 607).
-* The car table holds 64 types; a game folder with more cars than that breaks the race.
+* The engine's car table holds 64 types; the final game fills 47.

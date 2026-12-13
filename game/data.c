@@ -22,6 +22,9 @@ static float bef(const uint8_t *p) { return bits(be32(p)); }
 
 /* ---- files ---- */
 void n2d_set_root(const char *dir) { snprintf(g_root, sizeof g_root, "%s", dir); }
+static char g_extra[260];
+void n2d_set_extra(const char *dir) { snprintf(g_extra, sizeof g_extra, "%s", dir); }
+const char *n2d_extra(void) { return g_extra; }
 
 static uint8_t *read_all(const char *path, size_t *size)
 {
@@ -129,6 +132,7 @@ uint8_t *n2d_load(const char *path, size_t *size)
 {
     char dir[200], full[520];
     const char *name = strrchr(path, '\\'), *leaf;
+    uint8_t *raw;
     size_t dummy;
     syn *s;
     if (!size)
@@ -156,7 +160,12 @@ uint8_t *n2d_load(const char *path, size_t *size)
         }
     }
     snprintf(full, sizeof full, "%s\\%s", g_root, path);
-    return n2d_load_file(full, size);
+    raw = n2d_load_file(full, size);
+    if (!raw && g_extra[0] && !_strnicmp(path, "Autos\\", 6)) {
+        snprintf(full, sizeof full, "%s\\%s", g_extra, path);
+        raw = n2d_load_file(full, size);
+    }
+    return raw;
 }
 
 /* ---- images ---- */
@@ -431,6 +440,19 @@ static int car_load(const char *code, n2d_car *c)
     }
     free(t);
     return c->wheel_mesh[0] != 0;
+}
+
+const char *n2d_old_car(const char *code)                /* found by comparing the meshes: docs/formats.md */
+{
+    static const char *const pair[][2] = {
+        {"bagu", "2cv"}, {"tcoup", "300SL"}, {"t73l", "500sl"}, {"mamba", "Cobra"}, {"mistfx", "F50"}, {"tails", "Lambo"}, {"sgtt", "Pors"}, {"sptf", "Viper"},
+        {"sphc", "Viper_GT"}, {"bave", "bmw"}, {"eagle", "corv"}, {"shado", "db5"}, {"mistxt", "f40"}, {"stalio", "fiat"}, {"panth", "jag"}, {"revo", "lotus"},
+        {"ninja", "mcla"}, {"phant", "must"}, {"rennpa", "trabbi"}};
+    int i;
+    for (i = 0; g_extra[0] && i < (int)(sizeof pair / sizeof *pair); i++)
+        if (!_stricmp(code, pair[i][0]))
+            return pair[i][1];
+    return NULL;
 }
 
 /* Code VAN has no folder: then the car whose first paint is <code>1 is meant */

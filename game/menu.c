@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 1, 0};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -33,6 +33,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -229,6 +230,25 @@ static void find_levels(void)                            /* Strecken.txt: #folde
     free(t);
 }
 
+static int add_car(const char *dir)
+{
+    const char *old = g_set.demo ? n2d_old_car(dir) : NULL;
+    n2d_car info;
+    menu_car *c;
+    if (strlen(dir) >= sizeof c->dir || !n2d_car_load(dir, &info) || !info.npaints)
+        return 1;
+    if ((c = realloc(g_cars, sizeof *c * (size_t)(g_ncars + 1))) == NULL)
+        return 0;
+    g_cars = c, c += g_ncars++;
+    memset(c, 0, sizeof *c);
+    snprintf(c->dir, sizeof c->dir, "%s", dir);
+    snprintf(c->title, sizeof c->title, "%s", info.title[0] ? info.title : dir);
+    c->paints = info.npaints < 8 ? info.npaints : 8, c->klass = info.klass;
+    if (old && n2d_car_load(old, &info))
+        c->old_paints = info.npaints, snprintf(c->old_title, sizeof c->old_title, "%s", info.title);
+    return 1;
+}
+
 static void find_cars(void)
 {
     char pat[300];
@@ -238,19 +258,30 @@ static void find_cars(void)
     if ((h = _findfirst(pat, &f)) == -1)
         return;
     do {
-        n2d_car info;
-        menu_car *c;
-        if (!(f.attrib & _A_SUBDIR) || f.name[0] == '.' || strlen(f.name) >= sizeof c->dir || !n2d_car_load(f.name, &info) || !info.npaints)
-            continue;
-        if ((c = realloc(g_cars, sizeof *c * (size_t)(g_ncars + 1))) == NULL)
+        if ((f.attrib & _A_SUBDIR) && f.name[0] != '.' && !add_car(f.name))
             break;
-        g_cars = c, c += g_ncars++;
-        snprintf(c->dir, sizeof c->dir, "%s", f.name);
-        snprintf(c->title, sizeof c->title, "%s", info.title[0] ? info.title : f.name);
-        c->paints = info.npaints < 8 ? info.npaints : 8, c->klass = info.klass;
     } while (_findnext(h, &f) == 0);
     _findclose(h);
+    if (g_set.demo && n2d_extra()[0])
+        add_car("ford"), add_car("vw");
     qsort(g_cars, (size_t)g_ncars, sizeof *g_cars, by_title);
+}
+
+int menu_paints(int car) { return g_set.old && g_cars[car].old_paints ? g_cars[car].old_paints : g_cars[car].paints; }
+int menu_paint(int car, int paint) { return paint + (g_set.old && g_cars[car].old_paints ? OLD_PAINT : 0); }
+
+void menu_cars(void)
+{
+    char was[32] = "";
+    int i;
+    if (g_set.car < g_ncars)
+        snprintf(was, sizeof was, "%s", g_cars[g_set.car].dir);
+    g_ncars = 0;
+    find_cars();
+    for (g_set.car = i = 0; i < g_ncars; i++)
+        g_set.car = !strcmp(g_cars[i].dir, was) ? i : g_set.car;
+    if (g_ncars && g_set.paint >= menu_paints(g_set.car))
+        g_set.paint = 0;
 }
 
 typedef struct { char path[260], title[80]; __time64_t when; int rank; } replay;
@@ -418,9 +449,14 @@ static void build(void)
             snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
                      "%s", g_levels[g_set.track].title);
         if (g_ncars) {
-            snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, "%s", g_cars[g_set.car].title);
-            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, g_cars[g_set.car].paints - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
-                     g_set.paint + 1, g_cars[g_set.car].paints);
+            const menu_car *c = &g_cars[g_set.car];
+            snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
+            if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
+                snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
+                               T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
+                         64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
+            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
+                     g_set.paint + 1, menu_paints(g_set.car));
         }
         weather();
         value(T("Laps", "Runden"), &g_set.laps, 1, 24, 1, 0, T("The time before the first start line does not count as a lap", "Die Zeit bis zur ersten Startlinie z\xe4hlt nicht als Runde"));
@@ -443,6 +479,10 @@ static void build(void)
         go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Keys and gamepad in the race", "Tasten und Gamepad im Rennen"));
         go(T("Displays", "Anzeigen"), SCREEN_DISPLAY, T("Map, mirror, names and arrows in the race", "Karte, Spiegel, Namen und Pfeile im Rennen"));
         go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
+        if (n2d_extra()[0])
+            onoff(T("Demo cars of 1998", "Demo-Autos 1998"), &g_set.demo, MENU_CARS, T("Two more cars, and the original names and looks of 19 others", "Zwei weitere Autos, dazu Originalnamen und -aussehen von 19 anderen"));
+        else
+            go(T("Add demo cars of 1998", "Demo-Autos 1998 laden"), GO_DO + MENU_IMPORT, T("From your own copy of the demo disc: ISO, ZIP or DATA1.CAB", "Aus deiner eigenen Demo-CD: ISO, ZIP oder DATA1.CAB"));
         onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
         snprintf(value(T("Shadows", "Schatten"), &g_set.shadows, 0, 2, 1, MENU_PICTURE, T("Trees, houses and cars shade the road; at night in the headlights", "B\xe4ume, H\xe4user und Autos werfen Schatten; nachts im Scheinwerferlicht"))->shown,
                  64, "%s", g_set.shadows > 1 ? T("fine", "fein") : g_set.shadows ? T("normal", "normal") : T("as in 1998", "wie 1998"));
@@ -621,7 +661,7 @@ static int change(int dir)
         return MENU_NOTHING;
     *r->value = n;
     noise("Menu");
-    if (r->value == &g_set.car && g_set.paint >= g_cars[n].paints)
+    if ((r->value == &g_set.car || r->value == &g_set.old) && g_set.paint >= menu_paints(g_set.car))
         g_set.paint = 0;
     build();
     return does;
@@ -957,7 +997,7 @@ int menu_init(const char *dir)
     find_cars();
     g_set.track = g_set.track < g_nlevels ? g_set.track : 0;
     g_set.car = g_set.car < g_ncars ? g_set.car : 0;
-    if (g_ncars && g_set.paint >= g_cars[g_set.car].paints)
+    if (g_ncars && g_set.paint >= menu_paints(g_set.car))
         g_set.paint = 0;
     return g_nlevels > 0 && g_ncars > 0;
 }

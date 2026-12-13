@@ -311,6 +311,10 @@ static int load_cars(const char *dir)
             n++;
     while (!_findnext(h, &f));
     _findclose(h);
+    if (n2d_extra()[0])                                  /* the two cars that only the demo has */
+        for (i = 0; i < 2 && n < 256; i++)
+            if ((name[n] = _strdup(i ? "vw" : "ford")) != NULL)
+                n++;
     qsort(name, (size_t)n, sizeof *name, by_name);
     got = n2_load_car_types((const char *const *)name, n);
     for (i = 0; i < n; i++)

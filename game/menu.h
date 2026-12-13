@@ -14,21 +14,26 @@ typedef struct {
     int shadows, corners, glow;                          /* modern light; shadows: off, normal, fine */
     int rumble;                                          /* strength of the gamepad's motors in percent */
     int wet, flares;                                     /* shiny road in the rain, reflections in the lens */
+    int demo, old;                                       /* show the imported demo's cars; its look for cars renamed later */
 } menu_settings;
 extern menu_settings g_set;
 
 typedef struct { char dir[24], level[24], title[64]; } menu_level;
-typedef struct { char dir[32], title[48]; int paints, klass; } menu_car;
+typedef struct { char dir[32], title[48]; int paints, klass; char old_title[48]; int old_paints; } menu_car;    /* old: in the demo */
 extern menu_level *g_levels;
 extern menu_car *g_cars;
 extern int g_nlevels, g_ncars;
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
-       MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */ };
+       MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */,
+       MENU_CARS /* demo cars on or off */, MENU_IMPORT };
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY };
 
 int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
+void menu_cars(void);                                    /* reads the list of cars again */
+int  menu_paints(int car);                               /* how many paints in the chosen look, and one of them */
+int  menu_paint(int car, int paint);                     /* as n2d_driver wants it */
 void menu_open(int screen);
 int  menu_key(int key);                                  /* each returns what the program has to do */
 int  menu_mouse(int x, int y, int w, int h, int click);

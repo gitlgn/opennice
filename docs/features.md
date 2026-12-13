@@ -57,6 +57,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Arcade game with weapons, death match | no |
 | All-class race | no |
 | Multiplayer up to 8 | no, to be designed anew |
+| (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo |
 | Replay archive | yes: play; no editing |
 | Records and statistics | no |
 | Eddi's spoken help (videos) | no |

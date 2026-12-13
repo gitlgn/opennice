@@ -8,6 +8,8 @@
 
 /* ---- files: <dir>\<last folder>.SYN first, then the loose file, like the game ---- */
 void n2d_set_root(const char *game_dir);
+void n2d_set_extra(const char *dir);      /* the imported demo: more files under Autos, "" = none */
+const char *n2d_extra(void);
 /* contents (unpacked, one extra 0 byte at the end) or NULL; free() it */
 uint8_t *n2d_load(const char *path, size_t *size);
 uint8_t *n2d_load_file(const char *real_path, size_t *size);   /* any file, !SSM unpacked */
@@ -50,6 +52,9 @@ typedef struct {
     int klass;                           /* the original races cars of one class against each other */
 } n2d_car;
 int n2d_car_load(const char *code, n2d_car *out);
+/* many cars had other names and paints in the demo; a driver's paint from OLD_PAINT on means that look */
+enum { OLD_PAINT = 16 };
+const char *n2d_old_car(const char *code);               /* the demo's folder of this car or NULL */
 
 /* ---- replays ---- */
 typedef struct { float rot[9], pos[3], wheel[4][2], steer, brake, rpm, throttle, slip; } n2d_pose;  /* rot: local axes as rows */

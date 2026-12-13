@@ -30,6 +30,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `data.c` | readers for SYN / SSM, TGA, LVL + TXI + OBI, OIF, car text, RPY |
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
 | `menu.c` | menus, settings file |
+| `demo.c` | import of the 1998 demo's cars |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |
@@ -47,6 +48,20 @@ The tree is section 8 of [menus.md](menus.md), as far as there is something behi
 * German and English; the first start takes the language of Windows.
 * `opennice2.ini` beside the program keeps the game folder, the race and the settings.
   `--shot` neither reads nor writes it.
+
+## Cars of the 1998 demo
+
+Players who have the free demo (docs/formats.md) can add its cars: the program asks on its first start, later there is an entry in the settings.
+`demo.c` takes a zip, a disc image (2048 or 2352 bytes a sector) or `DATA1.CAB`, unpacks it itself (zip, ISO 9660, InstallShield 5, inflate) and writes
+only the 21 car folders to `demo1998` beside the program. The game's folder is never changed, nothing from the disc is run, and nothing of it is part of opeNice2.
+
+* Files under `Autos` that the game lacks are looked for there (`n2d_set_extra`). An entry in the settings hides the cars in the menus; replays still show them.
+* **ford** and **vw** are cars of their own. They use the demo's values; what those lack is set in `demo.c`: headlights measured on the mesh, class 2 and 3 with
+  the torque scale of that class, grip 28 for the vw as for all cars of class 3 in the final game. Laps of a computer driver on austria1: ford 87.05 s (panth 87.09),
+  vw 118.26 s (kugel 118.49).
+* The 19 others keep the final game's values. The menu shows both names; "Look" changes mesh, wheels and paints for all of them in the race. In a replay
+  such a driver's paint is 16 or more (the original would take the last paint).
+* `--import-demo file folder` does the import without a window, `--demo folder` (before all other options) uses it in checks.
 
 ## Live race
 
