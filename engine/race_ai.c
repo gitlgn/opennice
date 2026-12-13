@@ -233,7 +233,7 @@ static void new_lap(int c, uint32_t a, uint32_t D, int lap, int n, double dt2)
     if (IA(0xc) > n2_i32(G_LAPS) || n2_u32(0x4ab84c) != 0) {
         if (n2_u32(0x4ab89c) == 0) {
             uint32_t fl;
-            if (c == n2_i32(G_VIEW))
+            if (c == n2_i32(G_VIEW) && !n2_together())   /* the kind of view decides about smoke (phys_wheel.c) */
                 n2_put_u32(0x4990c0, 1);
             fl = UA(FL);
             if (!(fl & 0x1000)) {
@@ -242,10 +242,8 @@ static void new_lap(int c, uint32_t a, uint32_t D, int lap, int n, double dt2)
                 put_i16(a + 0x50, k);
                 n2_put_u32(G_FINISHED, (uint32_t)(k + 1));
             }
-            if (c == n2_i32(G_PLAYER)) {
-                n2_put_u32(G_PLAYER, 0xffffffffu);
+            if (n2_person(c) && n2_person_done(c))
                 n2_put_f32(G_END, F(n2_f32(G_END) + dt2));
-            }
             if (n2_f32(G_END) == 0.0 && n2_i32(G_FINISHED) >= n)
                 n2_put_f32(G_END, F(n2_f32(G_END) + dt2));
         }
@@ -300,8 +298,12 @@ N2_API void __cdecl n2_lap_update(uint32_t a)
             if (!(v < 30.0)) {
                 PA(0x48, 30.0);
                 PIA(FL, UA(FL) | 0x1000);
+                while (n2_people())                  /* over for everybody */
+                    for (k = 0; k < 8; k++)
+                        n2_person_done(k);
+                k = 0;
                 n2_put_u32(G_PLAYER, 0xffffffffu);
-                if (c == n2_i32(G_VIEW))
+                if (c == n2_i32(G_VIEW) && !n2_together())
                     n2_put_u32(0x4990c0, 1);
                 n2_put_f32(G_END, F(n2_f32(G_END) + dt2));
             }
@@ -704,7 +706,7 @@ static void pit_follow(uint32_t a, int me, int n)
 /* 0x42a0c8..0x42a4e1, game mode 4 */
 static void hunt(uint32_t a, int me, int n)
 {
-    int pl = n2_i32(G_PLAYER), found = 0, best = -1, bestw = 0, o;
+    int pl = n2_together() ? 0 : n2_i32(G_PLAYER), found = 0, best = -1, bestw = 0, o;
     for (o = 0; o < n; o++) {
         uint32_t b = CAR(o);
         int w;
@@ -712,7 +714,7 @@ static void hunt(uint32_t a, int me, int n)
             continue;
         if (n2_u32(b + FL) & 0x20000)
             continue;
-        if (o == pl) {
+        if (n2_person(o)) {
             double d = gap(b, a);
             if (d > -800.0 && !(d >= 800.0))
                 found = 1;
@@ -749,7 +751,7 @@ static void hunt(uint32_t a, int me, int n)
             }
         }
     }
-    if (best == pl) {
+    if (best >= 0 ? n2_person(best) : best == pl) {
         uint32_t b = CAR(best);
         double d = gap(b, a);
         if (d > 2000.0 || !(d >= -2000.0)) {
@@ -831,7 +833,7 @@ static void overtake(uint32_t a, uint32_t b, int L24, double L2c, int L14, int L
 /* 0x42a4e9..0x42ae7b */
 static void traffic(uint32_t a, int me, int n, uint32_t D)
 {
-    int pl = n2_i32(G_PLAYER), L24 = -1, L14 = -1, L18 = -1, o, lane = 0, s112, w;
+    int L24 = -1, L14 = -1, L18 = -1, o, lane = 0, s112, w;
     double L38 = 100.0, L34 = -100.0, L10 = 65.0, Lc = -65.0, L40 = 0.0, L48, tgt;
     for (o = 0; o < n; o++) {
         uint32_t b = CAR(o);
@@ -843,7 +845,7 @@ static void traffic(uint32_t a, int me, int n, uint32_t D)
         L30 = F(FA(0x41c) - n2_f32(b + 0x420));
         L48 = F(FA(0x420) - n2_f32(b + 0x41c));
         L2c = F((FA(0x418) + n2_f32(b + 0x418)) - -5.0);
-        if (o == pl)
+        if (n2_person(o))
             L2c = F(L2c - -3.0);
         b414 = n2_f32(b + 0x414);
         b424 = n2_f32(b + 0x424);
@@ -1174,8 +1176,10 @@ static void pedals(uint32_t a, double dt)
         else if (FA(0x2b8) >= 0.0 && UA(0x270) != 0)
             PA(0x2b8, F(FA(0x2b8) - n2_f32(G_DT2)));
         if (n2_i32(G_MODE) == 4 && gear > 2) {
-            int pl = n2_i32(G_PLAYER);
-            if ((pl < 0 || n2_i32(CAR(pl) + 0x14) > 1) && FA(0x228) > 0.5)
+            int o, led = 0;                          /* somebody in front drives by hand */
+            for (o = 0; o < ncars(); o++)
+                led |= n2_person(o) && n2_i32(CAR(o) + 0x14) <= 1;
+            if (!led && FA(0x228) > 0.5)
                 PA(0x228, 0.5);
         }
     }

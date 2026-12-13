@@ -23,6 +23,7 @@ int n2_load_sample(const char *path, int always);           /* the next handle; 
 
 void n2_heap_reset(void);
 uint32_t n2_heap_alloc(uint32_t n);
+uint32_t n2_heap_top(void);
 void n2_text(uint32_t a, char *out, unsigned room);
 int n2_texture_handle(const char *name);
 char *n2_text_line(char **t);                               /* the text reader 0x42eb20: next line or NULL */

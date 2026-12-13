@@ -21,6 +21,7 @@ import numpy as np
 
 import cars as CR
 import cport
+import nativemath
 import physics as ph
 import race as R
 import sim
@@ -129,6 +130,7 @@ def main():
         r = subprocess.run([os.path.abspath(a.exe), a.root, '--check-race', a.track, '!' * a.reverse + a.level + '-m' * a.mirror, a.cars, str(a.steps), out, f'{a.word:x}'],
                            capture_output=True, text=True)
         print(r.stdout + r.stderr, end='')
+        ph.math = nativemath.Math()                          # the native program's own sine and cosine
         port = sim.C_PORT = cport.CPort()
         for p in (port.patch_race, port.patch_items, port.patch_tail, port.patch_controls):
             p(R)

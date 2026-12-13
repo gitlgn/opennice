@@ -24,6 +24,7 @@ static uint32_t alloc(uint32_t n)
 }
 
 uint32_t n2_heap_alloc(uint32_t n) { return alloc(n); }
+uint32_t n2_heap_top(void) { return g_top; }
 
 static unsigned le16(const uint8_t *p) { return p[0] | (unsigned)p[1] << 8; }
 static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }

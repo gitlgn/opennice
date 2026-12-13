@@ -64,7 +64,11 @@
  * caller turns into -0.005 anyway; 1 gives 0. Inside: fpatan(sqrt((1+x)(1-x)), x). */
 static double ctl_acos(double x)
 {
-#ifdef N2_TEST
+#if defined(N2_NATIVE)
+    if (!(x >= 0.0 && x <= 1.0) || (x == 0.0 && signbit(x)))
+        return NAN;
+    return x == 1.0 ? 0.0 : n2_atan2(sqrt((1.0 + x) * (1.0 - x)), x);
+#elif defined(N2_TEST)
     if (!(x >= 0.0 && x <= 1.0) || (x == 0.0 && signbit(x)))
         return NAN;
     if (x == 1.0)

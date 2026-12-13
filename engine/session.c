@@ -223,7 +223,7 @@ static void power_timers(void)                           /* 0x41f9e7..0x41fac0 *
 
 static void rivalry(void)                                /* 0x41fad8, mode 4: everybody against the last one */
 {
-    int c, n = n2_i32(CAR_COUNT), pl = n2_i32(PLAYER), low = 0;
+    int c, n = n2_i32(CAR_COUNT), low = 0;
     double t = F(n2_f32(0x4ab8b0) + n2_f32(G_DT)), k = 2.0;
     n2_put_f32(0x4ab8b0, t);
     if (!(t >= 0.5))
@@ -231,7 +231,7 @@ static void rivalry(void)                                /* 0x41fad8, mode 4: ev
     n2_put_f32(0x4ab8b0, t - 0.5);
     for (c = 0; c < n; c++) {
         double v = n2_f32(CAR(c) + 0x524);
-        if (c == pl) {
+        if (n2_person(c)) {
             v = v - 0.2;
             if (k > v)
                 low = c, k = F(v);
@@ -239,7 +239,7 @@ static void rivalry(void)                                /* 0x41fad8, mode 4: ev
             low = c, k = v;
     }
     for (c = 0; c < n; c++)
-        if (!(n2_u32(CAR(c) + FL) & 0x20000) && c != pl) {
+        if (!(n2_u32(CAR(c) + FL) & 0x20000) && !n2_person(c)) {
             uint32_t o = CAR(c) + 0x4b4 + 2u * (uint32_t)low;
             n2_put_i16(o, (int16_t)(n2_i16(o) + 1));
         }
@@ -271,9 +271,53 @@ static void wreck_smoke(uint32_t a)                      /* 0x41fc89..0x41ff33 *
 #undef A
 }
 
+static void person(uint32_t a, int c)                    /* whose hands the controls read: 0x4ab8c0, see n2mem.h */
+{
+#ifdef N2_NATIVE
+    if (n2_people()) {
+        uint32_t word = n2_u32(0x4d3e3c), seat = N2_SEAT(c);
+        n2_put_u32(PLAYER, (uint32_t)c), n2_put_u32(0x4c3190, n2_u32(seat + 8));       /* the car aimed at */
+        n2_put_u32(0x4d3e3c, n2_u32(seat + 4) & N2_SEAT_PEDAL ? word & ~0x10000u : word | 0x10000u);
+        n2_player_controls(a);
+        n2_put_u32(0x4d3e3c, word), n2_put_u32(PLAYER, 0xffffffffu);
+        return;
+    }
+#endif
+    (void)c;
+    n2_player_controls(a);
+}
+
+static void aims(void)                                   /* the target lock of everybody who drives by hand */
+{
+#ifdef N2_NATIVE
+    int c;
+    for (c = 0; c < 8; c++)
+        if (n2_people() >> c & 1) {
+            n2_put_u32(PLAYER, (uint32_t)c);
+            n2_target_lock();
+            n2_put_u32(N2_SEAT(c) + 8, n2_u32(0x4c3190)), n2_put_u32(N2_SEAT(c) + 0x18, n2_u32(0x4c42ac));
+            n2_copy(N2_SEAT(c) + 0xc, 0x4c4298, 12);
+            n2_put_u32(PLAYER, 0xffffffffu);
+        }
+    if (n2_together())
+        return;
+#endif
+    n2_target_lock();
+}
+
+/* What only one computer's picture and speakers need draws its random numbers apart when several race together: it
+ * depends on the car that is watched. */
+static uint32_t apart(uint32_t seed)
+{
+    uint32_t was = n2_u32(SEED);
+    if (n2_together())
+        n2_put_u32(SEED, seed ? seed : was);
+    return was;
+}
+
 static void drivers(void)                                /* 0x41fbe5..0x41ff53 */
 {
-    int c, n = n2_i32(CAR_COUNT), pl = n2_i32(PLAYER);
+    int c, n = n2_i32(CAR_COUNT);
     for (c = 0; c < n; c++) {
         uint32_t a = CAR(c), fl = n2_u32(a + FL);
         if (fl & 0x40000 && n2_f32(END_CLOCK) >= 0.0
@@ -281,8 +325,8 @@ static void drivers(void)                                /* 0x41fbe5..0x41ff53 *
             n2_put_u32(a + FL, fl & 0xfffbffffu);
         if (n2_u32(a + FL) & 0x20000)
             wreck_smoke(a);
-        else if (c == pl)
-            n2_player_controls(a);
+        else if (n2_person(c))
+            person(a, c);
         else
             n2_driver_ai(a);
         n2_put_u32(a + FL, n2_u32(a + FL) & 0xffffbfffu);
@@ -327,7 +371,7 @@ static void car_damage(void)                             /* 0x421a03..0x421cc5: 
                 n2_fx(0x43b610, 6, r);
             } else if (k == 0 || k == 4 || k == 8) {     /* out of the race */
                 n2_put_u32(a + FL, fl |= 0x20000);
-                if (c == cam)
+                if (c == cam && !n2_together())
                     n2_put_u32(0x4990c0, 1);
             }
             n2_put_f32(d, 1.0);
@@ -376,14 +420,22 @@ static void after_physics(void)                          /* 0x41ffc2..0x4219d1 *
     n2_fx_frame();
     n2_mark_frame();
     if (n2_u32(0x485724))
+    {
+        uint32_t seed = apart(0);
         n2_precip_frame();
-    n2_target_lock();
+        apart(seed);
+    }
+    aims();
     if (n2_i32(MODE) != 4)
         for (c = 0; c < n; c++)
             n2_pit_stop(CAR(c));
     car_damage();
     if (n2_u32(0x46f5dc))
+    {
+        uint32_t seed = apart(0);
         n2_ambient_frame(n2_u32(CAR(n2_i32(0x4af498)) + 0xec));
+        apart(seed);
+    }
 }
 
 void n2_race_frame(double dt)

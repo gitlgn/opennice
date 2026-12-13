@@ -23,6 +23,7 @@
 #include "draw.h"
 #include "menu.h"
 #include "career.h"
+#include "rollback.h"
 #include "video.h"
 #include "audio.h"
 #include "race.h"
@@ -3008,6 +3009,10 @@ int main(int argc, char **argv)
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
         return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7], argc > 8 ? _strtoi64(argv[8], NULL, 16) : 0);
+    }
+    if (argc > 7 && !strcmp(argv[2], "--check-net")) {
+        n2d_set_root(argv[1]);
+        return net_check(argv[1], argc - 3, argv + 3);
     }
     if (argc > 1 && strncmp(argv[1], "--", 2))
         snprintf(dir, sizeof dir, "%s", argv[1]), first = 2;

@@ -12,7 +12,6 @@
 
 #define G_TIME       0x4d4048u
 #define G_MODE       0x4ab894u
-#define G_PLAYER     0x4ab8c0u
 #define G_OPTIONS    0x4d3e3cu
 #define G_LAP_LEN    0x4af530u
 #define G_VIEW       0x4af498u
@@ -476,7 +475,7 @@ static void ai_items_pick(uint32_t a, int me, int n)
         if (aim >= 0 && n2_i32(ob + 0x4a4) == aim)
             continue;
         kv = (n2_rand() & 0x1ff) + ((int)n2_i16(ob + 0x4b4 + 2u * (uint32_t)b) << 8);
-        if (b == n2_i32(G_PLAYER))
+        if (n2_person(b))
             kv += 0xa00;
         key[ne] = kv;
         car[ne] = b;

@@ -7,7 +7,6 @@
 #include "physics.h"
 
 #define OPTIONS    0x4d3e3cu
-#define PLAYER     0x4ab8c0u
 #define G_SCALE    0x4c5afcu
 #define G_NO_BUMPS 0x485724u
 
@@ -142,7 +141,7 @@ N2_API double __cdecl n2_substep(uint32_t car, float dtf, double acc, double *y_
 {
     double dt = (double)dtf, sc = n2_f32(G_SCALE);
     double M2 = D(ROT + 2), M5 = D(ROT + 5), M8 = D(ROT + 8);
-    uint32_t options = n2_u32(OPTIONS), player = n2_u32(PLAYER), fl;
+    uint32_t options = n2_u32(OPTIONS), fl;
     int drv_auto = n2_i16(0x4c5b88u + U(0) * DRIVER), drv_double = n2_i16(0x4c5c1au + U(0) * DRIVER);
     double t, rw, c = 0.0, thr, x, tq, p, y, z, w, k, zz, Fd, G, e6, h;
     int gr;
@@ -159,7 +158,7 @@ N2_API double __cdecl n2_substep(uint32_t car, float dtf, double acc, double *y_
 
     rw = wheel_rpm(car, gear(car), sc);
 
-    if (S(0x14d) < 0.9f && gear(car) > 0 && ((options & 0x100) || U(0) != player)) {
+    if (S(0x14d) < 0.9f && gear(car) > 0 && n2_gears_alone((int)U(0), options)) {
         if (S(SHIFT_TIMER) > 0.0f) {
             SET(SHIFT_TIMER, D(SHIFT_TIMER) - dt);
             if (S(SHIFT_TIMER) < 0.0f)
@@ -390,7 +389,7 @@ N2_API double __cdecl n2_substep(uint32_t car, float dtf, double acc, double *y_
 
 static void ground(uint32_t car, n2_c *c, double dt)
 {
-    uint32_t ci = U(0), drv = 0x4c5b88u + ci * DRIVER, player = n2_u32(PLAYER), surf;
+    uint32_t ci = U(0), drv = 0x4c5b88u + ci * DRIVER, surf;
     double vx, vy, vz, n, k, py, pz, steer, bk, vf, acc, fx, fy, fz, vn, px, qy, qz, yaw;
     double cx, cy, cz, lat, T[9], rot[9], e[9], ex, ey, ez, nx, ny, nz, dx, dy, dz, dn, dyaw, dl;
     double k1, k2, gx, gy, gz, skid, side, roll, x0;
@@ -405,7 +404,7 @@ static void ground(uint32_t car, n2_c *c, double dt)
     SET(VEL + 1, D(VEL + 1) - k * py);
     SET(VEL + 2, D(VEL + 2) - k * pz);
 
-    if (!(U(FLAGS) & 3) && ci == player) {
+    if (!(U(FLAGS) & 3) && n2_person((int)ci)) {
         c->l6c = F(n2_f32(0x4d404c) + D(0x5e));
         SET(0x5e, c->l6c);
         if (S(0x5e) > 1.0f)
@@ -546,7 +545,7 @@ static void ground(uint32_t car, n2_c *c, double dt)
         }
         gr = F((1.0 - cl) * D(0x99) + D(0x61) * cl);
         gr = F(D(0x6c) * gr);
-        if (ci != player && U(0x10c) != 0)
+        if (!n2_person((int)ci) && U(0x10c) != 0)
             gr = F(gr * 1.5);
         if (n2_i16(drv + 0x92) == 1)
             gr = F(gr + gr);

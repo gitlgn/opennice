@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: plan of 2026-12-13, nothing of it is built. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
+Status: M1 is done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -24,8 +24,32 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
   picture glides to the corrected place.
 * Check sums of the state once a second. On a difference the host sends its state (packed difference to the start); the same way brings a player back who lost the connection.
 
-Needed in the engine: own `sin`, `cos`, `acos`, `atan2`, `log`; several human drivers (0x4ab8c0 is a single number today, used in physics, race logic and items); save and restore of the
-state including the few C variables outside the engine memory; sounds and effects must not start twice when steps are computed again, nor change the random numbers.
+### As built (M1)
+
+* `engine/nmath.c`: own `n2_sin`, `n2_cos`, `n2_atan2`, only + - * / and `floor`. `tools/nativemath.py` has the same formulas, so `native_check.py` still compares byte for byte.
+* Several people (`engine/n2mem.h`): a page the original does not have (`N2_OWN`) holds a bit for each car driven by hand and for each its keys of the step before, its wishes (gears, reverse
+  gear) and the car it aims at. `n2_person(c)` replaces the comparisons with 0x4ab8c0. Who has finished is driven by the computer, as in the original. The hook DLL and single races keep the
+  one player. Everybody has the progressive steering.
+* What only the own picture needs stays out of the race: rain, snow and ambient sounds draw their random numbers apart; the kind of view (0x4990c0), which decides about smoke at the front
+  wheels, is the same for all. The check sum skips six words: watched car, message text and time, two gaps of the watched car.
+* Only the cars of the race are loaded, in order of their names, so other cars in somebody's folder do not shift the memory.
+* `race_keep` / `race_back` (`game/race.c`): Windows' write watch tells which pages a step wrote; about 200 pages (820 KB) in a race of 8 with weapons. The recording is cut back, too.
+* `game/rollback.c`: one kept race after the last decided step; every tick goes back there, computes the decided steps, keeps, and goes on with guesses. No network in it: it writes and reads
+  messages (at most 1200 bytes, all fields checked). A missing input is decided after 15 steps (250 ms); after 3 s without a message the computer drives, with fresh inputs the player has the
+  wheel again. The host remembers 34 s; who is away longer needs the whole race (M3).
+* `opennice2.exe <game dir> --check-net track level cars people steps [delay= jitter= loss= cut= ...]` (`game/netcheck.c`): several computers in one program with a made-up bad line. All
+  check sums have to agree with each other and with a plain run of the decided inputs.
+
+| Checked | Result |
+|---|---|
+| 8 people, 5 minutes, 60 ms +- 20 one way, 5 % lost | same race, 0.4 ms a tick |
+| 5 people, weapons, rain, 150 ms +- 60, 20 % lost | same race, 0.8 ms a tick, at most 29 steps again |
+| death match, 100 ms, 15 % lost, one computer off for 8 s | same race, it comes back |
+| one computer off for 25 s / 45 s | comes back / is told that it needs the whole race |
+| with and without FMA (as on an older processor) | same last check sum |
+| 30 % damaged messages on top | nothing breaks, the differences are noticed |
+
+Still to do with the picture and the sound (M2): sounds must not start twice when steps are computed again; displays have to read the own car instead of car 0.
 
 ## Connection
 
@@ -60,14 +84,16 @@ IP address (a "relay only" switch avoids that).
 
 | | Contents | Done when |
 |---|---|---|
-| M1 | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
+| M1 (done) | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
 | M2 | LAN, visible lobby, versions and contents | two computers race |
 | M3 | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
 | M4 | security: proof of the secret, fuzz tests, limits | tests run without findings |
 | M5 (later) | online with invitation code, relay | two different internet connections race |
 | M6 | fox hunting, death match, weapons, several races with points | |
 
-M1 carries the largest risk and needs no network. The first release of it all stays with people who know each other.
+For M2 (the user's wish): take over pictures and options of the original where they make sense, e.g. its multiplayer screens (`Backs\Netzwerk`, `Backs\Netwait`) and the number of races.
+
+The first release of it all stays with people who know each other.
 
 ## Open decisions
 

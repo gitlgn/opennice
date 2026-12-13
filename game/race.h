@@ -5,6 +5,7 @@
 #ifndef N2_LIVE_RACE_H
 #define N2_LIVE_RACE_H
 #include "data.h"
+#include <stddef.h>
 
 #define RACE_RATE 60                     /* steps and frames per second */
 #define RACE_CARS 8
@@ -12,6 +13,8 @@
 typedef struct {
     char track[12], level[12];
     int weather, laps, strength, damage, items, ncars;
+    int people, seat;                    /* race between computers: a bit for each car driven by hand (0 = only car 0), the car of this computer */
+    int gears_by_hand[RACE_CARS], pedals_apart[RACE_CARS];       /* with people: wishes of each */
     int autopilot;                       /* no player: the computer drives car 0 as well */
     int manual_gears, sound, word;       /* word: option bits for tools/native_check.py (autopilot 2) */
     int reversed, mirrored, nitro, trees, realistic, alone, pedals;        /* trees: solid; alone: the opponents do not wait; pedals: no reverse gear with the brake */
@@ -43,6 +46,20 @@ typedef struct {
 
 const char *race_start(const char *game_dir, const race_options *o, n2d_replay *rec);   /* NULL or what went wrong */
 int race_step(const race_input *in);     /* one step of 1 / RACE_RATE s; 0 when the race is over or broke off */
+/* Races between computers: all compute the same race from the same options and the same inputs. Kept states and check
+ * sums leave out nothing that the race depends on. */
+#define RACE_AXIS 127
+typedef struct { unsigned short keys; signed char steer, pedal; } race_hand;     /* an input as it travels */
+typedef struct race_kept race_kept;
+race_hand race_to_hand(const race_input *in);
+int race_step_all(const race_hand in[RACE_CARS], int people);      /* people: who drives by hand from this step on */
+race_kept *race_keep(race_kept *into);   /* the race as it is now; NULL makes a new one. NULL = not enough memory */
+void race_back(const race_kept *k);      /* goes on from there */
+void race_forget(race_kept *k);
+size_t race_kept_size(const race_kept *k);
+unsigned race_sum(int all);              /* check sum; all: also what only concerns this computer's picture and sound */
+void race_watch(int car);                /* whose sounds and messages */
+int race_people(void);                   /* who still drives by hand */
 void race_eye(int seat, int car, float *height, float *forward);   /* where the camera on the bonnet sits */
 /* sign for the next curve, like the original's: 0 none, 1..3 wider to tighter, 4 turn round or hairpin, 5 bends, 6 fork, 7 narrow;
  * negative = to the left. over: km/h above what the curves ahead allow */

@@ -92,7 +92,12 @@ static __inline void n2_copy(uint32_t dst, uint32_t src, unsigned n)
  * either way, but the game's fmod also leaves its result in a CRT scratch
  * double (0x53d3b0), which the shadow comparison would otherwise report.
  * The test build uses the 64-bit ucrt like the Python port and x86emu. */
-#ifdef N2_TEST
+#if defined(N2_NATIVE)                              /* the same bits on every processor: nmath.c */
+double n2_sin(double x);
+double n2_cos(double x);
+double n2_atan2(double y, double x);
+#define n2_fmod(x, y) fmod(x, y)
+#elif defined(N2_TEST)
 #define n2_sin(x) sin(x)
 #define n2_cos(x) cos(x)
 #define n2_fmod(x, y) fmod(x, y)
@@ -103,5 +108,49 @@ typedef double (__cdecl *n2_dfn2)(double, double);
 #define n2_cos(x) (((n2_dfn)0x45c644u)(x))
 #define n2_fmod(x, y) (((n2_dfn2)0x45c3c0u)((x), (y)))
 #endif
+
+/* The car driven by hand: the original knows one (0x4ab8c0, -1 = none). The native program can have several, for
+ * races between computers: then N2_PEOPLE has a bit for each and 0x4ab8c0 stays -1 except while one's controls run. */
+#define N2_PLAYER     0x4ab8c0u
+#ifdef N2_NATIVE
+#define N2_OWN        0x7eff7000u              /* a page that the original does not have */
+#define N2_PEOPLE     N2_OWN
+#define N2_THROUGH    (N2_OWN + 4u)            /* bits: have finished, the computer drives on */
+#define N2_TOGETHER   (N2_OWN + 8u)            /* 1 = such a race, also when nobody drives by hand any more */
+#define N2_SEAT(c)    (N2_OWN + 0x100u + 0x20u * (uint32_t)(c))   /* keys of the step before, wishes, aimed at: car, place, kind */
+#define N2_SEAT_GEARS 1u                       /* wishes: changes gears by hand */
+#define N2_SEAT_PEDAL 2u                       /* the brake does not engage the reverse gear */
+static __inline uint32_t n2_people(void) { return n2_u32(N2_PEOPLE); }
+static __inline int n2_together(void) { return n2_u32(N2_TOGETHER) != 0; }
+#else
+static __inline uint32_t n2_people(void) { return 0; }
+static __inline int n2_together(void) { return 0; }
+#endif
+static __inline int n2_person(int c)
+{
+    uint32_t p = n2_people();
+    return p ? (int)(p >> (c & 31) & 1) : c == n2_i32(N2_PLAYER);
+}
+/* does this car's gearbox change by itself? */
+static __inline int n2_gears_alone(int c, uint32_t options)
+{
+#ifdef N2_NATIVE
+    if (n2_together())
+        return !n2_person(c) || !(n2_u32(N2_SEAT(c) + 4) & N2_SEAT_GEARS);
+#endif
+    return (options & 0x100) || !n2_person(c);
+}
+/* this one is through; 1 = nobody else drives by hand */
+static __inline int n2_person_done(int c)
+{
+#ifdef N2_NATIVE
+    n2_put_u32(N2_PEOPLE, n2_people() & ~(1u << (c & 31)));
+    n2_put_u32(N2_THROUGH, n2_u32(N2_THROUGH) | (1u << (c & 31)));
+#else
+    (void)c;
+#endif
+    n2_put_u32(N2_PLAYER, 0xffffffffu);
+    return !n2_people();
+}
 
 #endif

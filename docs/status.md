@@ -19,10 +19,10 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 |---|---|---|
 | Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them), account list, statistics |
 | Statistics | best laps | the rest |
+| Multiplayer ([multiplayer.md](multiplayer.md)), LAN only for now | the engine with several drivers, rollback, tested without a network | lobby and network, sound, loss of the host, security tests |
 
 ## Open
 
-* Multiplayer (plan: multiplayer.md)
 
 ## To be thought about
 

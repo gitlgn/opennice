@@ -34,11 +34,11 @@ uint8_t *n2_load_file(const char *path, size_t *size) { return n2d_load(path, si
 
 static int fresh_memory(void)                             /* the engine's address space, all zero */
 {
-    if (!n2_base && (n2_base = VirtualAlloc(NULL, SPACE, MEM_RESERVE, PAGE_READWRITE)) == NULL)
+    if (!n2_base && (n2_base = VirtualAlloc(NULL, SPACE, MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE)) == NULL)
         return 0;
     VirtualFree(n2_base, SPACE, MEM_DECOMMIT);
     return VirtualAlloc(n2_base + IMAGE, IMAGE_END - IMAGE, MEM_COMMIT, PAGE_READWRITE) != NULL
-        && VirtualAlloc(n2_base + SCRATCH, 0x8000, MEM_COMMIT, PAGE_READWRITE) != NULL;
+        && VirtualAlloc(n2_base + N2_OWN, SCRATCH + 0x8000 - N2_OWN, MEM_COMMIT, PAGE_READWRITE) != NULL;
 }
 
 static const char *load_program(const char *dir)         /* the original's constant tables: from the player's own n2_arc.exe */
@@ -81,6 +81,7 @@ bad:
 static n2d_replay *g_rec;
 static int g_room, g_skid_room, g_cloud_room, g_spark_room, g_noise_room, g_shot_room;
 static race_input g_in;
+static race_hand g_hand[RACE_CARS];                      /* race between computers: everybody's */
 static int g_before;                                     /* keys of the step before */
 static const char *g_error;
 
@@ -228,6 +229,13 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
     case 0x43b820: if (g_rec) add_skid(a[0]); break;
     case 0x43b8d0: if (g_rec) add_cloud(a[0]); break;
     case 0x448e30:                                       /* input */
+        if (n2_people()) {
+            int c = n2_i32(N2_PLAYER) & 7, keys = g_hand[c].keys;
+            n2_put_i16(0x4d8164, (int16_t)keys), n2_put_i16(0x4d8166, (int16_t)(keys ^ n2_i32(N2_SEAT(c))));
+            n2_put_f32(0x4d8158, (float)g_hand[c].steer / RACE_AXIS), n2_put_f32(0x4d815c, -(float)g_hand[c].pedal / RACE_AXIS);
+            n2_put_u32(N2_SEAT(c), (uint32_t)keys);
+            return 0;
+        }
         n2_put_i16(0x4d8164, (int16_t)g_in.keys), n2_put_i16(0x4d8166, (int16_t)(g_in.keys ^ g_before));
         n2_put_f32(0x4d8158, g_in.steer), n2_put_f32(0x4d815c, -g_in.pedal);
         g_before = g_in.keys;
@@ -285,7 +293,7 @@ double n2_acos_sub(double h)
     if (!(h >= 0.0 && h < 1.0))
         return NAN;
     y = sqrt((1.0 + h) * (1.0 - h));                     /* the angle of (h, y): sin(angle - guess) = (y c - h s) / |.| */
-    th.hi = atan2(y, h), th.lo = 0;
+    th.hi = n2_atan2(y, h), th.lo = 0;
     dd_sincos(th, &s, &c);
     r = dd_mul(c, (dd){y, 0}), s = dd_mul(s, (dd){-h, 0});
     r = dd_add(r, s);
@@ -308,12 +316,22 @@ static int by_name(const void *a, const void *b)         /* like the game finds 
     return toupper((unsigned char)*x) - toupper((unsigned char)*y);
 }
 
-static int load_cars(const char *dir)
+static int load_cars(const char *dir, const race_options *o)
 {
     char path[300], *name[256];
     struct _finddata_t f;
     intptr_t h;
     int n = 0, i, got;
+    if (o && o->people) {                                /* only those that race, so that other cars in somebody's folder do not matter */
+        const char *one[RACE_CARS];
+        for (i = 0; i < o->ncars; i++)
+            one[i] = o->car[i].car;
+        qsort((void *)one, (size_t)o->ncars, sizeof *one, by_name);
+        for (i = 0; i < o->ncars; i++)
+            if (!n || by_name(&one[i], &one[n - 1]))
+                one[n++] = one[i];
+        return n2_load_car_types(one, n);
+    }
     snprintf(path, sizeof path, "%s\\Autos\\*", dir);
     if ((h = _findfirst(path, &f)) == -1)
         return 0;
@@ -431,9 +449,9 @@ static int guard(EXCEPTION_POINTERS *e)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-static void tune(int spring, int gears, int tyres)       /* the F12 window, 0x4246d8..0x4248bb */
+static void tune(int c, int spring, int gears, int tyres)       /* the F12 window, 0x4246d8..0x4248bb */
 {
-    uint32_t d = N2_DRIVERS;
+    uint32_t d = N2_DRIVERS + 372u * (uint32_t)c;
     int sky = n2_i16(0x4d3e30), wet = sky == 2 || sky == 3;
     n2_put_i16(d + 0x58, (int16_t)(spring < -2 ? -2 : spring > 2 ? 2 : spring));
     n2_put_i16(d + 0x5a, (int16_t)(gears < -2 ? -2 : gears > 2 ? 2 : gears));
@@ -480,7 +498,9 @@ static const char *set_up(const char *dir, const race_options *o)
         return "this kind of race is not supported";
     if (o->hunt || o->death)                             /* these modes would let everybody drive at 100 % */
         n2_put_u32(0x46d254, (uint32_t)o->strength), n2_put_f32(0x4af528, o->strength * 0.01);
-    tune(o->spring, o->gears, o->tyres);
+    for (c = 0; c < o->ncars; c++)
+        if (!c || o->people >> c & 1)
+            tune(c, o->spring, o->gears, o->tyres);
     for (c = 0; c < 4; c++)
         n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
     for (c = 1; c < o->ncars && c < 8; c++) {
@@ -495,7 +515,7 @@ static const char *set_up(const char *dir, const race_options *o)
     n2_put_u32(0x4e2cf8, 1);                             /* dust and sparks */
     n2_put_u32(SEED, o->seed | 1);
     n2_put_u32(0x485710, n2_heap_alloc(0x46500));
-    if (!load_cars(dir))
+    if (!load_cars(dir, o))
         return "no cars found";
     n2_put_u32(CAR_COUNT, 0);
     if (o->items || o->nitro)
@@ -531,11 +551,148 @@ static const char *set_up(const char *dir, const race_options *o)
     n2_session_start(o->autopilot != 0);
     if (o->autopilot != 2)
         n2_put_f32(0x4ab880, 0);                         /* it would name the kind of controls */
+    if (o->people) {
+        n2_put_u32(0x4990c0, 1);                         /* the view from outside for all: it decides about smoke */
+        n2_put_u32(N2_TOGETHER, 1), n2_put_u32(N2_PLAYER, 0xffffffffu), n2_put_u32(N2_PEOPLE, (uint32_t)o->people & ((1u << o->ncars) - 1));
+        for (c = 0; c < RACE_CARS; c++)
+            n2_put_u32(N2_SEAT(c) + 4, (o->gears_by_hand[c] ? N2_SEAT_GEARS : 0) | (o->pedals_apart[c] ? N2_SEAT_PEDAL : 0)), n2_put_u32(N2_SEAT(c) + 8, 0xffffffffu);
+        n2_put_u32(0x4af498, (uint32_t)o->seat);
+    }
     return NULL;
 }
 
 /* ---- what the player's hands feel ---- */
 static struct { float vel[3], turn[3], pos[3], travel[4], blow, ground, slide; int known; } g_feel;
+
+/* ---- keeping the race and going back ----
+ * A step changes few pages of the engine's memory. Windows notes which were written (write watch); once written, a
+ * page is in the list for good. A kept state holds all pages of the list as it was; pages that came later were still
+ * as at the start (g_floor). */
+#define PAGE      0x1000u
+#define MOST      1024
+static struct { uint32_t at, size; uint8_t *data; } g_floor[1024];
+static int g_nfloor, g_nlist;
+static uint32_t g_list[MOST];
+struct race_kept { int n, room, nframes, nskids, nclouds, nsparks, nnoises, nshots; uint8_t *page; };
+
+static const uint8_t *floor_page(uint32_t a)
+{
+    int i;
+    for (i = 0; i < g_nfloor; i++)
+        if (a >= g_floor[i].at && a < g_floor[i].at + g_floor[i].size)
+            return g_floor[i].data + (a - g_floor[i].at);
+    return NULL;
+}
+
+static int written(int note)                             /* brings the list up to date */
+{
+    static void *hit[4096];
+    static uint8_t known[SPACE / PAGE / 8];
+    uint32_t from[2] = {IMAGE, N2_HEAP}, to[2] = {SPACE - PAGE, 0};
+    ULONG_PTR n = sizeof hit / sizeof *hit, i;
+    DWORD grain;
+    to[0] = IMAGE_END, to[1] = n2_heap_top();
+    if (!note)
+        memset(known, 0, sizeof known), g_nlist = 0;
+    for (int part = 0; part < 3; part++) {
+        uint32_t a = part < 2 ? from[part] : N2_OWN, e = part < 2 ? to[part] : SCRATCH + 0x8000;
+        do {
+            n = sizeof hit / sizeof *hit;
+            if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, n2_base + a, e - a, hit, &n, &grain))
+                return 0;
+            for (i = 0; note && i < n; i++) {
+                uint32_t p = (uint32_t)((uint8_t *)hit[i] - n2_base) / PAGE;
+                if (known[p / 8] >> (p & 7) & 1)
+                    continue;
+                if (g_nlist == MOST)
+                    return 0;
+                known[p / 8] |= 1 << (p & 7), g_list[g_nlist++] = p * PAGE;
+            }
+        } while (n == sizeof hit / sizeof *hit);
+    }
+    return 1;
+}
+
+static int ground_floor(void)                            /* the race as it starts */
+{
+    uint32_t a = 0;
+    MEMORY_BASIC_INFORMATION m;
+    while (g_nfloor)
+        free(g_floor[--g_nfloor].data);
+    while (a < SPACE && VirtualQuery(n2_base + a, &m, sizeof m)) {
+        uint32_t size = (uint32_t)(m.RegionSize < SPACE - a ? m.RegionSize : SPACE - a);
+        if (m.State == MEM_COMMIT) {
+            if (g_nfloor == sizeof g_floor / sizeof *g_floor || (g_floor[g_nfloor].data = malloc(size)) == NULL)
+                return 0;
+            memcpy(g_floor[g_nfloor].data, n2_base + a, size), g_floor[g_nfloor].at = a, g_floor[g_nfloor++].size = size;
+        }
+        a += size;
+    }
+    return written(0);
+}
+
+race_kept *race_keep(race_kept *k)
+{
+    int i;
+    if (!written(1))
+        return NULL;
+    if (!k && (k = calloc(1, sizeof *k)) == NULL)
+        return NULL;
+    if (k->room < g_nlist) {
+        uint8_t *p = realloc(k->page, (size_t)(g_nlist + 16) * PAGE);
+        if (!p)
+            return NULL;
+        k->page = p, k->room = g_nlist + 16;
+    }
+    for (i = 0; i < g_nlist; i++)
+        memcpy(k->page + (size_t)i * PAGE, n2_base + g_list[i], PAGE);
+    k->n = g_nlist;
+    if (g_rec)
+        k->nframes = g_rec->nframes, k->nskids = g_rec->nskids, k->nclouds = g_rec->nclouds, k->nsparks = g_rec->nsparks,
+        k->nnoises = g_rec->nnoises, k->nshots = g_rec->nshots;
+    return k;
+}
+
+void race_back(const race_kept *k)
+{
+    int i;
+    written(1);
+    for (i = 0; i < g_nlist; i++)
+        memcpy(n2_base + g_list[i], i < k->n ? k->page + (size_t)i * PAGE : floor_page(g_list[i]), PAGE);
+    if (g_rec && k->nframes)                             /* the recording, too */
+        g_rec->nframes = k->nframes, g_rec->nskids = k->nskids, g_rec->nclouds = k->nclouds, g_rec->nsparks = k->nsparks,
+        g_rec->nnoises = k->nnoises, g_rec->nshots = k->nshots;
+}
+
+void race_forget(race_kept *k) { if (k) free(k->page), free(k); }
+size_t race_kept_size(const race_kept *k) { return (size_t)k->n * PAGE; }
+
+/* what only concerns the picture and the speakers of one computer, by place: the watched car and what follows from it */
+static const struct { uint32_t at, size; } aside[] = {{0x4af498, 4}, {0x4ab808, 4}, {0x4ab880, 4}, {0x4ab81c, 4}, {0x4ab8ac, 4}};       /* car, message, its time, its gaps */
+
+unsigned race_sum(int all)                               /* pages in any order: the lists of two computers differ */
+{
+    uint8_t page[PAGE];
+    uint64_t sum = 0;
+    int i;
+    size_t k, j;
+    written(1);
+    for (i = 0; i < g_nlist; i++) {
+        uint32_t a = g_list[i];
+        uint64_t h = 0xcbf29ce484222325u ^ a, w;
+        memcpy(page, n2_base + a, PAGE);
+        for (k = 0; !all && k < sizeof aside / sizeof *aside; k++)
+            for (j = 0; j < aside[k].size; j++)
+                if (aside[k].at + j - a < PAGE)
+                    page[aside[k].at + j - a] = 0;
+        if (!memcmp(page, floor_page(a), PAGE))          /* never written elsewhere */
+            continue;
+        for (k = 0; k < PAGE; k += 8)
+            memcpy(&w, page + k, 8), h = (h ^ w) * 0x100000001b3u, h ^= h >> 29;
+        sum += h;
+    }
+    return (unsigned)(sum ^ sum >> 32);
+}
 
 const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
@@ -546,7 +703,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     g_boost = -1, g_boost_loud = 0;
     g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;
     memset(g_channel, 0, sizeof g_channel);
-    memset(&g_in, 0, sizeof g_in);
+    memset(&g_in, 0, sizeof g_in), memset(g_hand, 0, sizeof g_hand);
     memset(&g_feel, 0, sizeof g_feel);
     if (o->ncars < 1 || o->ncars > RACE_CARS)
         return g_error = "wrong number of cars";
@@ -559,6 +716,8 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     } __except (guard(GetExceptionInformation())) {
         g_error = "the race broke off while loading";
     }
+    if (!g_error && o->people && !ground_floor())
+        g_error = "not enough memory";
     if (g_error || !rec)
         return g_error;
     memset(rec, 0, sizeof *rec);
@@ -636,6 +795,26 @@ int race_step(const race_input *in)
     }
     return !g_error && !n2_i16(0x4ab838u + 2u * (uint32_t)n2_i16(0x4d3e40));
 }
+
+race_hand race_to_hand(const race_input *in)
+{
+    race_hand h;
+    float s = fminf(fmaxf(in->steer, -1), 1) * RACE_AXIS, p = fminf(fmaxf(in->pedal, -1), 1) * RACE_AXIS;
+    h.keys = (unsigned short)in->keys, h.steer = (signed char)lroundf(s), h.pedal = (signed char)lroundf(p);
+    return h;
+}
+
+int race_step_all(const race_hand in[RACE_CARS], int people)
+{
+    if (g_error || !n2_base)
+        return 0;
+    memcpy(g_hand, in, sizeof g_hand);
+    n2_put_u32(N2_PEOPLE, (uint32_t)people & ~n2_u32(N2_THROUGH));
+    return race_step(NULL);
+}
+
+void race_watch(int c) { n2_put_u32(0x4af498, (uint32_t)c); }
+int race_people(void) { return n2_base ? (int)n2_people() : 0; }
 
 /* ---- a recording's sound ---- */
 
@@ -742,7 +921,7 @@ void race_tune(int spring, int gears, int tyres)
 {
     if (!n2_base || g_error || n2_i32(CAR_COUNT) < 1)
         return;
-    tune(spring, gears, tyres);
+    tune(0, spring, gears, tyres);
     n2_car_constants(0);
 }
 
@@ -756,7 +935,7 @@ int race_power(const char *dir, const char *code, int *power)        /* 0x406f02
         if (!fresh_memory() || load_program(dir))
             return 0;
         n2_heap_reset();
-        n = load_cars(dir);
+        n = load_cars(dir, NULL);
         for (i = 0; i < n; i++) {
             uint32_t t = N2_CAR_TYPES + 512u * (uint32_t)i;
             float most = 0, p;
