@@ -34,6 +34,7 @@ Wishes and ideas; none is begun, each waits for a decision.
 * "Look" and paint as one row in the car choice; open: what the opponents get then
 * The original's cheats
 * Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
+* Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
 
 ## To be tried by hand
 
@@ -57,6 +58,7 @@ Collected for the release notes; every package adds its own.
 
 | Area | Original | opeNice2 |
 |---|---|---|
+| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind; each can be set to "as in 1998" |
 | Programs | two, `n2_arc` and `n2_std`, with menus of their own | one program, one menu |
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |
