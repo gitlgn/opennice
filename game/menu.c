@@ -1639,7 +1639,8 @@ static void build(void)
             go(g_saved ? T("Saving failed, try again", "Speichern fehlgeschlagen, nochmal") : T("Save the replay", "Replay speichern"), GO_DO + MENU_SAVE, T("Later under Replays in the main menu", "Sp\xe4ter unter Replays im Hauptmen\xfc"));
         if (g_event < 3) {
             go(g_lan.phase >= LAN_LOBBY ? T("Back to the lobby", "Zur\xfc" "ck in die Lobby") : T("Race again", "Nochmal fahren"), GO_DO + MENU_START, "");
-            go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, "");
+            if (g_lan.phase < LAN_LOBBY)
+                go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, "");
         }
         break;
     case SCREEN_FAILED:
