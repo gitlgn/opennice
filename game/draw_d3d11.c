@@ -116,9 +116,11 @@ static const char hlsl[] =
     "float open_sky(float3 p) { if (rain.y <= 0) return 1;\n"
     "  float3 q = mul(float4(p + float3(0, 5, 0), 1), roofmap).xyz; if (max(abs(q.x), abs(q.y)) > 0.98) return 1;\n"
     "  q.xy = q.xy * float2(0.5, -0.5) + 0.5; return soft(roofs, q, 0, 3 / rain.y); }\n"
+    /* the place is lifted off its surface by what the looks around it can reach, or lit ground would shade itself */
     "float sunlight(float3 p, float3 n) { if (cast.x <= 0) return 1;\n"
+    "  float slope = sqrt(saturate(1 - dot(n, sun.xyz) * dot(n, sun.xyz)));\n"
     "  for (int k = 0; k < 4; k++) { float texel = 2 / length(float3(sunmap[k]._m00, sunmap[k]._m10, sunmap[k]._m20)) / cast.y;\n"
-    "    float3 q = mul(float4(p + n * texel * 2.5, 1), sunmap[k]).xyz; float far = max(abs(q.x), abs(q.y));\n"
+    "    float3 q = mul(float4(p + n * (1.2 * texel + 2.2 * slope * max(0.9 * texel, 0.35)), 1), sunmap[k]).xyz; float far = max(abs(q.x), abs(q.y));\n"
     "    if (far < 0.98) { q.xy = q.xy * float2(0.5, -0.5) + 0.5;\n"
     "      float s = soft(sunmaps, q, k, max(0.9 / cast.y, 0.35 / texel / cast.y));\n"
     "      return lerp(1, s, cast.x * (k == 3 ? saturate((0.98 - far) * 10) : 1)); } }\n"

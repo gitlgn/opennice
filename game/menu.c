@@ -417,6 +417,9 @@ static int g_nrow, g_screen, g_at, g_top, g_from[8], g_from_at[8], g_depth;
 enum { GO_BACK = 100 };                                  /* below: a screen; above: GO_DO + action */
 enum { GO_DO = 200, VISIBLE = 11 };
 static const float row_y = 150, row_h = 43;
+static int g_pin;                                        /* 1 = row 0 starts the race: it stands apart above the list and never scrolls */
+#define ROWS (VISIBLE - g_pin)                           /* so many others fit; g_top counts from row g_pin on */
+#define LIST_Y (row_y + g_pin * (row_h + 18))
 
 static row *add(int kind, const char *label, const char *help)
 {
@@ -558,6 +561,12 @@ static void record_rows(void)                            /* the eight best and t
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Counted: races without weapons and nitro, with normal power, gravity and grip", "Es z\xe4hlen Rennen ohne Waffen und Nitro mit normaler Leistung, Schwerkraft und Haftung"));
 }
 
+static void start(const char *label, int does, const char *help, const char *shown)      /* always the first row */
+{
+    go(label, does, help), g_pin = 1;
+    snprintf(g_row[g_nrow - 1].shown, 64, "%s", shown);
+}
+
 static void look_row(void)
 {
     if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
@@ -640,6 +649,7 @@ static void arcade_rows(void)
     char name[64];
     int open[3], n;
     menu_arcade();
+    start(T("Start race", "Rennen starten"), GO_DO + MENU_ARCRACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
     n = arcade_open(open);
     snprintf(label[0], sizeof label[0], T("Race %d of %d", "Rennen %d von %d"), g_arc.next + 1, g_arc.nplan);
     snprintf(value(label[0], &g_pick, 0, n - 1, 1, MENU_TRACK, T("You may choose among the next three races", "Du darfst unter den n\xe4" "chsten drei Rennen w\xe4hlen"))->shown, 64, "%.40s, %s", g_levels[g_set.track].title,
@@ -654,7 +664,6 @@ static void arcade_rows(void)
     snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
     snprintf(value(T("Opponents", "Gegner"), &g_arc.kind, 0, 1, 1, 0, T("Of your class: only cars that you have won already", "Deine Klasse: nur Autos, die du schon gewonnen hast"))->shown, 64, "%s", g_arc.kind ? T("your class", "deine Klasse") : T("the same car", "dasselbe Auto"));
     distance();
-    go(T("Start race", "Rennen starten"), GO_DO + MENU_ARCRACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"));
     go(T("Standings", "Platzierung"), SCREEN_PLACES, T("Points in this level; after its last race you need one of the first three places", "Punkte in diesem Level; nach dem letzten Rennen brauchst du Platz eins bis drei"));
     go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Damage, nitro, driving physics; the level sets the opponents' least strength", "Schaden, Nitro, Fahrphysik; der Level bestimmt die Mindestst\xe4rke der Gegner"));
     go(T("New game", "Neues Spiel"), SCREEN_SIGN, T("The running game stays until you start the new one", "Das laufende Spiel bleibt, bis du das neue startest"));
@@ -829,16 +838,19 @@ static void career_rows(void)
     int k, keys = key_count();
     menu_career();
     m = career_mine();
+    snprintf(race, sizeof race, T("Start race %d", "Rennen %d starten"), c->next + 1);
+    snprintf(help[1], sizeof help[1], T("Race %d of %d in this season", "Rennen %d von %d in dieser Saison"), c->next + 1, g_car_game.races);
+    snprintf(text, sizeof text, "%.40s, %s", g_levels[g_set.track].title, sky_name(g_set.weather));
+    if (m)
+        start(race, GO_DO + MENU_CARRACE, help[1], text);
+    else
+        start(race, SCREEN_DEALER, T("Without a car of this class there is no race; Enter leads to the dealer", "Ohne Auto dieser Klasse gibt es kein Rennen; Enter f\xfchrt ins Autohaus"), T("buy a car first", "erst Auto kaufen"));
     money_row();
     snprintf(help[0], sizeof help[0], T("Place %d with %d points. Places 1 to 3 go up a league and win a key; you have %d of 12", "Platz %d mit %d Punkten. Platz 1 bis 3 steigt auf und gewinnt einen Schl\xfcssel; du hast %d von 12"),
              career_standing(0), c->points[0], keys);
     snprintf(value(T("Championship", "Meisterschaft"), &g_class, 0, 2, 1, MENU_TRACK, help[0])->shown, 64, "%s,  %s", class_name(g_class), league_name(c->league));
     if (m) {
         row *r;
-        snprintf(race, sizeof race, T("Start race %d", "Rennen %d starten"), c->next + 1);
-        snprintf(help[1], sizeof help[1], T("Race %d of %d in this season", "Rennen %d von %d in dieser Saison"), c->next + 1, g_car_game.races);
-        go(race, GO_DO + MENU_CARRACE, help[1]);
-        snprintf(g_row[g_nrow - 1].shown, 64, "%.40s, %s", g_levels[g_set.track].title, sky_name(g_set.weather));
         distance();
         r = value(T("Car", "Auto"), &g_pick_own, 0, g_nown - 1, 1, MENU_CAR, T("Your cars of this class", "Deine Autos dieser Klasse"));
         snprintf(r->shown, 64, "%.48s", g_cars[g_set.car].title);
@@ -847,10 +859,8 @@ static void career_rows(void)
         if (k)
             snprintf(text, sizeof text, T("repair: %s $", "Reparatur: %s $"), career_money(a, k));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", k ? text : T("car is in order", "Auto ist in Ordnung"));
-    } else
-        go(T("Buy a car", "Auto kaufen"), SCREEN_DEALER, T("Without a car of this class there is no race", "Ohne Auto dieser Klasse gibt es kein Rennen"));
-    if (m)
-        go(T("Car dealer", "Autohaus"), SCREEN_DEALER, T("Buy another car", "Ein weiteres Auto kaufen"));
+    }
+    go(T("Car dealer", "Autohaus"), SCREEN_DEALER, m ? T("Buy another car", "Ein weiteres Auto kaufen") : T("Buy a car", "Ein Auto kaufen"));
     if ((k = career_special(text, 40, &keys)) > 0) {
         go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
@@ -1032,7 +1042,7 @@ static void build(void)
 {
     const char *later = T("Not available yet", "Noch nicht verf\xfcgbar");
     int i;
-    g_nrow = 0;
+    g_nrow = g_pin = 0;
     switch (g_screen) {
     case SCREEN_MAIN:
         go(T("Quick race", "Einzelrennen"), SCREEN_RACE, T("Choose track, car and conditions", "Strecke, Auto und Bedingungen w\xe4hlen"));
@@ -1050,12 +1060,12 @@ static void build(void)
         go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
         break;
     case SCREEN_RACE:
+        start(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
         car_rows();
         weather();
         distance();
         value(T("Opponents", "Gegner"), &g_set.opponents, 0, 7, 1, 0, T("You start from the last place", "Du startest vom letzten Platz"));
         go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Opponents, damage, weapons, nitro, driving physics", "Gegner, Schaden, Waffen, Nitro, Fahrphysik"));
-        go(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"));
         go(T("Track tour", "Streckenfahrt"), GO_DO + MENU_RIDE, T("A camera ride along the whole track", "Kamerafahrt \xfc" "ber die ganze Strecke"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -1082,6 +1092,7 @@ static void build(void)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_TRIAL:
+        start(T("Start", "Starten"), GO_DO + MENU_TRIAL, T("Always with normal power, gravity and grip, without damage", "Immer mit normaler Leistung, Schwerkraft und Haftung, ohne Schaden"), "");
         car_rows();
         weather();
         snprintf(value(T("Goal", "Ziel"), &g_set.goal, 0, 1, 1, 0, T("Training goes on until you end it", "Das Training l\xe4uft, bis du es beendest"))->shown, 64, "%s",
@@ -1090,7 +1101,6 @@ static void build(void)
             snprintf(value(T("Laps", "Runden"), &g_set.triallaps, 1, 24, 1, 0, "")->shown, 64, "%d  (%.1f km)", g_set.triallaps, g_set.triallaps * g_lap_km);
         ghost_row();
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres; with F12 also while driving", "Fahrwerk, Getriebe und Reifen; mit F12 auch w\xe4hrend der Fahrt"));
-        go(T("Start", "Starten"), GO_DO + MENU_TRIAL, T("Always with normal power, gravity and grip, without damage", "Immer mit normaler Leistung, Schwerkraft und Haftung, ohne Schaden"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_TUNE: {
@@ -1247,10 +1257,11 @@ static void build(void)
 
 static void show_focus(void)
 {
-    if (g_at < g_top)
-        g_top = g_at;
-    if (g_at >= g_top + VISIBLE)
-        g_top = g_at - VISIBLE + 1;
+    int at = g_at - g_pin;
+    if (at < g_top)
+        g_top = at < 0 ? 0 : at;
+    if (at >= g_top + ROWS)
+        g_top = at - ROWS + 1;
 }
 
 static void noise(const char *name)
@@ -1289,8 +1300,12 @@ static void noise(const char *name)
 
 static void enter(int screen, int at)
 {
+    int i;
     if (screen == SCREEN_REPLAYS)
         find_replays();
+    for (i = 0; i < 3 && screen == SCREEN_CAREER && g_screen == SCREEN_MAIN && g_car_game.use[g_class] < 0; i++)
+        if (g_car_game.use[i] >= 0)                      /* open a class that can be driven */
+            g_class = i;
     g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
     if (screen == SCREEN_ARCADE || screen == SCREEN_MAIN)
         g_after_race = 0;
@@ -1340,6 +1355,13 @@ static int back(void)
     return MENU_NOTHING;
 }
 
+static int home(void)                                    /* back to the row that starts the race */
+{
+    int did = back();
+    g_at = g_top = 0;
+    return did;
+}
+
 static int change(int dir)
 {
     row *r = &g_row[g_at];
@@ -1380,7 +1402,9 @@ static int choose(void)
         int was = r->go;
         career_do(was);
         if (was == DO_BUY || was == DO_SELL)
-            return career_mine() || was == DO_SELL ? back() : MENU_NOTHING;
+            return career_mine() || was == DO_SELL ? home() : MENU_NOTHING;
+        if (was == DO_SIGN)
+            return home();
         build();
         while (g_at > 0 && FIXED(g_row[g_at]))
             g_at--;
@@ -1421,7 +1445,7 @@ int menu_key(int key)
 
 void menu_wheel(int lines)
 {
-    int most = g_nrow > VISIBLE ? g_nrow - VISIBLE : 0;
+    int most = g_nrow - g_pin > ROWS ? g_nrow - g_pin - ROWS : 0;
     g_top -= lines;
     g_top = g_top < 0 ? 0 : g_top > most ? most : g_top;
 }
@@ -1431,9 +1455,15 @@ void menu_wheel(int lines)
 int menu_mouse(int mx, int my, int w, int h, int click)
 {
     float x = mx * 720.0f / h, y = my * 720.0f / h;
-    int i = (int)floorf((y - row_y) / row_h);
+    int i = (int)floorf((y - LIST_Y) / row_h);
     (void)w;
-    if (i < 0 || i >= VISIBLE || (i += g_top) >= g_nrow || x > ROW_W || FIXED(g_row[i]))
+    if (g_pin && y >= row_y && y < row_y + row_h + 6)
+        i = 0;
+    else if (i < 0 || i >= ROWS)
+        return MENU_NOTHING;
+    else
+        i += g_top + g_pin;
+    if (i >= g_nrow || x > ROW_W || FIXED(g_row[i]))
         return MENU_NOTHING;
     if (i != g_at)
         g_at = i, noise("Klick");
@@ -1517,18 +1547,22 @@ void menu_draw(int w, int h)
 {
     static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
     const char *hint = T("Arrows: choose and change    Enter: select    Esc: back", "Pfeile: w\xe4hlen und \xe4ndern    Enter: ausw\xe4hlen    Esc: zur\xfc" "ck");
-    int i, shown = g_nrow < VISIBLE ? g_nrow : VISIBLE;
+    int i;
     build();
     measure(w, h);
     box4(0, 0, 900, 720, NULL, -1, dark, clear);
     box(0, 50, 620, 61, g_big, 1, 1, 1, 1);
     text_at(&g_title, 48, 56, 46, title_of(g_screen), cyan, 1);
-    for (i = g_top; i < g_top + shown && i < g_nrow; i++) {
+    for (i = g_pin ? 0 : g_top; i < g_top + g_pin + ROWS && i < g_nrow; i = i || !g_pin ? i + 1 : g_top + 1) {
         const row *r = &g_row[i];
-        float y = row_y + (i - g_top) * row_h, size = 29, room = ROW_W - 70;
+        int big = g_pin && !i;
+        float y = big ? row_y + 3 : LIST_Y + (i - g_pin - g_top) * row_h, size = big ? 33.0f : 29.0f, room = ROW_W - 70;
         const float *c = r->kind == ROW_OFF ? grey : i == g_at || (r->kind == ROW_INFO && r->does) ? orange : white;
         float dim = r->kind == ROW_OFF ? 0.45f : i == g_at ? 1.25f : 0.8f;
-        box(0, y, r->kind == ROW_VALUE || r->kind == ROW_INFO || r->kind == ROW_TEXT || r->shown[0] || g_screen == SCREEN_REPLAYS ? ROW_W : 440, row_h - 4, g_bar[i % 5], dim, dim, dim, r->kind == ROW_OFF ? 0.6f : 0.95f);
+        if (big)
+            box(0, row_y, ROW_W, row_h + 6, g_bar[0], 0.35f * dim, 1.15f * dim, 0.35f * dim, 1);
+        else
+            box(0, y, r->kind == ROW_VALUE || r->kind == ROW_INFO || r->kind == ROW_TEXT || r->shown[0] || g_screen == SCREEN_REPLAYS ? ROW_W : 440, row_h - 4, g_bar[i % 5], dim, dim, dim, r->kind == ROW_OFF ? 0.6f : 0.95f);
         if (text_width(&g_text, r->label, size) > room)
             size *= room / text_width(&g_text, r->label, size);
         text_at(&g_text, 48, y + (row_h - 10 - size) / 2, size, r->label, c, 1);
@@ -1547,10 +1581,10 @@ void menu_draw(int w, int h)
     }
     if (g_screen == SCREEN_LADDER)
         ladder();
-    if (g_nrow > VISIBLE) {
-        float all = VISIBLE * row_h - 4;
-        box(ROW_W + 6, row_y, 5, all, -1, 1, 1, 1, 0.2f);
-        box(ROW_W + 6, row_y + all * g_top / g_nrow, 5, all * VISIBLE / g_nrow, -1, orange[0], orange[1], orange[2], 0.9f);
+    if (g_nrow - g_pin > ROWS) {
+        float all = ROWS * row_h - 4, n = (float)(g_nrow - g_pin);
+        box(ROW_W + 6, LIST_Y, 5, all, -1, 1, 1, 1, 0.2f);
+        box(ROW_W + 6, LIST_Y + all * g_top / n, 5, all * ROWS / n, -1, orange[0], orange[1], orange[2], 0.9f);
     }
     if (g_row[g_at].help)
         text_at(&g_text, 48, 640, 24, g_row[g_at].help, white, 0.95f);
