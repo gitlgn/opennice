@@ -32,6 +32,7 @@
 #include "demo.h"
 #include "record.h"
 #include "ghost.h"
+#include "nature.h"
 #include "arcade.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -158,6 +159,7 @@ static n2d_level *g_level;
 static n2d_replay *g_rep;
 static draw_mesh *g_ground, *g_things, *g_sky;
 static int g_shadow_tex = -1;
+static double g_wind;                                    /* seconds, stands still with the picture */
 static float g_haze[3] = {0.6f, 0.66f, 0.74f};           /* far away, from the sky's picture */
 static car_model g_car[16];
 
@@ -173,6 +175,7 @@ static int g_live;                                       /* a race is on: 1 = dr
 static char g_now_track[24], g_now_level[24];
 enum { MESH_OBJECT, MESH_BILLBOARD, MESH_WHEEL, MESH_BODY };
 
+static float g_sway;                                     /* of the plant that is added */
 /* an OIF mesh, placed if pos is given, with one stored light per vertex.
  * Light values and shine follow the loader 0x42cfe0 (flag 0x800: lit at night), paint effects on */
 static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_object *at, const float *shadow,
@@ -212,6 +215,8 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
             d->kind = (float)(smooth ? DRAW_SMOOTH : DRAW_FLAT_OBJECT);
             if (type == MESH_BILLBOARD) {
                 d->kind = DRAW_BILLBOARD, d->a = 1, d->b = 0;
+                if (p->tex >= 0)                         /* its colour is not used: the wind */
+                    d->color[0] = g_sway, d->color[1] = fmodf(fabsf(at->pos[0] * 0.37f + at->pos[2] * 0.73f), 6.2832f), d->color[2] = 0;
                 for (j = 0; j < 3; j++)
                     d->pos[j] = at->pos[j], d->normal[j] = at->scale * s[j];
             }
@@ -346,7 +351,7 @@ static int load_track(const char *track, const char *level)
         const n2d_poly *p = &l->face[i];
         draw_vertex c[4];
         tri r;
-        int bad = 0, shine = p->tex >= 0 && paved(ground, l->tex[p->tex].name) ? SHINE_PAVED : SHINE_SOIL;
+        int bad = 0, shine = p->tex >= 0 && paved(ground, l->tex[p->tex].name) ? SHINE_PAVED : p->tex >= 0 && nature_rock(l->tex[p->tex].name) ? SHINE_ROCK : SHINE_SOIL;
         for (k = 0; k < p->n; k++) {
             const n2d_vert *s = &l->vert[p->c[k].vert];
             memcpy(c[k].pos, s->pos, 12);
@@ -374,6 +379,7 @@ static int load_track(const char *track, const char *level)
     printf("%s: %d triangles (%d wound against their normal), %d road points\n", level, t.n, flipped, l->nroad);
     free(ground);
     g_ground = tris_mesh(&t);
+    nature_load(l, track);
     if ((mesh = calloc((size_t)l->nobi + 1, sizeof *mesh)) == NULL)
         return 0;
     for (i = 0; i < l->nobi; i++) {
@@ -385,6 +391,7 @@ static int load_track(const char *track, const char *level)
     for (i = 0; i < l->nobjects; i++) {
         const n2d_object *o = &l->object[i];
         const n2d_mesh *m = o->obi < l->nobi ? mesh[o->obi] : NULL;
+        g_sway = m && l->obi[o->obi].name[0] == '&' ? nature_sways(l->obi[o->obi].name) : 0;
         if (m)
             add_mesh(&t, m, track, o, o->shadow + m->nverts <= l->nshadow ? l->shadow + o->shadow : NULL,
                      l->obi[o->obi].name[0] == '&' ? MESH_BILLBOARD : MESH_OBJECT, -1, NULL);
@@ -659,6 +666,8 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
     {                                                    /* own choice, see docs/renderer.md "Air" */
         static const float shafts[WEATHERS] = {1.0f, 0, 0.15f, 0.25f, 0.5f, 1.3f, 1.1f, 0}, cones[WEATHERS] = {0, 0.30f, 0, 0, 0, 0, 0, 0.55f};
         static const float haze[WEATHERS] = {1 / 13000.0f, 0, 0, 0, 0, 1 / 9000.0f, 0, 0};
+        static const float wind[WEATHERS] = {0.7f, 0.6f, 1.5f, 1.1f, 0.3f, 0.6f, 0.4f, 1.5f};
+        v->grain = g_set.nature > 0, v->wind = g_set.nature ? wind[g_set.weather] : 0, v->time = (float)fmod(g_wind, 3600);
         v->air = g_set.air, v->nflashes = 0;
         v->shafts = g_set.shadows ? shafts[g_set.weather] : 0, v->cones = cones[g_set.weather], v->haze = haze[g_set.weather];
         for (k = 0; k < 3; k++)
@@ -1359,6 +1368,8 @@ static void draw_scene(draw_view *v, double frame)
     draw_begin(v);
     draw_mesh_draw(g_ground, NULL);
     draw_shadow(g_marks.v, g_marks.n, g_shadow_tex);
+    if (g_set.nature && !g_mirror)
+        nature_draw(v, g_set.nature > 1);
     draw_mesh_draw(g_things, NULL);
     draw_cars(v, frame);
     shots(v, frame, 1);
@@ -1708,6 +1719,7 @@ static int show_track(const char *track, const char *level)
         return 1;
     draw_mesh_free(g_ground), draw_mesh_free(g_things), draw_mesh_free(g_sky);
     g_ground = g_things = g_sky = NULL;
+    nature_free();
     n2d_level_free(g_level);
     g_level = NULL;
     snprintf(g_now_track, sizeof g_now_track, "%s", track), snprintf(g_now_level, sizeof g_now_level, "%s", level);
@@ -2344,8 +2356,8 @@ static int run_race(race_options o, const menu_level *l)
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, o.ncars - 1, o.strength, o.damage, o.items, o.seed);
-    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, vsync %d, vibration %d %%", g_set.full,
-             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.vsync, g_set.rumble);
+    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, vsync %d, vibration %d %%", g_set.full,
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
@@ -2916,6 +2928,7 @@ static void turn_shown_car(void)
 
 static void step(double dt)                              /* time passes */
 {
+    g_wind += g_pause ? 0 : dt;
     lan_step();
     g_film_gone -= dt;
     if (g_films && !video_step(dt))

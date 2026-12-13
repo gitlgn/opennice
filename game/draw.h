@@ -16,7 +16,7 @@ enum {
     DRAW_BILLBOARD   /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
 };
 enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */,
-       SHINE_LAMP /* fully lit at night */, SHINE_PAVED = -2 /* gets shiny when wet */, SHINE_SOIL = -1 /* only dark */ };
+       SHINE_LAMP /* fully lit at night */, SHINE_PAVED = -2 /* gets shiny when wet */, SHINE_SOIL = -1 /* only dark */, SHINE_ROCK = -3 };
 typedef struct { float pos[3], normal[3], uv[2], color[3], a, b, light, kind, shine; } draw_vertex;
 
 typedef struct draw_mesh draw_mesh;
@@ -34,6 +34,8 @@ typedef struct {
     float fog_density, fog_color[3];                     /* density 0 = off; what is left of the picture: (1 - density * (distance - 15))^3 */
     float tint[3];                                       /* colour of all light */
     float sky[3];                                        /* brightness of the sky picture */
+    float wind, time;                                    /* billboards with color = how far they sway, phase, 0 and grass move; 0 = calm */
+    int grain;                                           /* fine surface on the ground (shine below 0) */
     int night;                                           /* sun and stored light at 10 %, no gloss, headlights on */
     float shade;                                         /* how much of the sun a shadow takes away, 0 .. 1 */
     int nlamps;
@@ -68,6 +70,13 @@ int  draw_cast_lamp(const draw_view *v, int lamp);       /* 0 .. DRAW_BEAMS - 1;
 int  draw_cast_roof(const draw_view *v);                 /* from straight above: no rain under what is drawn now */
 void draw_cast_end(void);
 void draw_begin(const draw_view *v);
+/* grass: a tuft of the picture `kind` of four beside each other, lit like the ground under it */
+typedef struct { float pos[3], size, normal[3], turn, color[3], light, a, b, baked, kind; } draw_tuft;
+typedef struct draw_field draw_field;
+draw_field *draw_field_new(const draw_tuft *t, int n);
+void draw_field_free(draw_field *f);
+void draw_field_draw(const draw_field *f, int first, int count, int tex, float far_off);       /* they get smaller towards far_off */
+void draw_grain(int tex);                                /* picture for draw_view.grain: slope in red and green, height in blue */
 void draw_corners(void);                                 /* after everything solid, before the sky */
 /* the scene up to the next draw_finish becomes the picture DRAW_MIRROR for draw_ui (size in window pixels); 0 = failed */
 int  draw_mirror(int w, int h);

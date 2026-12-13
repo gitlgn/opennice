@@ -36,6 +36,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `rollback.c`, `netcheck.c` | races between computers ([multiplayer.md](multiplayer.md)) and their test |
 | `arcade.c` | rules, saved game and Hall of Fame of the arcade game |
 | `ghost.c` | ghosts of training and time attack |
+| `nature.c` | grass, the fine surface's picture |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |
@@ -282,6 +283,20 @@ Own additions, all under the setting `atmosphere` (0, 1).
 * Flashes: explosions (reach 200), rockets, tracers, lightning, the beam and at night the tail lights shine on everything around and in the air; the eight strongest for the eye.
 * Smoke and dust are lit as round puffs: sunny and shaded side, light through them against the sun, shadows, at night headlights and flashes (they were nearly black there).
 * Cost at 2560x1440: 0.2 to 0.3 ms.
+
+## Nature
+
+Own additions under the setting `nature` (0 as in 1998, 1, 2 grass twice as dense and seen twice as far). Only looks: the race knows nothing of it, and the original pictures stay as they are.
+
+* Fine surface: one picture computed at the start (512 x 512: waves of chance that repeat, with little round grains and holes; slope in red and green, height in blue) is laid over the
+  ground by world position in three sizes: grains nearby, spots, and broad ones against the repeating pictures. Road 22 units, soil 46, rock 150 and 38. The slope makes
+  lit and shaded sides in the sun. Rock by texture name (`nature_rock`), road as for the wet road; keyed pictures other than rock (signs, rails) stay plain.
+* Wind: the plants of the original (objects with `&`) lean more the higher, in gusts that run over the land; palms and bushes most, firs least, cacti and Austria's cows not
+  at all. Their shadows move with them. Strength by weather: day 0.7, rain 1.5, snow 1.1, fog 0.3.
+* Grass (`nature.c`): tufts on faces whose texture name says grass, verge or leaves, 4.4 to 28 m from the road's middle, about one each 28 square units, less beyond 12 m, only where the
+  picture itself is green or yellow. Each takes the picture's colour at its place and the light of its face, so it matches every track. At most 500000 per track (then all of it is thinner),
+  always the same ones. Drawn in patches of 400 units up to 800 (1500) units away, smaller towards the end; not in the mirror, not in the paint, no shadows of its own.
+* Cost at 2560x1440: 0.1 to 0.3 ms.
 
 ## Rain, smoke and the sun
 

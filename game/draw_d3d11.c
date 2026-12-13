@@ -17,6 +17,7 @@
 #define REL(p) do { if (p) { IUnknown_Release((IUnknown *)(p)); (p) = NULL; } } while (0)
 
 struct draw_mesh { ID3D11Buffer *vb; draw_part *part; int nparts; };
+struct draw_field { ID3D11Buffer *b; ID3D11ShaderResourceView *srv; };
 
 typedef struct {
     float viewproj[16], world[16];
@@ -38,6 +39,8 @@ typedef struct {
     float air[4];                /* light of the sun and of the lamps in the air, haze */
     float haze[4];               /* rgb, number of flashes */
     float flash[2 * DRAW_FLASHES][4];    /* place, 1 / reach squared; rgb */
+    float wind[4];               /* time, strength, fine surfaces on, how far grass is seen */
+    float from[4];               /* x: the first tuft (SV_VertexID starts at 0 whatever Draw is told) */
 } cbuf;
 
 static ID3D11Device *dev;
@@ -63,6 +66,8 @@ static ID3D11RasterizerState *rs_cull, *rs_both;
 static ID3D11DepthStencilState *ds_on, *ds_off, *ds_test;
 static ID3D11BlendState *a2c, *darken, *cover, *mix, *unseen;
 static float fade = 1;
+static int grain_tex = -1;
+static ID3D11VertexShader *grass_vs;
 static int env_tex = -1, ntex, captex, win_w, win_h, ren_w, ren_h, samples;
 static float scale = 1.0f;
 /* modern light */
@@ -101,19 +106,32 @@ static const char hlsl[] =
     "cbuffer C : register(b0) { row_major float4x4 viewproj; row_major float4x4 world;\n"
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
-    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; };\n"
+    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from; };\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
-    "TextureCube<float3> around_car : register(t6);\n"
+    "TextureCube<float3> around_car : register(t6); Texture2D grain : register(t7);\n"
+    "struct TUFT { float3 pos; float size; float3 n; float turn; float3 col; float light; float4 m; }; StructuredBuffer<TUFT> tufts : register(t8);\n"
     "struct VI { float3 pos : P; float3 n : N; float2 uv : T; float3 col : C; float4 m : M; float s : S; };\n"
     "struct VO { float4 pos : SV_Position; float2 uv : T; float3 col : C; float4 m : M; centroid float3 w : W; centroid float3 n : N; float s : S; };\n"
+    /* wind from one side, in gusts that run over the land; `high` units above the foot */
+    "float2 sway(float3 foot, float high, float much, float phase) { float t = wind.x, run = dot(foot.xz, float2(0.0031, 0.0019));\n"
+    "  float gust = 0.55 + 0.45 * sin(t * 0.7 - run * 2.3), s = 0.5 + 0.35 * sin(t * 1.9 - run * 5 + phase) + 0.25 * sin(t * 4.3 + phase * 2.7);\n"
+    "  return float2(0.85, 0.53) * (s * gust * wind.y * much * 0.035 * high * saturate(0.3 + high / 90)); }\n"
     "VO vs(VI i) { VO o;\n"
-    "  if (i.m.w > 3.5) { float2 f = normalize(i.pos.xz - eye.xz + float2(0, 0.001));\n"
-    "    i.pos += float3(f.y * i.n.x + f.x * i.n.z, i.n.y, f.y * i.n.z - f.x * i.n.x); i.n = 0; }\n"
+    "  if (i.m.w > 3.5) { float3 foot = i.pos; float2 f = normalize(i.pos.xz - eye.xz + float2(0, 0.001));\n"
+    "    i.pos += float3(f.y * i.n.x + f.x * i.n.z, i.n.y, f.y * i.n.z - f.x * i.n.x); if (wind.y > 0 && flags.x > 0.5) i.pos.xz += sway(foot, max(i.n.y, 0), i.col.x, i.col.y); i.n = 0; }\n"
     "  float4 w = mul(float4(i.pos, 1), world); o.w = w.xyz; o.m = i.m; o.s = i.s;\n"
     "  o.pos = mul(w, viewproj); o.uv = i.uv; o.col = i.col; o.n = mul(i.n, (float3x3)world);\n"
     "  if (flags.y > 0.5) o.pos.z = 0;\n"
     "  return o; }\n"
+    /* two crossed pictures; far away they get smaller until nothing is left */
+    "VO gvs(uint id : SV_VertexID) { VO o; TUFT t = tufts[id / 12 + (uint)from.x]; uint k = id % 12; float2 c = float2(k % 6 == 1 || k % 6 == 2 || k % 6 == 4 ? 1 : 0, k % 6 == 0 || k % 6 == 1 || k % 6 == 3 ? 0 : 1);\n"
+    "  if (k % 6 == 3) c = float2(0, 0); if (k % 6 == 4) c = float2(1, 1); if (k % 6 == 5) c = float2(0, 1);\n"
+    "  float far = distance(t.pos, eye.xyz), size = t.size * saturate((wind.w - far) / (0.4 * wind.w)), a = t.turn + (k > 5 ? 1.5708 : 0);\n"
+    "  float3 p = t.pos + float3(cos(a), 0, sin(a)) * ((c.x - 0.5) * 1.5 * size) + float3(0, (c.y * 1.1 - 0.1) * size, 0);\n"
+    "  if (wind.y > 0) p.xz += sway(t.pos, c.y * size, 5, t.turn) + float2(0.85, 0.53) * c.y * size * 0.08;\n"
+    "  o.w = p; o.n = t.n; o.s = 0; o.m = float4(t.m.x, t.m.y, t.light, t.m.z); o.col = t.col * lerp(0.9, 1.12, c.y);\n"
+    "  o.uv = float2((t.m.w + 0.02 + 0.96 * c.x) / 4, 1 - c.y * 0.98); o.pos = mul(float4(p, 1), viewproj); return o; }\n"
     /* light and shine as n2_arc 0x41902d..0x4193be and 0x4198b4, but per pixel; the original turns the
      * reflected ray by the camera twice, here the reflection stays fixed to the world */
     /* headlights as the vertex light of 0x417dc0: a cone that starts 100 behind the car and ends 600 in front of
@@ -162,6 +180,7 @@ static const char hlsl[] =
     "    c.a = saturate((c.a - 0.5) / max(fwidth(c.a), 0.0001) + 0.5); clip(c.a - 0.02); }\n"
     "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(eye.xyz + normalize(i.w - eye.xyz) * 3000));\n"
     "    if (look.x > 0.5 && flags.w < 0.5) { float m = saturate((max(c.r, max(c.g, c.b)) - 0.6) * 2.5); c.rgb *= 1 + 0.5 * m * m; } return c; }\n"
+    "  if (flags.x > 1.5) c.rgb *= i.col * 1.35;\n"
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
     "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
     /* in a shadow the sky still gives light: the part `fill` of the stored light, from above more than from below */
@@ -172,6 +191,13 @@ static const char hlsl[] =
     "  else if (i.m.w < 2.5) L = saturate(s) * i.m.z * lit + eye.w + fill * i.m.z * saturate(s * 4);\n"
     "  else if (i.m.w > 3.5) L = (i.m.z * sun.w + eye.w) * 0.71 * dim * lerp(0.45, 1, sh);\n"
     "  else L = (s < 0 ? -0.1 * s * sk : s * lit + fill * saturate(s * 4)) * i.m.z + eye.w;\n"
+    /* the fine surface: grains and cracks nearby, broad spots against the repeating pictures; the slope only counts in the light */
+    "  if (wind.z > 0.5 && i.s < -0.5 && (!holes || i.s < -2.5)) { bool road = i.s < -1.5 && i.s > -2.5, rock = i.s < -2.5; float3 an = abs(n);\n"
+    "    float2 at = an.y > 0.6 ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy, size = road ? float2(22, 130) : rock ? float2(150, 38) : float2(46, 170);\n"
+    "    float3 g = grain.Sample(smp, at / size.x).xyz * 2 - 1, h = grain.Sample(smp, at.yx / size.y + 0.37).xyz * 2 - 1, far = grain.Sample(smp, at / 1900).xyz * 2 - 1;\n"
+    "    float2 side = an.y > 0.6 ? sun.xz : an.x > an.z ? sun.zy : sun.xy; float k = road ? 0.15 : rock ? 0.26 : 0.22;\n"
+    "    float bump = dot(g.xy + (rock ? h.xy : 0), side) * (road ? 0.22 : rock ? 0.42 : 0.28) * sh * (flags.w > 0.5 ? 0 : 1);\n"
+    "    c.rgb *= max(1 + k * g.z + k * 0.6 * h.z + (road ? 0.10 : 0.16) * far.z - bump, 0.25); }\n"
     "  L += lamps(i.w);\n"
     "  float3 e = normalize(i.w - eye.xyz), r = reflect(e, n), coat = 0; float bend = max(length(ddx(r)), length(ddy(r))); bool lacquer = look.y > 0.5 && i.s > 0.5 && i.s < 2.5;\n"
     "  if (i.s > 0.5 && i.s < 2.5 && flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0);\n"
@@ -249,7 +275,7 @@ static const char hlsl[] =
     "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
     "  return place(int2(uv * size), size).z; }\n"
     "[earlydepthstencil] float4 wps(VO i) : SV_Target { float3 n = normalize(i.n), e = i.w - eye.xyz; float far = length(e); e /= far;\n"
-    "  float flat = smoothstep(0.80, 0.97, n.y), paved = i.s < -1.5 ? 1 : 0, wet = rain.x * open_sky(i.w) * smoothstep(0.3, 0.7, n.y); if (wet < 0.01) return 0;\n"
+    "  float flat = smoothstep(0.80, 0.97, n.y), paved = i.s < -1.5 && i.s > -2.5 ? 1 : 0, wet = rain.x * open_sky(i.w) * smoothstep(0.3, 0.7, n.y); if (wet < 0.01) return 0;\n"
     "  float puddle = paved * flat * smoothstep(0.50, 0.62, 0.65 * noise(i.w.xz / 70) + 0.35 * noise(i.w.xz / 19 + 40));\n"
     "  float2 bend = (rings(i.w.xz, 7, 0) + rings(i.w.xz + 3.5, 9, 50)) * 0.16 * saturate(1.3 - far / 150) * (0.3 + 0.7 * puddle);\n"
     "  bend += (float2(noise(i.w.xz / 2.3), noise(i.w.zx / 2.3 + 90)) - 0.5) * 0.05 * (1 - puddle) * saturate(2 - far / 200);\n"
@@ -707,6 +733,9 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     corner_ms_ps = make_ps("aps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
     air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
     defines = NULL;
+    grass_vs = make_vs("gvs", 0);
+    if (!grass_vs)
+        return err[0] ? 0 : fail("shader creation", E_FAIL);
     air_ps = make_ps("vps"), air_put_ps = make_ps("qps");
     if (!air_ps || !air_ms_ps || !air_put_ps || !air_put_ms_ps)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
@@ -731,6 +760,7 @@ void draw_quit(void)
     REL(wet_ps);
     REL(wet_ms_ps);
     REL(air_ps);
+    REL(grass_vs);
     REL(air_ms_ps);
     REL(air_put_ps);
     REL(air_put_ms_ps);
@@ -920,6 +950,60 @@ static void cast_to(ID3D11DepthStencilView *z, int size, const float *from)     
     casting = 1;
 }
 
+void draw_grain(int tex) { grain_tex = tex; }
+
+static void blow(const draw_view *v) { cbv.wind[0] = v->time, cbv.wind[1] = v->wind, cbv.wind[2] = v->grain && grain_tex >= 0 ? 1.0f : 0; }
+
+draw_field *draw_field_new(const draw_tuft *t, int n)
+{
+    D3D11_BUFFER_DESC d = {0};
+    D3D11_SUBRESOURCE_DATA s = {0};
+    D3D11_SHADER_RESOURCE_VIEW_DESC r = {DXGI_FORMAT_UNKNOWN, D3D11_SRV_DIMENSION_BUFFER};
+    draw_field *f = calloc(1, sizeof *f);
+    if (!f || n < 1) {
+        free(f);
+        return NULL;
+    }
+    d.ByteWidth = (UINT)(n * sizeof *t), d.Usage = D3D11_USAGE_IMMUTABLE, d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    d.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, d.StructureByteStride = sizeof *t;
+    s.pSysMem = t, r.Buffer.NumElements = (UINT)n;
+    if (FAILED(ID3D11Device_CreateBuffer(dev, &d, &s, &f->b)) || FAILED(ID3D11Device_CreateShaderResourceView(dev, (ID3D11Resource *)f->b, &r, &f->srv))) {
+        draw_field_free(f);
+        return NULL;
+    }
+    return f;
+}
+
+void draw_field_free(draw_field *f)
+{
+    if (f) {
+        REL(f->srv);
+        REL(f->b);
+        free(f);
+    }
+}
+
+void draw_field_draw(const draw_field *f, int first, int count, int tex, float far_off)
+{
+    const float all[4] = {1, 1, 1, 1};
+    if (!f || tex < 0 || tex >= ntex || count < 1)
+        return;
+    cbv.flags[0] = 2, cbv.flags[1] = 0, cbv.wind[3] = far_off, cbv.from[0] = (float)first;
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    ID3D11DeviceContext_IASetInputLayout(ctx, NULL);
+    ID3D11DeviceContext_VSSetShader(ctx, grass_vs, NULL, 0);
+    ID3D11DeviceContext_VSSetShaderResources(ctx, 8, 1, &f->srv);
+    ID3D11DeviceContext_PSSetShader(ctx, holes_ps, NULL, 0);
+    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &linear_clamp);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &tex_srv[tex]);
+    ID3D11DeviceContext_OMSetBlendState(ctx, a2c, all, 0xffffffff);
+    ID3D11DeviceContext_RSSetState(ctx, rs_both);
+    ID3D11DeviceContext_Draw(ctx, (UINT)count * 12, 0);
+    ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &aniso);
+    ID3D11DeviceContext_IASetInputLayout(ctx, layout);
+    ID3D11DeviceContext_VSSetShader(ctx, vs, NULL, 0);
+}
+
 int draw_cast_sun(const draw_view *v, int map)
 {
     static const float reach[DRAW_SUNS] = {140, 480, 1900, 8000};
@@ -945,6 +1029,7 @@ int draw_cast_sun(const draw_view *v, int map)
         m[4 * i] = r[i] / R, m[4 * i + 1] = u[i] / R, m[4 * i + 2] = f[i] / (2 * deep);
     m[12] = -x / R, m[13] = -y / R, m[14] = 0.5f - z / (2 * deep), m[15] = 1;
     memcpy(cbv.viewproj, m, sizeof cbv.viewproj);
+    blow(v);
     cast_to(sun_dsv[map], size, from);
     cbv.cast[1] = (float)size, sun_ready = 1;
     return 1;
@@ -1050,6 +1135,9 @@ void draw_begin(const draw_view *v)
     cbv.cast[0] = sun_ready ? v->shade : 0, cbv.cast[2] = v->night ? (float)beams_ready : 0;
     ID3D11ShaderResourceView *seen = around_ready ? around_srv : NULL;
     ID3D11DeviceContext_PSSetShaderResources(ctx, 6, 1, &seen);
+    blow(v);
+    if (grain_tex >= 0)
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 7, 1, &tex_srv[grain_tex]);
     cbv.look[3] = (float)v->air;
     memcpy(cbv.ray[0], v->right, 12), memcpy(cbv.ray[1], v->up, 12), memcpy(cbv.ray[2], v->fwd, 12);
     cbv.air[0] = v->shafts, cbv.air[1] = v->cones, cbv.air[2] = v->haze;
