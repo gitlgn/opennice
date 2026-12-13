@@ -30,6 +30,14 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
   `SPONSTARTFAKTOR`.
 
+## Unlocking
+
+* No league locks cars or tracks in the career; only money does (no such check or data field found).
+* There is a list of unlocked track variants (0x659488: 12 bytes each, scenario and variant; count +0x960, "all" flag +0x964). Only the track choice of the single race (`IstEinzelRennen`)
+  and of the training (`CallingFrom`) asks it (0x5116c1, 0x51183d, check 0x496f10); every other way to that dialog, the calendar included, shows all variants (column `Freischaltung` = "Y").
+  A variant is added by the code after a race (0x487000 -> 0x496f60) outside multiplayer (0x659028); the list is kept in `strecken.sav` (name stored backwards, 0x496e10). So: what was driven in the career
+  becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opeNice2 leaves all tracks free everywhere.
+
 ## Clips
 
 All 194 AVI files are Cinepak (24 bit, 15 frames a second) with plain PCM sound (22050 Hz, 8 or 16 bit, mono; a few without sound). `EddiDB` groups them; one clip of a group
