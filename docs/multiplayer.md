@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: M1 is done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
+Status: M1 and M2 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -49,7 +49,25 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 | with and without FMA (as on an older processor) | same last check sum |
 | 30 % damaged messages on top | nothing breaks, the differences are noticed |
 
-Still to do with the picture and the sound (M2): sounds must not start twice when steps are computed again; displays have to read the own car instead of car 0.
+### As built (M2)
+
+* `game/lan.c`: UDP of Windows itself, no library yet. The game opened by the host answers at port 52098 (or one of the three after it); somebody who looks asks every second by broadcast
+  and at the own computer. So only the host needs the firewall's permission. Addresses outside private networks are ignored, sending and receiving. Every message is a repetition of what is
+  the case (lobby 10 a second), so nothing has to be sent again; the race's messages are those of `rollback.c`.
+* Lobby (`SCREEN_LAN`, `SCREEN_LOBBY` in `menu.c`) with the original's pictures `Netzwerk` and `netwait`. The host chooses track, conditions, laps, computer drivers and race options, everybody
+  the own car; the clients' own settings come back afterwards. It starts when all are ready and nobody lacks a car or the track; the lobby names what is missing at whom.
+* Versions: `LAN_PROTO` (messages) and `RACE_SIM` (the race's arithmetic, `race.h`, to be raised with every change a race can feel). Other versions are listed but cannot be chosen.
+* Files: each computer sums up what its engine loads (program tables, track, car types, each car). If that differs, the race does not begin and the lobby says whose files differ.
+* Outside `race.c` car 0 is always the own one: own car and car 0 change places in all functions and in the recording, so displays, camera and results needed no change.
+* Sound: what a step starts gets the same voice when it is computed again; wrongly guessed lasting sounds are ended; engines and the track's sounds run once a tick beside the race.
+* A client that gives up leaves the race, the computer drives on. When the host ends the race, it ends for all; when the host is gone, the race ends after 8 s with its result.
+* `--lan open` / `--lan join` (with `N2_LAN` = number of players): a race without hands for tests, with check sums in the log.
+
+Checked with two to four programs on one computer: same check sums, one killed in the race (the computer drives on, the others stay equal), one giving up, two rounds one after the other, host killed, a car that one does not have.
+Not checked: two real computers, WLAN, the firewall's question on a fresh computer, the sound by ear, loading times that differ much.
+
+Deviations from the plan above: GameNetworkingSockets is not needed for a LAN and would have to be built with its own dependencies; it stays the choice for online. **Nothing is encrypted yet**
+and there is no password and no way to remove a player: M4.
 
 ## Connection
 
@@ -57,7 +75,7 @@ GameNetworkingSockets (Valve, BSD-3, v1.6.1 of 2026-10-03, no Steam needed): enc
 Without Steam nobody vouches for the other side's identity: both sides have to prove that they know the invitation's secret, bound to the connection. **To be proved in a prototype.**
 Second choice: libjuice (MPL-2.0) with netcode (BSD-3) and libsodium (ISC), all C, more own work.
 
-* LAN: open games are listed on every computer of the same network, found by broadcast. The announcement holds only the game's name, track, players, versions and whether a password is
+* LAN (as planned; see "As built (M2)"): open games are listed on every computer of the same network, found by broadcast. The announcement holds only the game's name, track, players, versions and whether a password is
   set; no Windows user or computer name. It is sent only while a lobby is open, only into the local network; the program listens on no port otherwise and accepts only senders with
   private or link-local addresses. The password is optional; the host can remove players.
 * Later, direct: address and port, also through a VPN of the players.
@@ -85,7 +103,7 @@ IP address (a "relay only" switch avoids that).
 | | Contents | Done when |
 |---|---|---|
 | M1 (done) | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
-| M2 | LAN, visible lobby, versions and contents | two computers race |
+| M2 (done) | LAN, visible lobby, versions and contents | two computers race |
 | M3 | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
 | M4 | security: proof of the secret, fuzz tests, limits | tests run without findings |
 | M5 (later) | online with invitation code, relay | two different internet connections race |

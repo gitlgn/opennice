@@ -92,6 +92,7 @@ static int sane(const arcade_game *a, int drivers)       /* a damaged file must 
     return open && done == a->next && done + left == a->nplan;
 }
 
+void arcade_keep(void) { save(); }
 void arcade_load(const char *file, const char *game_dir)
 {
     char line[200];

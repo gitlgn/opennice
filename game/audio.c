@@ -93,6 +93,16 @@ int audio_load(const char *path)
 #define LEAVE if (g_started) LeaveCriticalSection(&g_lock)
 static voice *of(int ch) { static voice none; return ch >= 0 && ch < CHANNELS ? &g_voice[ch] : &none; }
 
+static int g_played;
+int audio_busy(int *played)
+{
+    int i, n = 0;
+    for (i = 0; i < CHANNELS; i++)
+        n += g_voice[i].live != 0;
+    *played = g_played;
+    return n;
+}
+
 int audio_play(int sound, int loop, int mode, float volume)
 {
     int i, got = -1;
@@ -107,6 +117,7 @@ int audio_play(int sound, int loop, int mode, float volume)
             v->ratio = 1, v->range = 2;
             got = i;
         }
+    g_played += got >= 0;
     LEAVE;
     return got;
 }

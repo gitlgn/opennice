@@ -24,6 +24,7 @@
 #include "menu.h"
 #include "career.h"
 #include "rollback.h"
+#include "lan.h"
 #include "video.h"
 #include "audio.h"
 #include "race.h"
@@ -1857,13 +1858,184 @@ static int hunt_over(void)                               /* has to finish as the
     return lost >= 30 || fox.wrecked ? 2 : fox.finished ? fox.place == 1 ? 1 : 2 : me.finished ? 2 : 0;
 }
 
+/* ---- races between computers ---- */
+static void act(int what);
+static rollback *g_roll;                                 /* such a race is on */
+static int g_lan_round;                                  /* the last one that was loaded */
+static int g_lan_test;                                   /* 1 opens a game by itself, 2 joins one (--lan) */
+
+static double seconds(void)
+{
+    LARGE_INTEGER f, t;
+    QueryPerformanceFrequency(&f), QueryPerformanceCounter(&t);
+    return (double)t.QuadPart / f.QuadPart;
+}
+
+static void lan_end_race(void) { roll_close(g_roll), g_roll = NULL; }
+
+static void lan_seats(race_options *o, int klass, int same)        /* host: seats become cars, the computer gets the free ones */
+{
+    int c, i, n = 0, last = 0, human = 0, place[RACE_CARS], tries;
+    for (c = 0; c < RACE_CARS; c++)
+        if (g_lan.seat[c].here)
+            human++, last = c;
+    o->ncars = max(last + 1, human + g_set.opponents), o->ncars = min(o->ncars, RACE_CARS);
+    for (c = 0; c < o->ncars; c++) {
+        const lan_seat *s = &g_lan.seat[c];
+        if (s->here) {
+            snprintf(o->car[c].car, sizeof o->car[c].car, "%s", s->car), o->car[c].paint = s->paint;
+            o->gears_by_hand[c] = s->gears, o->pedals_apart[c] = s->pedals, snprintf(o->name[c], sizeof o->name[c], "%.15s", s->name);
+            continue;
+        }
+        for (i = 0, tries = 0; tries < 10000; tries++) {     /* cars that everybody has: not the two of the demo */
+            i = g_set.field == 2 ? g_set.car : rand() % g_ncars;
+            if (g_set.field == 2 || (_stricmp(g_cars[i].dir, "ford") && _stricmp(g_cars[i].dir, "vw") && (g_set.field == 1 || same < 2 || g_cars[i].klass == klass)))
+                break;
+        }
+        snprintf(o->car[c].car, sizeof o->car[c].car, "%s", g_cars[i].dir), o->car[c].paint = rand() % g_cars[i].paints;
+    }
+    for (c = 0; c < o->ncars; c++)                       /* the computer in front, the people behind it by lot */
+        if (!g_lan.seat[c].here)
+            o->grid[c] = ++n;
+    for (i = 0, c = 0; c < o->ncars; c++)
+        if (g_lan.seat[c].here) {
+            int k = rand() % (i + 1);
+            place[i] = place[k], place[k] = c, i++;
+        }
+    for (c = 0; c < i; c++)
+        o->grid[place[c]] = ++n;
+}
+
+static int run_race(race_options o, const menu_level *l);
+
+static void lan_load(void)                               /* everybody: the race the host has described */
+{
+    race_options o = *lan_race();
+    int i, ok;
+    const menu_level *l = &g_levels[g_set.track];
+    g_lan_round = g_lan.round, g_event = 0, g_hunt = g_death = g_armed = 0;
+    leave_replay();
+    if (!g_lan.host)
+        menu_lan_borrow();
+    for (i = 0; i < g_nlevels; i++)
+        if (!_stricmp(g_levels[i].dir, o.track) && !_stricmp(g_levels[i].level, o.level))
+            l = &g_levels[i], g_set.track = i;
+    ok = !_stricmp(l->dir, o.track) && !_stricmp(l->level, o.level);
+    for (i = 0; i < o.ncars; i++) {                      /* only cars that are there: the names came over the net */
+        int k, there = 0;
+        for (k = 0; k < g_ncars; k++)
+            there |= !_stricmp(g_cars[k].dir, o.car[i].car);
+        ok &= there;
+    }
+    o.sound = 1;
+    if (ok)
+        ok = run_race(o, l);
+    if (ok && (g_roll = roll_open(g_lan.host, o.seat, o.people, 15)) == NULL)
+        ok = 0;
+    lan_loaded(ok ? NULL : "no");
+    log_line("lan: race %d %s, seat %d of %d cars, people %x", g_lan.round, ok ? "loaded" : "not loaded", o.seat, o.ncars, o.people);
+    if (!ok)
+        g_live = 0, menu_scene(), g_menu = 1, menu_open(SCREEN_LOBBY);
+}
+
+static void lan_test(void)                               /* --lan open / join: one race without hands, then the end */
+{
+    static double at, began;
+    int c, n = 0, ready = 1, want = getenv("N2_LAN") ? atoi(getenv("N2_LAN")) : 2;
+    static int raced, told, shown, calm;
+    lan_game g;
+    if (g_roll) {                                        /* a check sum every 10 s, a picture, the end after a minute */
+        roll_state st;
+        unsigned sum;
+        int played;
+        roll_look(g_roll, &st);
+        if (st.sure / 600 > told && roll_sum(g_roll, st.sure / 600 * 600, &sum))
+            told = st.sure / 600, c = audio_busy(&played), log_line("lan: sum %08x after %d, apart %x, again %d, behind %d, people %x, %d voices of %d", sum, told * 600, st.apart, st.again, st.behind, st.people, c, played);
+        if (st.now > 1200 && shown < 2)
+            shown = 2, g_mark = 1;
+        if (!raced)
+            began = seconds(), roll_dump = getenv("N2_DUMP") ? atoi(getenv("N2_DUMP")) : 0;
+        if (seconds() - began > (g_lan.host || !getenv("N2_GIVEUP") ? 65 : 20) && (g_lan.host || getenv("N2_GIVEUP")))
+            act(MENU_GIVEUP);
+    }
+    if (seconds() < at)
+        return;
+    at = seconds() + 1.5;
+    raced |= g_roll != NULL;
+    if (raced && !g_roll) {
+        static int wait;
+        if (getenv("N2_GIVEUP") && atoi(getenv("N2_GIVEUP")) == 2) {     /* one more round */
+            if (++wait == 1)
+                act(MENU_LEAVE);
+            else
+                g_mark = 1, raced = told = 0;
+            return;
+        }
+        g_quit = ++wait > 2;
+        return;
+    }
+    if (g_lan.phase == LAN_OFF)
+        act(g_lan_test == 1 ? MENU_LANOPEN : MENU_LAN);
+    else if (g_lan.phase == LAN_LOOKING && lan_games(&g, 1)) {
+        if (++calm == 1)
+            g_mark = 1;
+        else
+            calm = 0, act(MENU_LANJOIN);
+    }
+    else if (g_lan.phase == LAN_LOBBY && !g_roll) {
+        for (c = 0; c < RACE_CARS; c++)
+            n += g_lan.seat[c].here, ready &= !c || !g_lan.seat[c].here || g_lan.seat[c].ready;
+        if (g_lan.host && n >= want && ready)
+            act(MENU_LANRACE);
+        else if (!g_lan.host)
+            g_lan.seat[g_lan.me].ready = 1;
+        if (shown < 1 && n >= want && ++calm > 2)
+            shown = 1, g_mark = 1;
+        for (c = 0; c < g_ncars && !g_lan.host && getenv("N2_CAR"); c++)
+            if (!_stricmp(g_cars[c].dir, getenv("N2_CAR")))
+                g_set.car = c;
+    }
+}
+
+static void lan_step(void)                               /* every picture */
+{
+    static int was;
+    if (g_lan_test)
+        lan_test();
+    if (g_lan.phase == LAN_OFF && !was)
+        return;
+    if (g_lan.phase >= LAN_LOBBY)
+        menu_lan_step();
+    lan_pump(seconds(), g_roll);
+    if (g_lan.phase == LAN_OFF && was > LAN_LOOKING) {   /* the host is gone */
+        const char *bad = g_lan.bad;
+        menu_lan_return();
+        if (g_roll)
+            results();
+        else {
+            lan_look(), g_lan.bad = bad;
+            menu_scene(), g_menu = 1, menu_open(SCREEN_LAN);
+        }
+    }
+    if (g_lan.phase == LAN_LOBBY && was == LAN_JOINING)
+        menu_open(SCREEN_LOBBY);
+    if (g_lan.phase == LAN_LOBBY && !g_lan.host && !g_roll && menu_lan_borrow() && !g_live)
+        act(MENU_TRACK);
+    if (g_lan.phase == LAN_LOADING && g_lan.round != g_lan_round) {
+        if (g_roll)
+            lan_end_race();
+        lan_load();
+    }
+    if (g_lan.phase == LAN_LOBBY && g_roll)              /* the host has ended it */
+        results();
+    was = g_lan.phase;
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
     const menu_level *l = &g_levels[g_set.track];
     race_options o = {0};
-    n2d_replay *r;
-    const char *bad;
     int i, k, klass = g_cars[g_set.car].klass, same = 0, tries;
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
@@ -1996,12 +2168,26 @@ static int start_race(void)
         o.alone = 1, g_hunt_end = 0;
         log_line("fox hunting, the player is %s", g_hunt == 1 ? "the fox" : "a hunter");
     }
+    o.laps = ALONE ? g_set.triallaps : menu_laps();
+    if (g_lan.phase == LAN_LOBBY && g_lan.host) {        /* goes to everybody; lan_load brings it back */
+        o.hunt = o.death = 0;
+        lan_seats(&o, klass, same);
+        g_lan.choice.weather = g_set.weather;
+        return lan_start(&o);
+    }
+    return run_race(o, l);
+}
+
+static int run_race(race_options o, const menu_level *l)
+{
+    n2d_replay *r;
+    const char *bad;
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
     if (!show_track(l->dir, chosen_level()))
         bad = "the track cannot be loaded";
     else {
-        o.laps = g_laps = ALONE ? g_set.triallaps : menu_laps();
+        g_laps = o.laps;
         bad = race_start(g_game_dir, &o, r);
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
@@ -2022,7 +2208,7 @@ static int start_race(void)
     r->sky = g_set.weather + 1;
     g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
     g_nitro = o.nitro;
-    g_counts = (!g_demo || g_check) && g_event < 4 && !g_hunt && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    g_counts = (!g_demo || g_check) && g_event < 4 && !g_hunt && !o.people && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
@@ -2090,6 +2276,7 @@ static void career_result(const race_standing *s, int n)        /* sorted by pla
 
 static void results(void)
 {
+    int together = g_roll != NULL;
     race_boost(0, 1);
     log_line("race ends");
     race_standing s[RACE_CARS], me;
@@ -2166,6 +2353,14 @@ static void results(void)
             g_set.strength = now < 20 ? 20 : now;
             menu_note(text);
         }
+    if (together) {
+        roll_state st;
+        roll_look(g_roll, &st);
+        unsigned sum = 0;
+        roll_sum(g_roll, st.sure / ROLL_RATE * ROLL_RATE, &sum);
+        log_line("lan: %d steps, %d decided, apart %x, sum %08x after %d", st.now, st.sure, st.apart, sum, st.sure / ROLL_RATE * ROLL_RATE);
+        lan_end_race(), lan_over();
+    }
     g_live = 0, g_frame = 0, g_view = VIEW_CHASE;
     memset(g_behind, 0, sizeof g_behind);
     g_menu = 1, menu_open(SCREEN_RESULT);
@@ -2189,6 +2384,18 @@ static race_input driver_input(double dt)                /* keys move the steeri
     return in;
 }
 
+static race_input lan_test_input(void)                   /* --lan: somebody who drives badly */
+{
+    race_input in = {0};
+    float x = g_rep->nframes / 60.0f + 5 * g_lan.me;
+    in.pedal = 1, in.steer = 0.4f * sinf(x * 1.3f) * sinf(x * 0.31f);
+    if (g_rep->nframes % 500 > 460)
+        in.keys = RACE_RESET;
+    if (g_rep->nframes % 90 < 10)
+        in.keys |= RACE_FIRE;
+    return in;
+}
+
 static void race_time(double dt)
 {
     n2d_pose p;
@@ -2199,7 +2406,16 @@ static void race_time(double dt)
     n = (int)g_left, g_left -= n;
     for (; n > 0 && going; n--) {
         race_input in = driver_input(1.0 / RACE_RATE);
-        going = race_step(&in);
+        if (g_roll) {                                    /* together: begins when all have loaded, stops for nobody */
+            if (g_menu)
+                memset(&in, 0, sizeof in);
+            if (g_lan_test)
+                in = lan_test_input();
+            if (g_lan.phase != LAN_RACING)
+                continue;
+            going = roll_tick(g_roll, &in), race_listen(), lan_post(g_roll);
+        } else
+            going = race_step(&in);
         if (ALONE && g_live == 1 && !race_error())
             ghost_step();
         g_nitro = g_nitro ? 1 + ((in.keys & RACE_LAUNCH) != 0) : 0;
@@ -2228,8 +2444,12 @@ static void race_time(double dt)
             keep_ghost(s.total);
         if (g_hunt)
             g_hunt_end = hunt_over();
-        if (s.finished || s.wrecked || race_over() || g_hunt_end || (g_death && still_driving() < 2))
+        if (g_roll ? s.finished || s.wrecked : s.finished || s.wrecked || race_over() || g_hunt_end || (g_death && still_driving() < 2))
             g_live = 2, g_after = 0;
+    } else if (g_roll) {                                 /* until all are through, a minute at most */
+        g_after += dt;
+        if (race_people_left() ? g_after > 60 : g_after > 6)
+            going = 0;
     } else if ((g_after += dt) > 6)
         going = 0;
     if (!going)
@@ -2257,6 +2477,8 @@ static void dashboard(void)
         snprintf(text, sizeof text, "%s", g_hunt_end == 1 ? (g_set.german ? "Der Fuchs ist entkommen!" : "The fox has escaped!") : (g_set.german ? "Der Fuchs ist gefangen!" : "The fox is caught!"));
     else if (g_live == 2 && g_death)
         snprintf(text, sizeof text, "%s", s.wrecked ? (g_set.german ? "Ausgeschaltet!" : "You are out!") : (g_set.german ? "Du hast \xfc" "berlebt!" : "You have survived!"));
+    else if (g_roll && g_lan.phase != LAN_RACING)
+        snprintf(text, sizeof text, "%s", g_set.german ? "Warte auf die anderen ..." : "Waiting for the others ...");
     else if (g_live == 2)
         snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : ALONE ? (g_set.german ? "Ziel!" : "Finish!") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
     else
@@ -2381,7 +2603,12 @@ static void act(int what)                                /* what a menu entry as
     case MENU_RESUME: g_menu = 0; break;
     case MENU_RACE: g_event = 0, start_race(); break;
     case MENU_TRIAL: g_event = 1 + g_set.goal, start_race(); break;
-    case MENU_START: start_race(); break;
+    case MENU_START:
+        if (g_lan.phase >= LAN_LOBBY)
+            act(MENU_LEAVE);
+        else
+            start_race();
+        break;
     case MENU_TUNE:
         if (g_live)
             race_tune(g_set.spring, g_set.gears, g_set.tyres);
@@ -2412,7 +2639,33 @@ static void act(int what)                                /* what a menu entry as
     case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_ARCADE: menu_open(SCREEN_ARCADE), menu_scene(); break;
     case MENU_WATCH: g_menu = g_pause = 0, g_play = 1, g_frame = 0, g_view = VIEW_CHASE; break;
-    case MENU_LEAVE: menu_scene(), menu_open(SCREEN_MAIN); break;
+    case MENU_LEAVE: menu_scene(), menu_open(g_lan.phase >= LAN_LOBBY ? SCREEN_LOBBY : SCREEN_MAIN); break;
+    case MENU_LAN:
+        if (lan_look())
+            menu_open(SCREEN_LAN);
+        else
+            menu_results(NULL, 0, g_set.german ? "Kein Netzwerk gefunden" : "No network found"), menu_open(SCREEN_FAILED);
+        break;
+    case MENU_LANOPEN:
+        arcade_keep();
+        if (lan_open(menu_lan_name()))
+            g_event = 0, g_set.hunt = 0, menu_open(SCREEN_LOBBY);
+        else
+            menu_results(NULL, 0, g_set.german ? "Es laufen schon vier Spiele auf diesem Computer" : "Four games are open on this computer already"), menu_open(SCREEN_FAILED);
+        break;
+    case MENU_LANJOIN: arcade_keep(), lan_join(menu_lan_game(), menu_lan_name()); break;
+    case MENU_READY: g_lan.seat[g_lan.me].ready ^= 1; break;
+    case MENU_LANRACE: start_race(); break;
+    case MENU_LANLEAVE: {
+        int lobby = g_lan.phase >= LAN_LOBBY;
+        lan_leave(), menu_lan_return();
+        if (lobby)
+            act(MENU_LAN);
+        else
+            menu_open(SCREEN_MAIN);
+        menu_scene();
+        break;
+    }
     case MENU_QUIT: g_quit = 1; break;
     }
 }
@@ -2430,6 +2683,7 @@ static void turn_shown_car(void)
 
 static void step(double dt)                              /* time passes */
 {
+    lan_step();
     if (g_films && !video_step(dt))
         film_skip();
     if (g_menu && !g_films) {
@@ -2445,7 +2699,7 @@ static void step(double dt)                              /* time passes */
         if (g_level && g_rep)
             turn_shown_car();
     } else if (g_live) {
-        if (!g_menu)
+        if (!g_menu || g_roll)
             race_time(dt);
         return;
     } else if ((!g_menu && !g_pause) || (g_menu && g_raced))      /* behind the result the race runs again */
@@ -2752,6 +3006,11 @@ static void run(HWND h, draw_view *view)
         audio_music_step();
         if (IsIconic(h)) {
             shake(0);
+            if (g_lan.phase != LAN_OFF) {                /* the others go on */
+                step(dt);
+                Sleep(5);
+                continue;
+            }
             Sleep(50);
             continue;
         }
@@ -2777,6 +3036,7 @@ static void run(HWND h, draw_view *view)
             fps_t = 0, fps_n = 0;
         }
     }
+    lan_leave(), menu_lan_return();
     settings_save();
     audio_quit();
 }
@@ -3044,7 +3304,8 @@ int main(int argc, char **argv)
     }
     for (i = first; i + 1 < argc; i += 2) {
         const char *o = argv[i], *a = argv[i + 1];
-        if (!strcmp(o, "--track")) track = a, direct = 1;
+        if (!strcmp(o, "--lan")) g_lan_test = strcmp(a, "open") ? 2 : 1;
+        else if (!strcmp(o, "--track")) track = a, direct = 1;
         else if (!strcmp(o, "--level")) level = a, direct = 1;
         else if (!strcmp(o, "--replay")) replay = a, direct = 1;
         else if (!strcmp(o, "--scale")) g_set.scale = (int)(atof(a) * 4 + 0.5);

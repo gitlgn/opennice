@@ -35,7 +35,8 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
-       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES };
+       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES,
+       MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE };
 int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */
 void menu_dealer(void);
 extern int g_death;                                      /* death match */
@@ -44,7 +45,7 @@ extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
        SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
-       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES };
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES, SCREEN_LAN /* games in this house */, SCREEN_LOBBY };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
@@ -76,6 +77,11 @@ void menu_results(const menu_result *r, int n, const char *problem);     /* for 
 int  menu_typing(void);                                  /* letters go into a name: menu_char */
 void menu_char(int c);
 void menu_arcade(void);                                  /* track, car and conditions as the arcade game allows them */
+int  menu_lan_game(void);                                /* which of lan_games was chosen */
+const char *menu_lan_name(void);                         /* the player's name */
+void menu_lan_step(void);                                /* every picture in a lobby: own seat and, for the host, the choice are up to date */
+int  menu_lan_borrow(void);                              /* client: the host's choice becomes g_set until menu_lan_return; 1 = other track */
+void menu_lan_return(void);                              /* the player's own settings are back */
 int  menu_hunter(void);                                  /* the role chosen for the career's hunt */
 int  menu_special(void);                                 /* its track and conditions; class of the cars, 0 = none on offer */
 void menu_career(void);                                  /* track, car and conditions of the next race of the career */

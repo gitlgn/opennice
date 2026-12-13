@@ -12,6 +12,7 @@ int  audio_load(const char *path);                       /* a WAV of the game: h
 
 enum { AUDIO_PLACED = 2 };                               /* mode: placed in space; anything else = left and right */
 int  audio_play(int sound, int loop, int mode, float volume);    /* channel or -1 */
+int audio_busy(int *played);              /* voices at work; played: so many were started */
 void audio_stop(int ch);
 void audio_volume(int ch, float v);
 void audio_pan(int ch, float pan);                       /* -1 .. 1 */

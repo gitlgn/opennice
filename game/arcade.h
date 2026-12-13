@@ -22,6 +22,7 @@ extern arcade_score g_fame[10];
 extern arcade_driver g_table_after[8];                   /* as the last race left it, before a new level starts at zero */
 
 enum { ARCADE_UP = 1 /* next level */, ARCADE_OVER = 2, ARCADE_WON = 4 };
+void arcade_keep(void);                  /* writes the file, e.g. after the name was changed */
 void arcade_load(const char *file, const char *game_dir);
 const char *arcade_new(void);                            /* with g_arc.name, per and kind; a problem or NULL */
 void arcade_extra(void);                                 /* the demo's own cars join the game, also a running one */

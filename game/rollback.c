@@ -82,6 +82,7 @@ static int compute(rollback *r)
     race_hand last[RACE_CARS];
     int n, c;
     memset(last, 0, sizeof last);
+    race_heard(r->at);
     race_back(r->kept);
     if (r->at)
         memcpy(last, r->hand[AT(r->at - 1)], sizeof last);

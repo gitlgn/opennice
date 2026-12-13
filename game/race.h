@@ -46,7 +46,8 @@ typedef struct {
 
 const char *race_start(const char *game_dir, const race_options *o, n2d_replay *rec);   /* NULL or what went wrong */
 int race_step(const race_input *in);     /* one step of 1 / RACE_RATE s; 0 when the race is over or broke off */
-/* Races between computers: all compute the same race from the same options and the same inputs. Kept states and check
+/* For the functions below and the recording, car 0 is always the one of this computer: it changes places with car 0.
+ * Races between computers: all compute the same race from the same options and the same inputs. Kept states and check
  * sums leave out nothing that the race depends on. */
 #define RACE_AXIS 127
 typedef struct { unsigned short keys; signed char steer, pedal; } race_hand;     /* an input as it travels */
@@ -58,7 +59,13 @@ void race_back(const race_kept *k);      /* goes on from there */
 void race_forget(race_kept *k);
 size_t race_kept_size(const race_kept *k);
 unsigned race_sum(int all);              /* check sum; all: also what only concerns this computer's picture and sound */
+#define RACE_SIM 1                       /* the race's arithmetic: one more with every change of engine/ that a race can feel */
+typedef struct { unsigned program, track, types, car[RACE_CARS]; } race_files;      /* check sums of what was loaded for the race */
+void race_loaded(race_files *out);
+void race_heard(int step);               /* before steps are computed again: sounds up to this step are settled */
+void race_listen(void);                  /* after it: the sounds that go on, once a tick */
 void race_watch(int car);                /* whose sounds and messages */
+int race_people_left(void);              /* persons who still race: neither through nor out */
 int race_people(void);                   /* who still drives by hand */
 void race_eye(int seat, int car, float *height, float *forward);   /* where the camera on the bonnet sits */
 /* sign for the next curve, like the original's: 0 none, 1..3 wider to tighter, 4 turn round or hairpin, 5 bends, 6 fork, 7 narrow;

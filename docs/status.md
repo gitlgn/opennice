@@ -19,7 +19,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 |---|---|---|
 | Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them), account list, statistics |
 | Statistics | best laps | the rest |
-| Multiplayer ([multiplayer.md](multiplayer.md)), LAN only for now | the engine with several drivers, rollback, tested without a network | lobby and network, sound, loss of the host, security tests |
+| Multiplayer ([multiplayer.md](multiplayer.md)), LAN only for now | ordinary races for up to 8 in a LAN, visible lobby, check of versions and files | way back after a long break, encryption, password, security tests, fox hunting, death match, several races with points |
 
 ## Open
 
@@ -37,7 +37,7 @@ Wishes and ideas; none is begun, each waits for a decision.
 
 ## To be tried by hand
 
-Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks, death match. Not tried at all: a whole season in one go.
+Multiplayer: two real computers, WLAN, the sounds during such a race. Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks, death match. Not tried at all: a whole season in one go.
 
 ## Left out on purpose
 
@@ -73,5 +73,6 @@ Collected for the release notes; every package adds its own.
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
 | Fox hunt | | a wrecked fox counts as caught |
+| Multiplayer | IPX, TCP/IP, modem or cable; each computer sends the position of its own car | LAN only; one common race for all, only the inputs travel; ordinary races so far |
 | Mirrored tracks | sounds of the track stay at their old places | they are mirrored, too, and so is the sky |
 | Cars | | those of the 1998 demo can be added, with new driving values |

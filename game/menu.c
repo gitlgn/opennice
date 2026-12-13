@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "menu.h"
 #include "career.h"
+#include "lan.h"
 #include "draw.h"
 #include "audio.h"
 #include "data.h"
@@ -499,6 +500,8 @@ static const char *title_of(int s)
     case SCREEN_RECORDS: return T("Best laps", "Bestzeiten");
     case SCREEN_TRIAL: return T("Training and time attack", "Training und Zeitfahren");
     case SCREEN_TUNE: return T("Set-up", "Abstimmung");
+    case SCREEN_LAN: return T("Multiplayer", "Mehrspieler");
+    case SCREEN_LOBBY: return "Lobby";
     case SCREEN_SIGN: return T("New arcade game", "Neues Arcade-Spiel");
     case SCREEN_ARCADE: snprintf(arc, sizeof arc, "%s: %s", T("Arcade game", "Arcade-Spiel"), level_name(g_arc.level)); return arc;
     case SCREEN_PLACES: return T("Standings", "Platzierung");
@@ -1236,9 +1239,197 @@ static void ghost_row(void)                              /* with the time to bea
 
 static int in_arcade(void) { return g_depth > 0 && g_from[g_depth - 1] == SCREEN_ARCADE; }
 
+/* ---- races between computers in the same network ---- */
+static int picture(const char *path);
+static char g_seat_text[RACE_CARS][40];
+static menu_settings g_lent;                             /* client: the own settings while the host's count */
+static int g_lent_on;
+
+const char *menu_lan_name(void) { return g_arc.name[0] && !g_blank ? g_arc.name : T("Player", "Spieler"); }
+static const char *side(const char *both, char *out, int size)    /* "english|german" */
+{
+    const char *cut = strchr(both, '|');
+    snprintf(out, (size_t)size, "%.*s", (int)(g_set.german || !cut ? strlen(cut ? cut + 1 : both) : (size_t)(cut - both)), g_set.german && cut ? cut + 1 : both);
+    return out;
+}
+static const char *lan_track(const char *dir, const char *level)
+{
+    int i;
+    for (i = 0; i < g_nlevels; i++)
+        if (!_stricmp(g_levels[i].dir, dir) && !_stricmp(g_levels[i].level, level))
+            return g_levels[i].title;
+    return NULL;
+}
+static int lan_car(const char *dir)
+{
+    int i;
+    for (i = 0; i < g_ncars; i++)
+        if (!_stricmp(g_cars[i].dir, dir))
+            return i;
+    return -1;
+}
+
+static void lan_screen(void)
+{
+    lan_game found[8];
+    int i, n = lan_games(found, 8);
+    static char label[8][24], text[96];
+    go(T("Open a game", "Spiel er\xf6" "ffnen"), GO_DO + MENU_LANOPEN, T("The others in your network see it at once", "Die anderen in deinem Netzwerk sehen es sofort"));
+    snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("Just type; the others see it", "Einfach tippen; die anderen sehen ihn"))->shown, 64, "%s%s", g_at != 1 ? menu_lan_name() : g_blank ? "" : g_arc.name, g_at == 1 ? "_" : "");
+    if (g_lan.bad)
+        add(ROW_INFO, side(g_lan.bad, text, sizeof text), "")->does = 1;
+    for (i = 0; i < n; i++) {
+        const char *t = lan_track(found[i].dir, found[i].level);
+        int fits = found[i].proto == LAN_PROTO && found[i].sim == RACE_SIM, open = fits && !found[i].racing && found[i].players < RACE_CARS;
+        snprintf(label[i], sizeof label[i], "%s", found[i].name);
+        if (open)
+            go(label[i], GO_DO + MENU_LANJOIN, T("Join this game", "Diesem Spiel beitreten"));
+        else
+            add(ROW_OFF, label[i], "");
+        if (!fits)
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s", found[i].sim > RACE_SIM || found[i].proto > LAN_PROTO ? T("newer version: please update", "neuere Version: bitte aktualisieren")
+                     : T("older version: has to update", "\xe4ltere Version: muss aktualisieren"));
+        else
+            snprintf(g_row[g_nrow - 1].shown, 64, "%d / %d   %s", found[i].players, RACE_CARS, found[i].racing ? T("race is on", "f\xe4hrt gerade") : t ? t : found[i].dir);
+    }
+    if (!n)
+        info(g_lan.phase == LAN_JOINING ? T("Joining ...", "Trete bei ...") : T("Looking for games ...", "Suche Spiele ..."), "");
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
+
+static void lobby_seats(void)
+{
+    int c, i, k;
+    for (c = 0; c < RACE_CARS; c++) {
+        const lan_seat *s = &g_lan.seat[c];
+        char lacks[64] = "";
+        row *r;
+        if (!s->here)
+            continue;
+        for (i = 0; i < RACE_CARS && !lacks[0]; i++)     /* who does not have this car? */
+            if (g_lan.seat[i].here && g_lan.seat[i].missing & 2 << c)
+                snprintf(lacks, sizeof lacks, T("%.15s lacks this car", "fehlt bei %.15s"), g_lan.seat[i].name);
+        k = lan_car(s->car);
+        snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
+        r = add(ROW_INFO, g_seat_text[c], ""), r->does = c == g_lan.me;
+        snprintf(r->shown, 64, "%.30s   %s", k < 0 ? s->car : g_cars[k].title, lacks[0] ? lacks : s->silent > 2 ? T("no connection", "keine Verbindung") : c == 0 ? T("host", "Veranstalter")
+                 : s->ready ? T("ready", "bereit") : T("not ready", "nicht bereit"));
+    }
+}
+
+static void lobby(void)
+{
+    static char text[2][96], warn[96];
+    int c, n = 0, ready = 1, lack = -1;
+    for (c = 0; c < RACE_CARS; c++)
+        if (g_lan.seat[c].here) {
+            n++, ready &= c == 0 || g_lan.seat[c].ready;
+            lack = g_lan.seat[c].missing ? c : lack;
+        }
+    if (g_lan.bad && g_lan.who[0])
+        snprintf(warn, sizeof warn, "%s %s", g_lan.who, side(g_lan.bad, text[0], sizeof text[0]));
+    if (g_lan.phase == LAN_LOADING || g_lan.phase == LAN_RACING) {
+        info(g_lan.phase == LAN_LOADING ? T("Loading the race ...", "Das Rennen wird geladen ...") : T("The others are still racing ...", "Die anderen fahren noch ..."), "");
+        lobby_seats();
+        go(T("Leave the game", "Spiel verlassen"), GO_DO + MENU_LANLEAVE, "");
+        return;
+    }
+    if (g_lan.host) {
+        if (n > 1 && ready && lack < 0)
+            start(T("Start race", "Rennen starten"), GO_DO + MENU_LANRACE, T("For everybody in the lobby", "F\xfcr alle in der Lobby"), "");
+        else {
+            snprintf(text[1], sizeof text[1], "%s", n < 2 ? T("Waiting for players ...", "Warte auf Mitspieler ...") : lack >= 0 ? T("A car or the track is missing", "Ein Auto oder die Strecke fehlt") : T("Not all are ready", "Noch nicht alle bereit"));
+            add(ROW_INFO, text[1], "")->does = 1;
+        }
+        if (g_lan.bad && g_lan.who[0])
+            add(ROW_INFO, warn, "")->does = 1;
+        car_rows();
+        for (c = 0; c < RACE_CARS; c++)
+            if (g_lan.seat[c].here && g_lan.seat[c].missing & 1)
+                add(ROW_INFO, T("This track is missing at", "Diese Strecke fehlt bei"), "")->does = 1, snprintf(g_row[g_nrow - 1].shown, 64, "%s", g_lan.seat[c].name);
+        weather();
+        distance();
+        if (g_set.opponents > RACE_CARS - n)
+            g_set.opponents = RACE_CARS - n;
+        value(T("Computer drivers", "Computergegner"), &g_set.opponents, 0, RACE_CARS - n, 1, 0, T("They take the free places", "Sie nehmen die freien Pl\xe4tze"));
+        go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Opponents, damage, weapons, nitro, driving physics", "Gegner, Schaden, Waffen, Nitro, Fahrphysik"));
+    } else {
+        const char *t = lan_track(g_lan.choice.dir, g_lan.choice.level);
+        start(g_lan.seat[g_lan.me].ready ? T("Ready: waiting for the host", "Bereit: warte auf den Start") : T("I am ready", "Ich bin bereit"), GO_DO + MENU_READY, T("The host starts when all are ready", "Der Veranstalter startet, wenn alle bereit sind"), "");
+        if (g_ncars) {
+            const menu_car *k = &g_cars[g_set.car];
+            snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, k->old_paints ? "%.30s  (%.30s)" : "%s", k->title, k->old_title);
+            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
+        }
+        info(T("Track", "Strecke"), t ? t : T("you do not have it", "fehlt bei dir"));
+        snprintf(text[1], sizeof text[1], g_lan.choice.laps == 1 ? T("%d lap, %d computer drivers%s%s", "%d Runde, %d Computergegner%s%s") : T("%d laps, %d computer drivers%s%s", "%d Runden, %d Computergegner%s%s"), g_lan.choice.laps, g_lan.choice.opponents,
+                 g_lan.choice.items ? T(", weapons", ", Waffen") : "", g_lan.choice.nitro ? ", Nitro" : "");
+        info(T("Conditions", "Bedingungen"), sky_name(g_lan.choice.weather));
+        info(T("Race", "Rennen"), text[1]);
+    }
+    lobby_seats();
+    go(g_lan.host ? T("Close the game", "Spiel beenden") : T("Leave the game", "Spiel verlassen"), GO_DO + MENU_LANLEAVE, "");
+}
+
+int menu_lan_game(void)
+{
+    int i, n = 0;
+    for (i = 0; i < g_at; i++)
+        n += g_row[i].go == GO_DO + MENU_LANJOIN || (g_row[i].kind == ROW_OFF && g_screen == SCREEN_LAN);
+    return n;
+}
+
+void menu_lan_step(void)
+{
+    lan_seat *s = &g_lan.seat[g_lan.me];
+    int c, miss = 0;
+    if (g_lan.phase == LAN_LOADING || g_lan.phase == LAN_RACING)
+        return;                                          /* what was agreed stays */
+    if (g_ncars)
+        snprintf(s->car, sizeof s->car, "%s", g_cars[g_set.car].dir), s->paint = menu_paint(g_set.car, g_set.paint);
+    snprintf(s->name, sizeof s->name, "%.15s", menu_lan_name());
+    s->gears = g_set.manual, s->pedals = !g_set.brakeback;
+    if (g_lan.host) {
+        lan_choice *o = &g_lan.choice;
+        snprintf(o->dir, sizeof o->dir, "%s", g_levels[g_set.track].dir), snprintf(o->level, sizeof o->level, "%s", g_levels[g_set.track].level);
+        o->reverse = g_set.reverse, o->weather = g_set.weather, o->laps = menu_laps(), o->opponents = g_set.opponents, o->strength = g_set.strength;
+        o->items = g_set.items, o->damage = g_set.damage, o->nitro = g_set.nitro, o->trees = g_set.trees, o->wait = g_set.wait, o->gravity = g_set.gravity, o->grip = g_set.grip, o->field = g_set.field;
+    }
+    if (g_lan.choice.dir[0] && !lan_track(g_lan.choice.dir, g_lan.choice.level))
+        miss = 1;
+    for (c = 0; c < RACE_CARS; c++)
+        miss |= g_lan.seat[c].here && g_lan.seat[c].car[0] && lan_car(g_lan.seat[c].car) < 0 ? 2 << c : 0;
+    s->missing = miss;
+}
+
+int menu_lan_borrow(void)
+{
+    const lan_choice *o = &g_lan.choice;
+    int i, was = g_set.track, back = g_set.reverse;
+    if (!g_lent_on)
+        g_lent = g_set, g_lent_on = 1;
+    for (i = 0; i < g_nlevels; i++)
+        if (!_stricmp(g_levels[i].dir, o->dir) && !_stricmp(g_levels[i].level, o->level))
+            g_set.track = i;
+    g_set.reverse = o->reverse, g_set.weather = o->weather, g_set.laps = o->laps, g_set.opponents = o->opponents, g_set.strength = o->strength;
+    g_set.items = o->items, g_set.damage = o->damage, g_set.nitro = o->nitro, g_set.trees = o->trees, g_set.wait = o->wait, g_set.gravity = o->gravity, g_set.grip = o->grip;
+    g_set.field = o->field, g_set.bykm = g_set.random = g_set.hunt = 0;
+    return g_set.track != was || (g_set.reverse ^ back) & 2;
+}
+
+void menu_lan_return(void)
+{
+    const menu_settings *o = &g_lent;
+    if (!g_lent_on)
+        return;
+    g_set.track = o->track, g_set.reverse = o->reverse, g_set.weather = o->weather, g_set.laps = o->laps, g_set.opponents = o->opponents, g_set.strength = o->strength;
+    g_set.items = o->items, g_set.damage = o->damage, g_set.nitro = o->nitro, g_set.trees = o->trees, g_set.wait = o->wait, g_set.gravity = o->gravity, g_set.grip = o->grip;
+    g_set.field = o->field, g_set.bykm = o->bykm, g_set.random = o->random, g_set.hunt = o->hunt;
+    g_lent_on = 0;
+}
+
 static void build(void)
 {
-    const char *later = T("Not available yet", "Noch nicht verf\xfcgbar");
     int i;
     g_nrow = g_pin = 0;
     switch (g_screen) {
@@ -1250,13 +1441,15 @@ static void build(void)
         else
             add(ROW_OFF, T("Career", "Karriere"), T("The file nice_2.dat of the original is missing", "Die Datei nice_2.dat des Originals fehlt"));
         go(T("Arcade game", "Arcade-Spiel"), g_arc.on ? SCREEN_ARCADE : SCREEN_SIGN, g_arc.on ? T("Go on with the running game", "Das laufende Spiel fortsetzen") : T("Four levels, points, new cars for good places", "Vier Level, Punkte, neue Autos f\xfcr gute Pl\xe4tze"));
-        add(ROW_OFF, T("Multiplayer", "Mehrspieler"), later);
+        go(T("Multiplayer (LAN)", "Mehrspieler (LAN)"), GO_DO + MENU_LAN, T("Races with other computers in the same network", "Rennen mit anderen Computern im selben Netzwerk"));
         go(T("Best laps", "Bestzeiten"), SCREEN_RECORDS, T("The fastest lap of each car on every track", "Die schnellste Runde jedes Autos auf jeder Strecke"));
         go("Hall of Fame", SCREEN_FAME, T("The best arcade games", "Die besten Arcade-Spiele"));
         go("Replays", SCREEN_REPLAYS, T("Watch recorded races", "Aufgezeichnete Rennen ansehen"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
         go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
         break;
+    case SCREEN_LAN: lan_screen(); break;
+    case SCREEN_LOBBY: lobby(); break;
     case SCREEN_RACE:
         start(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
         snprintf(value(T("Kind of race", "Rennart"), &g_set.hunt, 0, 3, 1, MENU_LIST, g_set.hunt == 3 ? DEATH_HELP : !g_set.hunt ? T("Everybody against everybody", "Jeder gegen jeden") : HUNT_HELP)->shown, 64, "%s",
@@ -1415,6 +1608,7 @@ static void build(void)
         if (g_event == 1)
             go(T("End the training", "Training beenden"), GO_DO + MENU_FINISH, T("Shows the result; from there you can save the replay", "Zeigt das Ergebnis; dort l\xe4sst sich das Replay speichern"));
         if (g_event < 3)
+            if (g_lan.phase < LAN_LOBBY)
             go(T("Start again", "Neu starten"), GO_DO + MENU_START, T("The same from the start", "Dasselbe von vorne"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
         if (g_event >= 3 && g_event < 7)
@@ -1444,7 +1638,7 @@ static void build(void)
         else if (g_home[0])
             go(g_saved ? T("Saving failed, try again", "Speichern fehlgeschlagen, nochmal") : T("Save the replay", "Replay speichern"), GO_DO + MENU_SAVE, T("Later under Replays in the main menu", "Sp\xe4ter unter Replays im Hauptmen\xfc"));
         if (g_event < 3) {
-            go(T("Race again", "Nochmal fahren"), GO_DO + MENU_START, "");
+            go(g_lan.phase >= LAN_LOBBY ? T("Back to the lobby", "Zur\xfc" "ck in die Lobby") : T("Race again", "Nochmal fahren"), GO_DO + MENU_START, "");
             go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, "");
         }
         break;
@@ -1565,6 +1759,8 @@ static int back(void)
         return MENU_LEAVE;
     else if (g_screen == SCREEN_SEASON)
         return MENU_CAREER;
+    else if (g_screen == SCREEN_LAN || g_screen == SCREEN_LOBBY)
+        return MENU_LANLEAVE;
     else {
         g_from[g_depth] = g_screen, g_from_at[g_depth++] = g_at;
         enter(SCREEN_QUIT, 0);
@@ -1819,6 +2015,18 @@ void menu_draw(int w, int h)
     int i;
     build();
     measure(w, h);
+    if (g_screen == SCREEN_LAN || g_screen == SCREEN_LOBBY) {              /* the original's pictures, cut to the window */
+        static const char *const file[2] = {"Arcade\\Backs\\Netzwerk.tga", "Arcade\\Backs\\netwait.tga"};
+        static const float full[4] = {1, 1, 1, 1};
+        static int tex[2] = {-2, -2};
+        int k = g_screen == SCREEN_LOBBY;
+        float cut = (1 - 0.94f * 4 / 3 * 720 / g_wide * 0.94f) / 2, uv[4] = {0.03f, 0, 0.97f, 1};
+        cut = cut < 0 ? 0 : cut, uv[1] = cut * 0.6f, uv[3] = 1 - cut * 1.4f;
+        if (tex[k] == -2)
+            tex[k] = picture(file[k]);
+        if (tex[k] >= 0)
+            box4(0, 0, g_wide, 720, uv, tex[k], full, full);
+    }
     box4(0, 0, 900, 720, NULL, -1, dark, clear);
     box(0, 50, 620, 61, g_big, 1, 1, 1, 1);
     text_at(&g_title, 48, 56, 46, title_of(g_screen), cyan, 1);

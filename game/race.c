@@ -30,7 +30,28 @@ int n2_heap_commit(uint32_t a, uint32_t n)
     return n < 0x10000000u && a < SPACE - 0x10000000u && (!n || VirtualAlloc(n2_base + a, n, MEM_COMMIT, PAGE_READWRITE) != NULL);
 }
 
-uint8_t *n2_load_file(const char *path, size_t *size) { return n2d_load(path, size); }
+static race_files g_files;
+static unsigned *g_into;                                 /* which check sum the files belong to now */
+
+static unsigned mix(unsigned h, const uint8_t *b, size_t n)
+{
+    while (n--)
+        h = (h ^ *b++) * 16777619u;
+    return h;
+}
+
+uint8_t *n2_load_file(const char *path, size_t *size)
+{
+    size_t n = 0;
+    uint8_t *b = n2d_load(path, &n);
+    if (g_into)
+        *g_into = mix(*g_into * 31 + (unsigned)n + 1, b, b ? n : 0);
+    if (size)
+        *size = n;
+    return b;
+}
+
+void race_loaded(race_files *out) { *out = g_files; }
 
 static int fresh_memory(void)                             /* the engine's address space, all zero */
 {
@@ -99,6 +120,9 @@ static void *grow(void *p, int *room, int need, size_t size)     /* doubles; the
     return q;
 }
 
+static int g_seat;                                       /* the car of this computer; outside it is car 0 */
+static int own(int c) { return c == 0 ? g_seat : c == g_seat ? 0 : c; }
+
 static float now(void) { return (float)g_rec->nframes / RACE_RATE; }
 
 static void add_skid(uint32_t q)                         /* 0x43b820: normal, then 4 corners with their strength */
@@ -165,14 +189,75 @@ int n2_load_sample(const char *path, int always)
 
 static float fl(uint32_t v) { float f; memcpy(&f, &v, 4); return f; }
 
+/* Steps are computed several times, their sounds are to be heard once: what a step starts is remembered, and when it is
+ * computed again it gets the same voice. What is missing then had been guessed wrong; a lasting sound is ended. */
+static struct { int step, voice, loop, again; uint32_t what, how; } g_played[64];
+static int g_nplayed, g_newest, g_listening, g_last_heard;             /* newest step so far; the sounds that go on are made now */
+
+static int together_play(uint32_t fn, const uint32_t *a)
+{
+    int step = n2_i32(N2_OWN + 0xc), i, c;
+    for (i = 0; i < g_nplayed; i++)
+        if (!g_played[i].again && g_played[i].what == a[0] && g_played[i].how == a[2] && g_played[i].loop == (a[1] != 0) && abs(g_played[i].step - step) < 4)
+            return g_played[i].again = 1, g_played[i].voice;
+    if (step < g_newest - 30 && !a[1])                   /* long past: after a break */
+        return -1;
+    c = audio_play(g_handle[a[0]], a[1] != 0, (int)a[2], fn == 0x452540 ? fl(a[3]) : 0);
+    if (g_nplayed < 64)
+        g_played[g_nplayed].step = step, g_played[g_nplayed].voice = c, g_played[g_nplayed].loop = a[1] != 0, g_played[g_nplayed].again = 2,
+        g_played[g_nplayed].what = a[0], g_played[g_nplayed++].how = a[2];
+    return c;
+}
+
+static struct { int step, voice; } g_ended[64];
+static int g_nended;
+static int together_ended(int voice)                     /* the end of a sound is often learned late; 1 = done already, the voice may be another's now */
+{
+    int step = n2_i32(N2_OWN + 0xc), i;
+    for (i = 0; i < g_nended; i++)
+        if (g_ended[i].voice == voice && abs(g_ended[i].step - step) < 4)
+            return 1;
+    if (g_nended < 64)
+        g_ended[g_nended].step = step, g_ended[g_nended++].voice = voice;
+    return 0;
+}
+
+static int together_known(int voice)                     /* this step has already done it */
+{
+    int i;
+    if (n2_i32(N2_OWN + 0xc) > g_newest)
+        return 0;
+    for (i = 0; i < g_nplayed; i++)
+        if (g_played[i].voice == voice && g_played[i].again == 2)
+            return 0;
+    return 1;
+}
+
+void race_heard(int step)
+{
+    int i, n = 0;
+    for (i = 0; i < g_nplayed; i++)
+        if (g_played[i].step > step)
+            g_played[n] = g_played[i], g_played[n++].again = 0;
+    g_nplayed = n;
+    for (i = n = 0; i < g_nended; i++)
+        if (g_ended[i].step > step)
+            g_ended[n++] = g_ended[i];
+    g_nended = n;
+}
+
 static uint32_t sound_call(uint32_t fn, const uint32_t *a)
 {
     static const float still[3];
     int c = (int)a[0];
+    if (n2_together() && !g_listening && fn != 0x452540 && fn != 0x452580 && (fn == 0x452760 ? together_ended(c) : together_known(c)))
+        return 0;
     switch (fn) {
     case 0x452540: case 0x452580:
         if (c < 0 || c >= g_nhandle || g_handle[c] < 0)
             return 0xffffffffu;
+        if (n2_together() && !g_listening)
+            return (uint32_t)together_play(fn, a);
         c = audio_play(g_handle[c], a[1] != 0, (int)a[2], fn == 0x452540 ? fl(a[3]) : 0);
         g_call = g_around && !a[1] ? c : -1;
         return (uint32_t)c;
@@ -222,7 +307,7 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
         return g_sound == 1 ? sound_call(fn, n ? a : none) : 0xffffffffu;
     switch (fn) {
     case 0x43b610: if (g_rec) add_noise(fl(a[4]), fl(a[5]), a + 1, (int)a[0], -1, 0); break;
-    case 0x43b6b0: if (g_rec && (int)a[1] >= 0) add_noise(60, 1, NULL, (int)a[0], (int)a[1], (int)a[2]); break;
+    case 0x43b6b0: if (g_rec && (int)a[1] >= 0) add_noise(60, 1, NULL, (int)a[0], (int)a[1], (int)a[2] < 0 ? -1 : own((int)a[2])); break;
     case 0x42c0f0: n2_ai_items(a[0]); return 0;
     case 0x442b50: n2_item_fire((int)a[0]); return 0;
     case 0x44bf30: return 0;                             /* network: nobody there */
@@ -351,7 +436,8 @@ static int load_cars(const char *dir, const race_options *o)
     return got;
 }
 
-static uint32_t car(int c) { return CARS + CAR_SIZE * (uint32_t)c; }
+static uint32_t car(int c) { return CARS + CAR_SIZE * (uint32_t)own(c); }
+static uint32_t driver(int c) { return N2_DRIVERS + 372u * (uint32_t)own(c); }
 static void put_name(uint32_t a, const char *s)
 {
     char b[12] = {0};
@@ -379,7 +465,7 @@ static void record_shots(n2d_replay *r)
                 return;
             r->shot = o, o += n++;
             memset(o, 0, sizeof *o);
-            o->kind = pool[p].kind + (p == 0 && n2_i16(s)), o->slot = i, o->car = p > 5 ? n2_i16(s + 2) : -1;
+            o->kind = pool[p].kind + (p == 0 && n2_i16(s)), o->slot = i, o->car = p > 5 && n2_i16(s + 2) >= 0 ? own(n2_i16(s + 2)) : -1;
             if (pool[p].pos)
                 n2_rd(s + pool[p].pos, o->pos, 12);
             if (pool[p].value)
@@ -461,12 +547,15 @@ static void tune(int c, int spring, int gears, int tyres)       /* the F12 windo
 static const char *set_up(const char *dir, const race_options *o)
 {
     const char *bad = load_program(dir);
+    unsigned *sums = o->people ? &g_files.program : NULL;
     char level[24];
     int mirrored = o->mirrored;
     uint32_t word = 0x83ab98u & ~0x4000u;                /* the original's default options without CD music */
     int c;
     if (bad)
         return bad;
+    memset(&g_files, 0, sizeof g_files);
+    g_files.program = mix(1, n2_base + 0x468000, IMAGE_END - 0x468000);
     n2_heap_reset();
     n2_startup_drivers();
     if (o->manual_gears)
@@ -503,11 +592,12 @@ static const char *set_up(const char *dir, const race_options *o)
             tune(c, o->spring, o->gears, o->tyres);
     for (c = 0; c < 4; c++)
         n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
-    for (c = 1; c < o->ncars && c < 8; c++) {
+    for (c = !o->people; c < o->ncars && c < 8; c++) {
         size_t i, n = strlen(o->name[c]);
         for (i = 0; n && i < sizeof o->name[c]; i++)
             n2_put_u8(N2_DRIVERS + 372u * (uint32_t)c + 0x38 + (uint32_t)i, (uint8_t)(i < n ? o->name[c][i] : 0));
     }
+    g_into = sums ? &g_files.track : NULL;
     if (!n2_build_track(o->track, level))
         return "the track cannot be loaded for the race";
     n2_world_reset();
@@ -515,6 +605,7 @@ static const char *set_up(const char *dir, const race_options *o)
     n2_put_u32(0x4e2cf8, 1);                             /* dust and sparks */
     n2_put_u32(SEED, o->seed | 1);
     n2_put_u32(0x485710, n2_heap_alloc(0x46500));
+    g_into = sums ? &g_files.types : NULL;
     if (!load_cars(dir, o))
         return "no cars found";
     n2_put_u32(CAR_COUNT, 0);
@@ -532,10 +623,13 @@ static const char *set_up(const char *dir, const race_options *o)
     }
     for (c = 0; c < 12; c++)                             /* after the items: handing them out repairs the cars */
         n2_put_i16(N2_DRIVERS + 0x62 + 2u * (uint32_t)c, (int16_t)o->wear[c]);
-    for (c = 0; c < o->ncars; c++)
+    for (c = 0; c < o->ncars; c++) {
+        g_into = sums ? &g_files.car[c] : NULL;
         if (n2_add_car(c) < 0)
             return "a car cannot be loaded for the race";
-    n2_put_u32(0x46f5dc, g_sound != 0);
+    }
+    g_into = NULL;
+    n2_put_u32(0x46f5dc, g_sound != 0 && !o->people);    /* together: race_listen */
     if (g_sound) {
         char folder[12];
         snprintf(folder, sizeof folder, "%s", o->track);
@@ -668,11 +762,14 @@ void race_forget(race_kept *k) { if (k) free(k->page), free(k); }
 size_t race_kept_size(const race_kept *k) { return (size_t)k->n * PAGE; }
 
 /* what only concerns the picture and the speakers of one computer, by place: the watched car and what follows from it */
-static const struct { uint32_t at, size; } aside[] = {{0x4af498, 4}, {0x4ab808, 4}, {0x4ab880, 4}, {0x4ab81c, 4}, {0x4ab8ac, 4}};       /* car, message, its time, its gaps */
+static const struct { uint32_t at, size; } aside[] = {{0x4af498, 4}, {0x4ab808, 4}, {0x4ab880, 4}, {0x4ab81c, 4}, {0x4ab8ac, 4},       /* car, message, its time, its gaps */
+    {0x4d3e3e, 1}, {0x4ab860, 4}, {0x4ab828, 4}, {0x4ab830, 4}, {0x4c16f0, 0x1a9c},                   /* announcements on, sounds of the track */
+#define OF_CAR(c) {CARS + CAR_SIZE * c + 0x4e0, 4}, {CARS + CAR_SIZE * c + 0x71c, 0x54}                 /* announced damage, voices */
+    OF_CAR(0), OF_CAR(1), OF_CAR(2), OF_CAR(3), OF_CAR(4), OF_CAR(5), OF_CAR(6), OF_CAR(7)};
 
 unsigned race_sum(int all)                               /* pages in any order: the lists of two computers differ */
 {
-    uint8_t page[PAGE];
+    uint8_t page[PAGE], before[PAGE];
     uint64_t sum = 0;
     int i;
     size_t k, j;
@@ -680,12 +777,12 @@ unsigned race_sum(int all)                               /* pages in any order: 
     for (i = 0; i < g_nlist; i++) {
         uint32_t a = g_list[i];
         uint64_t h = 0xcbf29ce484222325u ^ a, w;
-        memcpy(page, n2_base + a, PAGE);
+        memcpy(page, n2_base + a, PAGE), memcpy(before, floor_page(a), PAGE);
         for (k = 0; !all && k < sizeof aside / sizeof *aside; k++)
             for (j = 0; j < aside[k].size; j++)
                 if (aside[k].at + j - a < PAGE)
-                    page[aside[k].at + j - a] = 0;
-        if (!memcmp(page, floor_page(a), PAGE))          /* never written elsewhere */
+                    page[aside[k].at + j - a] = before[aside[k].at + j - a] = 0;
+        if (!memcmp(page, before, PAGE))          /* never written elsewhere */
             continue;
         for (k = 0; k < PAGE; k += 8)
             memcpy(&w, page + k, 8), h = (h ^ w) * 0x100000001b3u, h ^= h >> 29;
@@ -697,7 +794,7 @@ unsigned race_sum(int all)                               /* pages in any order: 
 const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
     int c;
-    g_rec = NULL, g_error = NULL;
+    g_rec = NULL, g_error = NULL, g_into = NULL, g_nplayed = g_nended = g_newest = g_listening = g_last_heard = 0, g_seat = o->people ? o->seat : 0;
     g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_before = 0;
     audio_silence();
     g_boost = -1, g_boost_loud = 0;
@@ -729,10 +826,10 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     rec->ncars = o->ncars, rec->rate = RACE_RATE;
     for (c = 0; c < o->ncars; c++)
     {
-        rec->driver[c] = o->car[c];
+        rec->driver[c] = o->car[own(c)];
         rec->driver[c].name[0] = 0;                      /* the player needs none */
         if (c)
-            n2_text(N2_DRIVERS + 372u * (uint32_t)c + 0x38, rec->driver[c].name, sizeof rec->driver[c].name);
+            n2_text(driver(c) + 0x38, rec->driver[c].name, sizeof rec->driver[c].name);
     }
     g_rec = rec;
     return record() ? NULL : (g_error = "not enough memory");
@@ -806,14 +903,68 @@ race_hand race_to_hand(const race_input *in)
 
 int race_step_all(const race_hand in[RACE_CARS], int people)
 {
+    int c;
     if (g_error || !n2_base)
         return 0;
     memcpy(g_hand, in, sizeof g_hand);
     n2_put_u32(N2_PEOPLE, (uint32_t)people & ~n2_u32(N2_THROUGH));
-    return race_step(NULL);
+    n2_put_u32(N2_OWN + 0xc, n2_u32(N2_OWN + 0xc) + 1);
+    c = race_step(NULL);
+    if (n2_i32(N2_OWN + 0xc) > g_newest)
+        g_newest = n2_i32(N2_OWN + 0xc);
+    return c;
+}
+
+/* engines, tyres, wind and the track's sounds keep their voices and clocks in the engine's memory. Going back would lose
+ * them, so they are kept here. */
+void race_listen(void)
+{
+    static const struct { uint32_t at, size; } ears[] = {{0x4ab860, 4}, {0x4ab828, 4}, {0x4ab830, 4}, {0x4c16f0, 0x1a9c}};
+    static uint8_t kept[0x1b00 + 8 * RACE_CARS];
+    static n2_cam_loc loc;
+    uint32_t seed = n2_u32(SEED), n, i;
+    int c, now = n2_i32(N2_OWN + 0xc);
+    for (i = 0; i < (uint32_t)g_nplayed;)                /* guessed wrong */
+        if (!g_played[i].again) {
+            if (g_played[i].loop)
+                audio_stop(g_played[i].voice);
+            g_played[i] = g_played[--g_nplayed];
+        } else
+            i++;
+    if (g_sound != 1 || g_error || !n2_base || !n2_together())
+        return;
+    if (now > 1 && g_last_heard)
+        for (n = i = 0; i < 4; n += ears[i++].size)
+            n2_wr(ears[i].at, kept + n, ears[i].size);
+    for (c = 0; c < RACE_CARS && g_last_heard; c++)
+        n2_wr(CARS + CAR_SIZE * (uint32_t)c + 0x734, kept + 0x1b00 + 8 * c, 8);
+    if (!g_last_heard)
+        memset(&loc, 0, sizeof loc);
+    volumes();
+    g_listening = 1;
+    __try {
+        n2_put_u32(0x46f5dc, 1);
+        n2_car_sounds(&loc);
+        n2_ambient_frame(n2_u32(CARS + CAR_SIZE * n2_u32(0x4af498) + 0xec));
+    } __except (guard(GetExceptionInformation())) {
+        g_error = "the race broke off: the engine left its memory";
+    }
+    g_listening = 0, g_last_heard = 1;
+    n2_put_u32(0x46f5dc, 0), n2_put_u32(SEED, seed);
+    for (n = i = 0; i < 4; n += ears[i++].size)
+        n2_rd(ears[i].at, kept + n, ears[i].size);
+    for (c = 0; c < RACE_CARS; c++)
+        n2_rd(CARS + CAR_SIZE * (uint32_t)c + 0x734, kept + 0x1b00 + 8 * c, 8);
 }
 
 void race_watch(int c) { n2_put_u32(0x4af498, (uint32_t)c); }
+int race_people_left(void)
+{
+    int c, n = 0;
+    for (c = 0; n2_base && c < n2_i32(CAR_COUNT); c++)
+        n += n2_people() >> c & 1 && !(n2_u32(CARS + CAR_SIZE * (uint32_t)c + 0xa8) & 0x21000);
+    return n;
+}
 int race_people(void) { return n2_base ? (int)n2_people() : 0; }
 
 /* ---- a recording's sound ---- */
@@ -983,7 +1134,7 @@ int race_adapt(int strength)                             /* 0x423be6..0x423d12: 
 
 void race_stand(int c, race_standing *o)
 {
-    uint32_t a = car(c), d = N2_DRIVERS + 372u * (uint32_t)c, fl;
+    uint32_t a = car(c), d = driver(c), fl;
     memset(o, 0, sizeof *o);
     if (!n2_base || c < 0 || c >= n2_i32(CAR_COUNT))
         return;
@@ -1058,11 +1209,11 @@ int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 *
     return n2_i32(0x4b2d98) ? -curve : curve;
 }
 
-int race_ammo(int j) { return n2_i16(N2_DRIVERS + 0x96 + 8u * (uint32_t)j + 2); }
+int race_ammo(int j) { return n2_i16(driver(0) + 0x96 + 8u * (uint32_t)j + 2); }
 
 int race_items(int c, int slot[3], float *left, int *active)      /* 0x421e50, 0x40d497 */
 {
-    uint32_t d = N2_DRIVERS + 372u * (uint32_t)c + 0x96;
+    uint32_t d = driver(c) + 0x96;
     int i, n = 1, at, full;
     slot[0] = slot[1] = slot[2] = -1, *left = 0, *active = 0;
     if (!n2_base || !(n2_u32(0x4d3e3c) & 0x40) || n2_i16(car(c) + 0x3dc) <= 0)
@@ -1080,6 +1231,12 @@ int race_items(int c, int slot[3], float *left, int *active)      /* 0x421e50, 0
 
 int race_aim(float *pos)                                 /* 0x40d42b */
 {
+    if (n2_base && n2_together()) {
+        uint32_t s = N2_SEAT(g_seat);
+        if (n2_u32(s + 0x18) & 2 && n2_i32(s + 8) >= 0)
+            return n2_rd(s + 0xc, pos, 12), 2;
+        return n2_u32(s + 0x18) & 1;
+    }
     int how = n2_base ? n2_base[0x4c42ac] : 0;
     if (how & 2 && n2_i32(0x4c3190) >= 0)
         return n2_rd(0x4c4298, pos, 12), 2;
@@ -1105,6 +1262,7 @@ float race_survived(int c) { return n2_base ? (float)n2_f32(car(c) + 0x4c) : 0; 
 int race_hunt(float *lost, float *wait)                  /* 0x426f..: the engine counts as long as the fox is not the first */
 {
     int c = n2_base && n2_i32(0x4ab894) == 5 ? n2_i32(0x4ab88c) : -1;
+    c = c < 0 ? c : own(c);
     *lost = c < 0 ? 0 : (float)n2_f32(car(c) + 0x48), *wait = c < 0 ? 0 : 15 - (float)n2_f32(0x4d4048);
     return c;
 }
