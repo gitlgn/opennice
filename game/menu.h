@@ -41,7 +41,7 @@ extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
        SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
-       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT };
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);

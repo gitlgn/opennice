@@ -13,7 +13,7 @@ typedef struct {
     int points[8], grid[8];                              /* driver 0 is the player */
     char rival[8][32], name[8][20];
     career_race plan[16];
-    int ko, out[8];                                      /* knock-out: the last of every race is out; out: the place he got, 0 = still in */
+    int ko, out[8];                                      /* ko: 1 knock-out, the last of every race is out, + 2 with weapons; out: the place he got, 0 = still in */
 } career_class;
 typedef struct {
     int on, races, money, skill, sponsor, keys, use[3];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none */
@@ -21,9 +21,11 @@ typedef struct {
     int ncar;
     career_car car[16];
     int special;                                         /* a special race on offer: row of SpecialTrophys + 1, 0 = none */
+    int item[22];                                        /* weapons and accessories by the engine's number: ammunition + 1, 0 = not bought */
     int driver;                                          /* the player's figure: row of FahrerDB */
     career_race where;                                   /* its track */
 } career_game;
+typedef struct { char name[40]; int price, ammo, full, rivals; } career_item;      /* ammo: price of one shot; full: how many fit in; rivals: they use it, too */
 typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
 
 extern career_game g_car_game;
@@ -53,6 +55,12 @@ int  career_sell(int car);
 int  career_repair(int car);
 int  career_tune(int car, int part);
 int  career_nitro(int car);
+int  career_goods(int item, career_item *t);             /* 0 = is not sold; items 0 .. 21 */
+int  career_armed(void);                                 /* how many the player has, at most 8 */
+int  career_load_cost(int item);                         /* what filling it up costs */
+int  career_arm(int item);                               /* buys it loaded, or fills it up as far as the money goes */
+int  career_disarm(int item);                            /* sells it */
+void career_rival_arms(short load[22]);
 int  career_sponsors(void);
 void career_offer(int sponsor, career_sponsor *s);       /* amounts for the class that is looked at */
 int  career_sign(int sponsor);

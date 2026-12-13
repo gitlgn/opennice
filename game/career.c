@@ -84,7 +84,7 @@ char *career_money(char *s, int n)
     return s;
 }
 
-static int career_races2(const career_class *c, int races) { return c->ko ? 7 : races; }
+static int career_races2(const career_class *c, int races) { return c->ko & 1 ? 7 : races; }
 int career_races(const career_class *c) { return career_races2(c, g_car_game.races); }
 
 int career_left(const career_class *c)
@@ -128,6 +128,9 @@ void career_save(void)
         fputc('\n', f);
     }
     fprintf(f, "P;%d\n", g->driver);
+    for (i = 0; i < 22; i++)
+        if (g->item[i])
+            fprintf(f, "W;%d;%d\n", i, g->item[i]);
     if (g->special)
         fprintf(f, "S;%d;%s;%s;%d\n", g->special, g->where.dir, g->where.level, g->where.weather);
     fputs("E\n", f);
@@ -182,6 +185,8 @@ int career_load(const char *file, const char *dir)
                 good = good && in(w[k], 0, 100);
         } else if (*line == 'P')
             good = sscanf(line, "P;%d", &g.driver) == 1 && in(g.driver, 0, table_rows("FahrerDB") - 1);
+        else if (*line == 'W')
+            good = sscanf(line, "W;%d;%d", &i, &k) == 2 && in(i, 0, 21) && in(k, 1, 999) && (g.item[i] = k) != 0;
         else if (*line == 'S')
             good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 2) && in(g.where.weather, 0, 7);
         else if (*line == 'E')
@@ -273,7 +278,7 @@ static void season(int cls)
 void career_mode(int ko)
 {
     career_class *c = &g_car_game.c[g_class];
-    if (c->next || !c->ko == !ko)
+    if (c->next || c->ko == ko)
         return;
     c->ko = ko, c->season--;
     season(g_class);                                     /* other races, so a new plan */
@@ -341,13 +346,13 @@ int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
     return (int)(sum + 0.5);
 }
 
-int career_worth(const career_car *c)                    /* 0x48eed0 */
+int career_worth(const career_car *c)                    /* 0x48f040 */
 {
     double v = career_price(c->car);
     int k, r;
     for (k = 0; k < PARTS; k++)
         v += part_worth(c, k, c->part[k]);
-    r = (int)(v * 0.9) - c->km / 2 - career_repair_cost(c);
+    r = (int)(v * 0.6) - c->km / 2 - career_repair_cost(c);
     return r > 0 ? r : 0;
 }
 
@@ -426,6 +431,80 @@ int career_nitro(int n)
     return 1;
 }
 
+/* ---- weapons and accessories: they belong to the driver, not to a car ---- */
+int career_goods(int n, career_item *t)
+{
+    char s[8];
+    int r;
+    memset(t, 0, sizeof *t);
+    snprintf(s, sizeof s, "%d", n);
+    if ((r = table_find("Tuningteile", "NummerdesTuningteils", s)) < 0)
+        return 0;
+    table_text("Tuningteile", r, "NamedesTuningteils", t->name, sizeof t->name);
+    t->price = (int)table_number("Tuningteile", r, "Kaufpreis"), t->ammo = (int)table_number("Tuningteile", r, "Kostenmunition");
+    t->full = (int)table_number("Tuningteile", r, "AnzahlderMunition"), t->rivals = (int)table_number("Tuningteile", r, "VerwendetvonGegner");
+    return t->full > 0;
+}
+
+int career_armed(void)
+{
+    int i, n = 0;
+    for (i = 0; i < 22; i++)
+        n += g_car_game.item[i] > 0;
+    return n;
+}
+
+int career_load_cost(int n)
+{
+    career_item t;
+    return g_car_game.item[n] && career_goods(n, &t) ? (t.full + 1 - g_car_game.item[n]) * t.ammo : 0;
+}
+
+int career_arm(int n)
+{
+    career_item t;
+    int *has = &g_car_game.item[n], k;
+    if (!career_goods(n, &t) || *has > t.full || (!*has && (career_armed() == 8 || !pay(t.price))))
+        return 0;
+    if (!*has)
+        *has = t.full + 1;
+    else {
+        k = t.full + 1 - *has;
+        if (t.ammo && k * t.ammo > g_car_game.money)
+            k = g_car_game.money / t.ammo;
+        if (!pay(k ? k * t.ammo : t.ammo))
+            return 0;
+        *has += k;
+    }
+    career_save();
+    return 1;
+}
+
+int career_disarm(int n)
+{
+    career_item t;
+    if (!g_car_game.item[n] || !career_goods(n, &t))
+        return 0;
+    g_car_game.money += (int)(t.price * 0.6), g_car_game.item[n] = 0;      /* as for cars */
+    career_save();
+    return 1;
+}
+
+void career_rival_arms(short load[22])                   /* 0x4a0a60: four for everybody, four by lot, all loaded */
+{
+    static const int fixed[4] = {9, 5, 6, 8};
+    career_item t;
+    int i, n, tries;
+    for (i = 0; i < 22; i++)
+        load[i] = -1;
+    for (i = 0; i < 4; i++)
+        if (career_goods(fixed[i], &t))
+            load[fixed[i]] = (short)t.full;
+    for (n = tries = 0; n < 4 && tries < 500; tries++)
+        if (career_goods(i = rand() % 22, &t) && t.rivals && load[i] < 0)
+            load[i] = (short)t.full, n++;
+}
+
 /* ---- sponsors ---- */
 int career_sponsors(void) { return table_rows("Sponsoren"); }
 
@@ -474,7 +553,8 @@ int career_special(char *name, int size, int *klass)
         return 0;
     if (career_hunt()) {                                 /* with the own car */
         char sv[24];
-        snprintf(sv, sizeof sv, "FHRENNPRAEMIEFKZ%d", *klass = g_class + 1);
+        *klass = g_class + 1;
+        snprintf(sv, sizeof sv, "FHRENNPRAEMIEFKZ%d", career_hunt() > 1 ? 9 : g_class + 1);               /* 0x488c06 */
         snprintf(name, (size_t)size, "%s", career_hunt() > 1 ? "SHOOT OUT - FOX HUNTING" : "FOX HUNTING");
         return (int)constant(sv);
     }
@@ -623,7 +703,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     }
     g->skill += p == 1 ? 10 : p == n || p > 5 ? -8 : p < 4 ? 4 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
     g->skill = g->skill < 0 ? 0 : g->skill > 100 ? 100 : g->skill;
-    if (c->ko) {                                         /* 0x4687b9 */
+    if (c->ko & 1) {                                     /* 0x4687b9 */
         c->out[last] = n;
         snprintf(s, sizeof s, last ? T("%s is out of the championship", "%s fliegt aus der Meisterschaft") : "KNOCK OUT!", c->name[last]);
         news(s);

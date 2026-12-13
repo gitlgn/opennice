@@ -501,6 +501,7 @@ static const char *title_of(int s)
     }
     case SCREEN_SHOP: return T("Workshop", "Werkstatt");
     case SCREEN_DEALER: return T("Car dealer", "Autohaus");
+    case SCREEN_ARMS: return T("Weapons", "Waffen");
     case SCREEN_SPONSOR: return "Sponsor";
     case SCREEN_HUNT: return career_hunt() > 1 ? "Shoot Out - Fox Hunting" : "Fox Hunting";
     case SCREEN_LADDER: return T("Career ladder", "Karriereleiter");
@@ -740,7 +741,7 @@ static void fame_rows(void)
 
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */ };      /* done here, not by the program */
+enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_DROP = 419, DO_ITEM /* + item */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
@@ -833,8 +834,15 @@ static void money_row(void)
     g_row[g_nrow - 1].does = 1;
 }
 
-static const char *mode_name(int ko) { return ko ? T("knock-out: the last one is out", "Knock Out: der Letzte fliegt raus") : T("points", "Punkte"); }
+static const char *mode_name(int ko)
+{
+    static const char *const en[] = {"points", "knock-out: the last one is out", "points, with weapons", "knock-out, with weapons"};
+    static const char *const de[] = {"Punkte", "Knock Out: der Letzte fliegt raus", "Punkte, mit Waffen", "Knock Out, mit Waffen"};
+    return T(en, de)[ko & 3];
+}
 #define KO_HELP T("Seven races, after each the last one leaves the championship; 1 to 3 go up", "Sieben Rennen, nach jedem ist der Letzte drau\xdf" "en; Platz 1 bis 3 steigt auf")
+
+#define ARMS_HELP T("Everybody may shoot from 15 s after the start, with the weapons he has bought", "Ab 15 s nach dem Start darf geschossen werden, mit den Waffen, die man gekauft hat")
 
 static void career_new_rows(void)
 {
@@ -842,8 +850,8 @@ static void career_new_rows(void)
         g_new_driver = g_car_game.on ? g_car_game.driver : rand() % career_drivers();
     driver_row(&g_new_driver);
     snprintf(value(T("Races in a season", "Rennen pro Saison"), &g_new_races, 4, 16, 1, 0, T("For each of the three championships", "F\xfcr jede der drei Meisterschaften"))->shown, 64, "%d", g_new_races);
-    snprintf(value(T("Championship", "Meisterschaft"), &g_new_ko, 0, 1, 1, 0, g_new_ko ? KO_HELP : T("All drivers stay to the end; you can change this for every season in the standings", "Alle fahren bis zum Schluss; in der Tabelle l\xe4sst sich das f\xfcr jede Saison \xe4ndern"))->shown, 64, "%s", mode_name(g_new_ko));
-    if (g_new_ko)
+    snprintf(value(T("Championship", "Meisterschaft"), &g_new_ko, 0, 3, 1, MENU_LIST, g_new_ko & 2 ? ARMS_HELP : g_new_ko ? KO_HELP : T("All drivers stay to the end; you can change this for every season in the standings", "Alle fahren bis zum Schluss; in der Tabelle l\xe4sst sich das f\xfcr jede Saison \xe4ndern"))->shown, 64, "%s", mode_name(g_new_ko));
+    if (g_new_ko & 1)
         snprintf(g_row[g_nrow - 2].shown, 64, "7");
     go(T("Start the career", "Karriere starten"), GO_DO + MENU_CARNEW, g_car_game.on ? T("This ends the running career!", "Damit endet die laufende Karriere!") : T("Goal: win all twelve keys, four in each class of cars", "Ziel: alle zw\xf6lf Schl\xfcssel, vier in jeder Fahrzeugklasse"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -867,7 +875,7 @@ static void career_rows(void)
     menu_career();
     m = career_mine();
     snprintf(race, sizeof race, T("Start race %d", "Rennen %d starten"), c->next + 1);
-    if (c->ko)
+    if (c->ko & 1)
         snprintf(help[1], sizeof help[1], T("Race %d of 7, knock-out: the last of the %d drivers is out of the championship", "Rennen %d von 7, Knock Out: der Letzte der %d Fahrer fliegt aus der Meisterschaft"), c->next + 1, career_left(c));
     else
         snprintf(help[1], sizeof help[1], T("Race %d of %d in this season", "Rennen %d von %d in dieser Saison"), c->next + 1, career_races(c));
@@ -891,6 +899,8 @@ static void career_rows(void)
             snprintf(text, sizeof text, T("repair: %s $", "Reparatur: %s $"), career_money(a, k));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", k ? text : T("car is in order", "Auto ist in Ordnung"));
     }
+    go(T("Weapons", "Waffen"), SCREEN_ARMS, T("They stay yours in every car; used in championships with weapons and in the Shoot Out", "Sie geh\xf6ren dir in jedem Auto; gebraucht in Meisterschaften mit Waffen und im Shoot Out"));
+    snprintf(g_row[g_nrow - 1].shown, 64, career_armed() ? T("%d of 8", "%d von 8") : T("none yet", "noch keine"), career_armed());
     go(T("Car dealer", "Autohaus"), SCREEN_DEALER, m ? T("Buy another car", "Ein weiteres Auto kaufen") : T("Buy a car", "Ein Auto kaufen"));
     if ((k = career_special(text, 40, &keys)) > 0 && (m || !career_hunt())) {
         if (career_hunt())
@@ -950,6 +960,46 @@ static void shop_rows(void)
     go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres", "Fahrwerk, Getriebe und Reifen"));
     go(T("Sell the car", "Auto verkaufen"), DO_SELL, T("Enter sells it at once", "Enter verkauft es sofort"));
     snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_worth(m)));
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
+
+static int g_drop;
+static void arms_rows(void)
+{
+    static char name[22][40], help[22][130], own[64];
+    career_item t;
+    char a[16], b[16];
+    int i, n = career_armed(), k = 0, pick = -1, has, cost;
+    money_row();
+    for (i = 0; i < 22; i++) {
+        if (!career_goods(i, &t))
+            continue;
+        has = g_car_game.item[i], cost = career_load_cost(i);
+        snprintf(name[i], sizeof name[i], "%.22s", strlen(t.name) > 19 && strrchr(t.name, ' ') ? strrchr(t.name, ' ') + 1 : t.name);
+        if (!has) {
+            snprintf(help[i], sizeof help[i], n == 8 ? T("You have eight already, more do not fit in", "Du hast schon acht, mehr passen nicht hinein") : T("Comes with %d shots; a new one costs %s $", "Kommt mit %d Ladungen; eine neue kostet %s $"), t.full, career_money(a, t.ammo));
+            go(name[i], DO_ITEM + i, help[i]);
+            snprintf(g_row[g_nrow - 1].shown, 64, T("buy: %s $", "kaufen: %s $"), career_money(a, t.price));
+        } else if (has <= t.full) {
+            go(name[i], DO_ITEM + i, T("Fills it up as far as the money goes", "F\xfcllt auf, soweit das Geld reicht"));
+            snprintf(g_row[g_nrow - 1].shown, 64, T("yours, %d of %d,  fill up: %s $", "deins, %d von %d,  auff\xfcllen: %s $"), has - 1, t.full, career_money(a, cost));
+        } else {
+            go(name[i], DO_ITEM + i, T("Nothing to do", "Nichts zu tun"));
+            snprintf(g_row[g_nrow - 1].shown, 64, T("yours, %d of %d", "deins, %d von %d"), has - 1, t.full);
+        }
+        g_row[g_nrow - 1].does = has > 0;
+    }
+    g_drop = n && g_drop >= n ? n - 1 : g_drop;
+    for (i = 0; i < 22; i++)
+        if (g_car_game.item[i] && k++ == g_drop)
+            pick = i;
+    if (pick >= 0 && career_goods(pick, &t)) {
+        snprintf(own, sizeof own, "%.40s", t.name);
+        snprintf(value(T("To sell", "Abgeben"), &g_drop, 0, n - 1, 1, MENU_LIST, T("Choose one of yours", "Eine von deinen w\xe4hlen"))->shown, 64, "%s", own);
+        go(T("Sell it", "Verkaufen"), DO_DROP, T("Enter sells it at once", "Enter verkauft es sofort"));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(b, (int)(t.price * 0.6)));
+        g_talk[g_nrow - 1] = pick;
+    }
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
@@ -1029,7 +1079,7 @@ static void season_rows(void)
             }
     g_ko = c->ko;
     if (!g_after_career && !c->next)
-        snprintf(value(T("Mode", "Modus"), &g_ko, 0, 1, 1, 0, KO_HELP)->shown, 64, "%s", mode_name(g_ko));
+        snprintf(value(T("Mode", "Modus"), &g_ko, 0, 3, 1, MENU_LIST, g_ko & 2 ? ARMS_HELP : g_ko ? KO_HELP : T("All drivers stay to the end", "Alle fahren bis zum Schluss"))->shown, 64, "%s", mode_name(g_ko));
     else if (!g_after_career)
         info(T("Mode", "Modus"), mode_name(g_ko));
     if (!g_after_career)
@@ -1068,7 +1118,7 @@ static void hunt_rows(void)                              /* an offer of the care
     snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, (int)(pot * 0.9 / (g_role == 1 ? 1 : 7) * menu_laps() / 3)));
     info(T("If you lose", "Bei Niederlage"), "");
     snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, (int)(pot * 0.1 / (g_role == 1 ? 1 : 7) * menu_laps() / 3)));
-    info(T("Weapons", "Waffen"), career_hunt() > 1 ? T("from 15 s after the start", "ab 15 s nach dem Start") : T("none", "keine"));
+    info(T("Weapons", "Waffen"), career_hunt() > 1 ? T("from 15 s after the start, those you have", "ab 15 s nach dem Start, nur deine eigenen") : T("none", "keine"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The offer stays until the next one comes", "Das Angebot bleibt, bis das n\xe4" "chste kommt"));
 }
 
@@ -1077,6 +1127,10 @@ static void career_do(int what)
     int at = g_car_game.use[g_class];
     if (what == DO_BUY)
         career_buy(g_cars[g_set.car].dir, g_set.paint);
+    else if (what >= DO_ITEM)
+        career_arm(what - DO_ITEM);
+    else if (what == DO_DROP)
+        career_disarm(g_talk[g_at]);
     else if (what == DO_SIGN)
         career_sign(g_offer);
     else if (at >= 0)
@@ -1192,6 +1246,7 @@ static void build(void)
     case SCREEN_CAREER: career_rows(); break;
     case SCREEN_SHOP: shop_rows(); break;
     case SCREEN_DEALER: dealer_rows(); break;
+    case SCREEN_ARMS: arms_rows(); break;
     case SCREEN_SPONSOR: sponsor_rows(); break;
     case SCREEN_SEASON: season_rows(); break;
     case SCREEN_LADDER: ladder_rows(); break;

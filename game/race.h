@@ -20,6 +20,8 @@ typedef struct {
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
     int hunt;                            /* fox hunting (the original's mode 5): who starts first is the fox, the others 15 s later */
     char name[8][18];                    /* "" = the original's choice */
+    int armed;                           /* weapons: load says who has which */
+    short load[8][22];                   /* ammunition of each item, -1 = not there */
     int part[4], wear[12];               /* car 0: levels 0 .. 5 of engine, tyres, brakes, body; damage in percent as race_damage counts it */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
@@ -51,6 +53,7 @@ int race_aim(float *pos);                /* 2: the place aimed at is in pos, 1: 
 void race_shake(float *heavy, float *fine);
 float race_damage(int car, int part);     /* 0 .. 1; parts see menu_damage */
 int race_flat(int car);                  /* burst tyres: 1 left side, 2 right side */
+int race_ammo(int item);                 /* what the player has left */
 int race_out(int car);                   /* through or out of the race */
 int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */
 void race_stand(int car, race_standing *out);

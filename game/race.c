@@ -478,8 +478,6 @@ static const char *set_up(const char *dir, const race_options *o)
     tune(o->spring, o->gears, o->tyres);
     for (c = 0; c < 4; c++)
         n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
-    for (c = 0; c < 12; c++)
-        n2_put_i16(N2_DRIVERS + 0x62 + 2u * (uint32_t)c, (int16_t)o->wear[c]);
     for (c = 1; c < o->ncars && c < 8; c++) {
         size_t i, n = strlen(o->name[c]);
         for (i = 0; n && i < sizeof o->name[c]; i++)
@@ -498,6 +496,17 @@ static const char *set_up(const char *dir, const race_options *o)
     if (o->items || o->nitro)
         for (c = 0; c < o->ncars; c++)
             n2_give_items(c);
+    for (c = 0; c < o->ncars && o->items && o->armed; c++) {               /* instead of everything for everybody */
+        uint32_t d = N2_DRIVERS + 372u * (uint32_t)c + 0x96;
+        int j, key = 0;
+        for (j = 0; j < 22; j++, d += 8) {
+            int has = o->load[c][j] > 0;
+            n2_put_i16(d, (int16_t)(has ? 0 : -1)), n2_put_i16(d + 2, (int16_t)(has ? o->load[c][j] : 0));
+            n2_put_i16(d + 6, (int16_t)(has && key < 8 ? key++ : -1));
+        }
+    }
+    for (c = 0; c < 12; c++)                             /* after the items: handing them out repairs the cars */
+        n2_put_i16(N2_DRIVERS + 0x62 + 2u * (uint32_t)c, (int16_t)o->wear[c]);
     for (c = 0; c < o->ncars; c++)
         if (n2_add_car(c) < 0)
             return "a car cannot be loaded for the race";
@@ -862,6 +871,8 @@ int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 *
     *over = (float)(speed - 1.1 * least);
     return n2_i32(0x4b2d98) ? -curve : curve;
 }
+
+int race_ammo(int j) { return n2_i16(N2_DRIVERS + 0x96 + 8u * (uint32_t)j + 2); }
 
 int race_items(int c, int slot[3], float *left, int *active)      /* 0x421e50, 0x40d497 */
 {

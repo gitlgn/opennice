@@ -25,7 +25,7 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   suspension 10, tyres 20, body 10, gearbox 10. The change of a level costs the difference.
 * **Repair** (0x48ecf0): (car price + worth of the part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate (0x584910): engine 35, brakes 5,
   suspension 12, tyres 7, body 25, then 12, 7, 16 for the rest.
-* **Sale** (0x48eed0): 90 % of (price + tuning) - kilometres / 2 - repair.
+* **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Sponsor** (table `Sponsoren`): a basic amount, a bonus for each place 1, 2 to 3, 4 to 5 and a contract bonus at the end of the season when the place asked for was
   reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
   `SPONSTARTFAKTOR`.
@@ -41,17 +41,21 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 ## Knock-out championship
 
 A kind of championship (data field `KnockOut`, names like "Knock Out - Modus", also with weapons and "3x"). After a race the driver on place 8 - races driven is marked as out
-(standings entry +0xd0, n2_std 0x4687b9..0x468874); out drivers are left out of the next field. In the "3x" kinds (flag 0x65902a) one leaves after every third race only. When the player
+(standings entry +0xd0, n2_std 0x4687b9..0x468874); out drivers are left out of the next field. With the flag 0x65902a, which only a single player
+game sets (0x4d3638, 0x4d3e75; cleared for several players, 0x4d68e6), the number of races is divided by three; presumably because the three classes take turns. When the player
 himself is out, `KnockOutKO` = "Aus" opens the dialog `KOGameOver` (0x47c2f6..0x47c371).
 
 opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
-(1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows. "3x" is not there.
+(1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows.
 
 ## Weapons and accessories
 
-In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same. In the career of n2_std they are goods: table
-`Tuningteile` has 3 accessories, 13 attack and 4 defence systems with price (2000 to 25000), ammunition and price of ammunition. Not built yet; how n2_std hands the bought ones to
-a race is not traced.
+In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same in quick races and the arcade game. In the career of n2_std they are goods: table
+`Tuningteile`, 19 of them with a number in the engine (`NummerdesTuningteils`), with price (2000 to 25000), full load and price of a shot. A player has eight places (item +0xf0,
+load +0x150). The computer drivers get four fixed ones (tyre repair, mines, rockets, grenades) and four by lot from those with `VerwendetvonGegner`, all loaded (0x4a0a60).
+
+opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car; a new one comes loaded, what is fired is gone until it is
+bought again. Own: they sell for 60 %, their weight does not count.
 
 ## Fox hunting
 
@@ -60,7 +64,7 @@ fox is not the first its own clock runs (car +0x48, back to 0 with the lead); at
 (0x4237a8). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
 
 opeNice2: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. Own: the opponents' strength setting counts (the engine drives
-at 100 % in this mode); a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; `FHRENNPRAEMIEFKZ9` is not used (meaning not traced).
+at 100 % in this mode); a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; the Shoot Out has the pot `FHRENNPRAEMIEFKZ9` for all classes (race kind 4, 0x488c06).
 
 ## Drivers
 
@@ -87,4 +91,4 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
-* Missing: weapons to buy, race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

@@ -1806,6 +1806,7 @@ static void count_laps(void)                             /* every lap pays by th
     }
 }
 
+static int g_armed;                                      /* with the career's weapons */
 static int g_hunt_end;                                   /* 1 the fox has won, 2 it is caught */
 
 static int hunt_over(void)                               /* has to finish as the first; out of the race = caught */
@@ -1906,7 +1907,7 @@ static int start_race(void)
             for (d = 0, o.grid[k] = 1; d < o.ncars; d++)
                 o.grid[k] += c->grid[g_driver_of[d]] < c->grid[g_driver_of[k]];
         memcpy(o.part, m->part, sizeof o.part), memcpy(o.wear, m->wear, sizeof o.wear);
-        o.items = o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
+        o.items = g_event == 4 && c->ko & 2, o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         g_lap_points = g_lap_seen = 0;
         log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, career_races(c), g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
     }
@@ -1925,6 +1926,14 @@ static int start_race(void)
         o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         log_line("career: special race of class %d", klass);
     }
+    if (o.items && g_event >= 4) {                       /* what was bought, not everything */
+        for (k = 1, o.armed = 1; k < o.ncars; k++)
+            career_rival_arms(o.load[k]);
+        for (i = 0; i < 22; i++)
+            o.load[0][i] = (short)(g_car_game.item[i] - 1);
+        log_line("weapons of the player: %d", career_armed());
+    }
+    g_armed = o.armed;
     if ((o.hunt = g_hunt != 0) != 0) {
         for (k = 0; k < o.ncars && g_hunt == 1; k++)     /* the fox is in front */
             o.grid[k] = k + 1;
@@ -2000,6 +2009,9 @@ static void keep_wear(void)
         int w = (int)(race_damage(0, i) * 100 + 0.5f);
         m->wear[i] = w < 0 ? 0 : w > 100 ? 100 : w;
     }
+    for (i = 0; g_armed && i < 22; i++)
+        if (g_car_game.item[i] > 1)
+            g_car_game.item[i] = 1 + max(race_ammo(i), 0);
 }
 
 static void career_result(const race_standing *s, int n)        /* sorted by place; lap: which car */
