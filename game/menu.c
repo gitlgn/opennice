@@ -494,7 +494,11 @@ static const char *title_of(int s)
     case SCREEN_PLACES: return T("Standings", "Platzierung");
     case SCREEN_FAME: return "Hall of Fame";
     case SCREEN_CARNEW: return T("New career", "Neue Karriere");
-    case SCREEN_CAREER: return T("Career", "Karriere");
+    case SCREEN_CAREER: {
+        char a[16];
+        snprintf(arc, sizeof arc, "%s: %s $", T("Career", "Karriere"), career_money(a, g_car_game.money));
+        return arc;
+    }
     case SCREEN_SHOP: return T("Workshop", "Werkstatt");
     case SCREEN_DEALER: return T("Car dealer", "Autohaus");
     case SCREEN_SPONSOR: return "Sponsor";
@@ -734,9 +738,22 @@ static void fame_rows(void)
 }
 
 /* ---- the career ---- */
-enum { DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */ };      /* done here, not by the program */
+enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
+static int g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
+
+static void driver_name(int d, char *out, int size)
+{
+    char a[24], b[32];
+    career_about(d, "Vorname", a, sizeof a), career_about(d, "Nachname", b, sizeof b);
+    snprintf(out, (size_t)size, "%s %s", a, b);
+}
+
+static void driver_row(int *v)
+{
+    driver_name(*v, value(T("Driver", "Fahrer"), v, 0, career_drivers() - 1, 1, 0, T("Your figure; it does not change how you drive", "Deine Figur; am Fahren \xe4ndert sie nichts"))->shown, 64);
+}
 
 static const char *class_name(int c) { static const char *const n[3] = {"Premium", "Classic", "Bonsai"}; return n[c]; }
 static const char *league_name(int l)
@@ -803,7 +820,7 @@ int menu_special(void)
     return klass;
 }
 
-void menu_new_career(void) { career_new(g_new_races); }
+void menu_new_career(void) { career_new(g_new_races, g_new_driver); }
 void menu_after_career(void) { g_after_career = 1; }
 
 static void money_row(void)
@@ -816,6 +833,9 @@ static void money_row(void)
 
 static void career_new_rows(void)
 {
+    if (g_new_driver < 0)
+        g_new_driver = g_car_game.on ? g_car_game.driver : rand() % career_drivers();
+    driver_row(&g_new_driver);
     snprintf(value(T("Races in a season", "Rennen pro Saison"), &g_new_races, 4, 16, 1, 0, T("For each of the three championships", "F\xfcr jede der drei Meisterschaften"))->shown, 64, "%d", g_new_races);
     go(T("Start the career", "Karriere starten"), GO_DO + MENU_CARNEW, g_car_game.on ? T("This ends the running career!", "Damit endet die laufende Karriere!") : T("Goal: win all twelve keys, four in each class of cars", "Ziel: alle zw\xf6lf Schl\xfcssel, vier in jeder Fahrzeugklasse"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -845,10 +865,10 @@ static void career_rows(void)
         start(race, GO_DO + MENU_CARRACE, help[1], text);
     else
         start(race, SCREEN_DEALER, T("Without a car of this class there is no race; Enter leads to the dealer", "Ohne Auto dieser Klasse gibt es kein Rennen; Enter f\xfchrt ins Autohaus"), T("buy a car first", "erst Auto kaufen"));
-    money_row();
     snprintf(help[0], sizeof help[0], T("Place %d with %d points. Places 1 to 3 go up a league and win a key; you have %d of 12", "Platz %d mit %d Punkten. Platz 1 bis 3 steigt auf und gewinnt einen Schl\xfcssel; du hast %d von 12"),
              career_standing(0), c->points[0], keys);
     snprintf(value(T("Championship", "Meisterschaft"), &g_class, 0, 2, 1, MENU_TRACK, help[0])->shown, 64, "%s,  %s", class_name(g_class), league_name(c->league));
+    g_pick_driver = g_car_game.driver;
     if (m) {
         row *r;
         distance();
@@ -865,6 +885,7 @@ static void career_rows(void)
         go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
     }
+    driver_row(&g_pick_driver);
     go("Sponsor", SCREEN_SPONSOR, T("Pays for good places", "Zahlt f\xfcr gute Pl\xe4tze"));
     if (g_car_game.sponsor >= 0) {
         career_sponsor s;
@@ -973,6 +994,10 @@ static void season_rows(void)
     static char label[8][40];
     const career_class *c = &g_car_game.c[g_class];
     int i, k;
+    if (g_after_career && !c->next)                      /* the season is over: show where it leads */
+        start(T("Go on", "Weiter"), SCREEN_LADDER, T("To the career ladder", "Zur Karriereleiter"), "");
+    else if (g_after_career)
+        start(T("Go on", "Weiter"), GO_DO + MENU_CAREER, T("To the next race", "Zum n\xe4" "chsten Rennen"), "");
     for (i = 0; g_after_career && i < g_career_nnews; i++)
         add(ROW_INFO, g_career_news[i], "")->does = 1;
     for (i = 1; i <= 8 && !(g_after_career && !c->next); i++)        /* after the last race the new season has begun */
@@ -980,15 +1005,15 @@ static void season_rows(void)
             if (career_standing(k) == i) {
                 int at = car_index(c->rival[k]);
                 snprintf(label[i - 1], sizeof label[i - 1], "%d.  %s", i, k ? c->name[k][0] && c->name[k][0] != '-' ? c->name[k] : T("Driver", "Fahrer") : T("You", "Du"));
-                info(label[i - 1], "");
+                g_talk[g_nrow] = career_who(k);
+                if (k && career_who(k) >= 0)
+                    go(label[i - 1], DO_TALK, T("Enter: Eddi tells you about this driver", "Enter: Eddi erz\xe4hlt dir etwas \xfc" "ber diesen Fahrer"));
+                else
+                    info(label[i - 1], "");
                 snprintf(g_row[g_nrow - 1].shown, 64, T("%d points   %.40s", "%d Punkte   %.40s"), c->points[k], k && at >= 0 ? g_cars[at].title : "");
-                g_row[g_nrow - 1].does = !k;
+                g_row[g_nrow - 1].does = !k && g_row[g_nrow - 1].kind == ROW_INFO;
             }
-    if (g_after_career && !c->next)                      /* the season is over: show where it leads */
-        go(T("Go on", "Weiter"), SCREEN_LADDER, T("To the career ladder", "Zur Karriereleiter"));
-    else if (g_after_career)
-        go(T("Go on", "Weiter"), GO_DO + MENU_CAREER, T("To the next race", "Zum n\xe4" "chsten Rennen"));
-    else
+    if (!g_after_career)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Points for places 1 to 6: 10, 6, 4, 3, 2, 1", "Punkte f\xfcr Platz 1 bis 6: 10, 6, 4, 3, 2, 1"));
 }
 
@@ -1381,6 +1406,8 @@ static int change(int dir)
         g_set.paint = 0;
     if (r->value == &g_pick_own && n < g_nown)
         g_car_game.use[g_class] = g_own[n], career_save();
+    if (r->value == &g_pick_driver)
+        career_driver(n);
     if (r->value == &g_deal_class)
         g_deal = 0;
     if (r->value == &g_sky)
@@ -1398,6 +1425,13 @@ static int choose(void)
         return MENU_NOTHING;
     if (r->go == GO_BACK)
         return back();
+    if (r->go == DO_TALK) {
+        char clip[64];
+        career_about(g_talk[g_at], "EddiAVI", clip, sizeof clip);
+        if (clip[0])
+            career_clip(clip);
+        return MENU_NOTHING;
+    }
     if (r->go >= DO_REPAIR) {
         int was = r->go;
         career_do(was);
@@ -1543,6 +1577,40 @@ static void ladder(void)                                 /* four steps, on each 
     g_class = was;
 }
 
+static void figure(int d)                                /* the driver at the right, as the original shows him when signing on */
+{
+    static const float cut[4] = {0.28f, 0.085f, 0.84f, 1}, full[4] = {1, 1, 1, 1};
+    static int tex = -1, shown = -1;
+    const float high = 440, wide = 195, x = g_wide - wide - 14 - (g_wide - 960) * 0.25f, y = 122;
+    char s[80], a[24], b[32];
+    float size;
+    if (d < 0)
+        return;
+    if (d != shown) {
+        size_t n;
+        uint8_t *f;
+        n2d_image im;
+        career_about(d, "Bildindex", a, sizeof a);
+        snprintf(s, sizeof s, "MSchaft\\Fahrer_g\\%s.tga", a), shown = d;
+        if ((f = n2d_load(s, &n)) != NULL && n2d_tga(f, n, &im))
+            tex = draw_texture_again(tex, im.rgba, im.w, im.h), free(im.rgba);
+        free(f);
+    }
+    if (tex < 0)
+        return;
+    box(x - 3, y - 3, wide + 6, high + 6, -1, cyan[0], cyan[1], cyan[2], 0.8f);
+    box(x, y, wide, high, -1, 0, 0, 0, 1);
+    box4(x, y, wide, high, cut, tex, full, full);
+    box(x - 3, y + high + 3, wide + 6, 52, -1, 0.03f, 0.05f, 0.1f, 0.85f);
+    driver_name(d, s, sizeof s);
+    size = text_width(&g_text, s, 24) > wide - 10 ? 24 * (wide - 10) / text_width(&g_text, s, 24) : 24;
+    text_at(&g_text, x + 5, y + high + 5, size, s, white, 1);
+    career_about(d, "Nationalit\xe4t", a, sizeof a), career_about(d, "Alter", b, sizeof b);
+    snprintf(s, sizeof s, "%s, %s", a, b);
+    size = text_width(&g_text, s, 19) > wide - 10 ? 19 * (wide - 10) / text_width(&g_text, s, 19) : 19;
+    text_at(&g_text, x + 5, y + high + 31, size, s, grey, 1);
+}
+
 void menu_draw(int w, int h)
 {
     static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
@@ -1581,6 +1649,12 @@ void menu_draw(int w, int h)
     }
     if (g_screen == SCREEN_LADDER)
         ladder();
+    if (g_screen == SCREEN_CARNEW)
+        figure(g_new_driver);
+    if (g_screen == SCREEN_CAREER && !menu_shows_car())
+        figure(g_car_game.driver);
+    if (g_screen == SCREEN_SEASON)
+        figure(g_row[g_at].go == DO_TALK && g_row[g_at].kind == ROW_GO ? g_talk[g_at] : g_car_game.driver);
     if (g_nrow - g_pin > ROWS) {
         float all = ROWS * row_h - 4, n = (float)(g_nrow - g_pin);
         box(ROW_W + 6, LIST_Y, 5, all, -1, 1, 1, 1, 0.2f);

@@ -20,6 +20,7 @@ typedef struct {
     int ncar;
     career_car car[16];
     int special;                                         /* a special race on offer: row of SpecialTrophys + 1, 0 = none */
+    int driver;                                          /* the player's figure: row of FahrerDB */
     career_race where;                                   /* its track */
 } career_game;
 typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
@@ -31,7 +32,11 @@ extern int g_career_nnews;
 
 int  career_load(const char *file, const char *game_dir);              /* 0 = the career is not possible: no nice_2.dat */
 int  career_possible(void);
-void career_new(int races);
+void career_new(int races, int driver);
+int  career_drivers(void);
+void career_driver(int driver);                          /* another figure; a rival who had it takes the old one */
+int  career_who(int k);                                  /* driver k of the class: row of FahrerDB, -1 = unknown */
+void career_about(int driver, const char *column, char *out, int size);
 int  career_price(const char *car);                      /* 0 = not for sale */
 int  career_fact(const char *car, const char *column);   /* of AutoDB */
 int  career_worth(const career_car *c);                  /* when it is sold */

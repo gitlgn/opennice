@@ -1871,7 +1871,7 @@ static int start_race(void)
                 if (!_stricmp(g_cars[i].dir, c->rival[k]))
                     snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir), o.car[k].paint = menu_paint(i, rand() % menu_paints(i));
         for (k = 0; k < 8; k++)
-            o.grid[k] = c->grid[k];
+            o.grid[k] = c->grid[k], snprintf(o.name[k], sizeof o.name[k], "%.17s", strcmp(c->name[k], "-") ? c->name[k] : "");
         memcpy(o.part, m->part, sizeof o.part), memcpy(o.wear, m->wear, sizeof o.wear);
         o.items = o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         g_lap_points = g_lap_seen = 0;
@@ -2969,7 +2969,7 @@ int main(int argc, char **argv)
         if (g_event == 3 && !g_arc.on && menu_new_arcade())
             return 1;
         if (g_event == 4 && !g_car_game.on)
-            career_new(4), career_buy(car ? car : "CAT", 0);
+            career_new(4, 0), career_buy(car ? car : "CAT", 0);
         if (!start_race())
             return 1;
         g_view = seen;

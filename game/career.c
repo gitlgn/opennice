@@ -112,6 +112,7 @@ void career_save(void)
             fprintf(f, ";%d", c->wear[k]);
         fputc('\n', f);
     }
+    fprintf(f, "P;%d\n", g->driver);
     if (g->special)
         fprintf(f, "S;%d;%s;%s;%d\n", g->special, g->where.dir, g->where.level, g->where.weather);
     fputs("E\n", f);
@@ -126,12 +127,13 @@ int career_load(const char *file, const char *dir)
 {
     career_game g = {0};
     char line[300];
+    char first[20];
     int cls = -1, d = 0, r = 0, end = 0, good = 1, i, k;
     FILE *f;
     memset(&g_car_game, 0, sizeof g_car_game);
-    g_car_game.races = 8;
+    g_car_game.races = 8, g.driver = -1;
     snprintf(g_file, sizeof g_file, "%s", file);
-    g_can = tables_load(dir) && table_rows("SV") && table_rows("AutoDB") && table_rows("EddiDB") && table_rows("Sponsoren");
+    g_can = tables_load(dir) && table_rows("SV") && table_rows("AutoDB") && table_rows("EddiDB") && table_rows("Sponsoren") && table_rows("FahrerDB");
     if (!g_can || !file[0] || (f = fopen(file, "r")) == NULL)
         return g_can;
     while (good && fgets(line, sizeof line, f)) {
@@ -159,7 +161,9 @@ int career_load(const char *file, const char *dir)
                 good = good && in(c->part[k], 0, 5);
             for (k = 0; k < 12; k++)
                 good = good && in(w[k], 0, 100);
-        } else if (*line == 'S')
+        } else if (*line == 'P')
+            good = sscanf(line, "P;%d", &g.driver) == 1 && in(g.driver, 0, table_rows("FahrerDB") - 1);
+        else if (*line == 'S')
             good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys")) && in(g.where.weather, 0, 7);
         else if (*line == 'E')
             end = d == 8 && r == g.races && cls == 2;
@@ -169,13 +173,47 @@ int career_load(const char *file, const char *dir)
     fclose(f);
     for (i = 0; i < 3; i++)
         good = good && in(g.use[i], -1, g.ncar - 1);
+    while (good && g.driver < 0) {                       /* a file from before the figures: one that no rival has */
+        g.driver = rand() % table_rows("FahrerDB"), table_text("FahrerDB", g.driver, "Vorname", first, sizeof first);
+        for (i = 0; i < 24; i++)
+            if (!strcmp(g.c[i / 8].name[i % 8], first))
+                g.driver = -1;
+    }
+    for (i = 0; good && i < 24; i++)                     /* such files have drivers without a name, too */
+        while (i % 8 && !strcmp(g.c[i / 8].name[i % 8], "-")) {
+            int who = rand() % table_rows("FahrerDB");
+            table_text("FahrerDB", who, "Vorname", first, sizeof first);
+            for (k = 1; k < 8 && strcmp(g.c[i / 8].name[k], first); k++)
+                ;
+            if (k == 8 && who != g.driver)
+                snprintf(g.c[i / 8].name[i % 8], sizeof first, "%s", first);
+        }
     if (good && end && g.on)
         g_car_game = g;
+    for (i = 2; i >= 0; i--)                             /* look at a class that can be driven */
+        g_class = g_car_game.on && g_car_game.use[i] >= 0 ? i : g_class;
     return 1;
 }
 
 /* ---- a season ---- */
 static int class_of(const char *car) { return career_fact(car, "Klassenzugehoerigkeit") - 1; }       /* 0 .. 2 as here */
+
+int career_drivers(void) { return table_rows("FahrerDB"); }
+void career_about(int d, const char *column, char *out, int size) { table_text("FahrerDB", d, column, out, size); }
+int career_who(int k) { return k ? table_find("FahrerDB", "Vorname", g_car_game.c[g_class].name[k]) : g_car_game.driver; }
+
+void career_driver(int d)
+{
+    char now[20], old[20];
+    int i, k;
+    table_text("FahrerDB", d, "Vorname", now, sizeof now), table_text("FahrerDB", g_car_game.driver, "Vorname", old, sizeof old);
+    for (i = 0; i < 3; i++)
+        for (k = 1; k < 8; k++)
+            if (!strcmp(g_car_game.c[i].name[k], now))
+                snprintf(g_car_game.c[i].name[k], sizeof now, "%s", old);
+    g_car_game.driver = d;
+    career_save();
+}
 
 static void season(int cls)
 {
@@ -190,7 +228,15 @@ static void season(int cls)
         snprintf(c->plan[i].dir, sizeof c->plan[i].dir, "%s", g_levels[k].dir), snprintf(c->plan[i].level, sizeof c->plan[i].level, "%s", g_levels[k].level);
         c->plan[i].weather = rand() % 3 ? 0 : rand() % 8;
     }
-    for (i = 0; i < g_ncars && n < 64; i++)
+    for (n = i = 0; i < career_drivers() && i < 64; i++)
+        if (i != g_car_game.driver)
+            list[n++] = i;
+    for (k = 1; k < 8 && n >= k; k++) {                  /* seven others by lot */
+        int t = list[k - 1];
+        i = k - 1 + rand() % (n - k + 1), list[k - 1] = list[i], list[i] = t;
+        table_text("FahrerDB", list[k - 1], "Vorname", c->name[k], sizeof c->name[k]);
+    }
+    for (n = i = 0; i < g_ncars && n < 64; i++)
         if (g_cars[i].klass == cls + 1 && !g_cars[i].demo)
             list[n++] = i;
     for (i = n - 1; i > 0; i--) {
@@ -204,12 +250,12 @@ static void season(int cls)
     }
 }
 
-void career_new(int races)
+void career_new(int races, int driver)
 {
     career_game *g = &g_car_game;
     int i;
     memset(g, 0, sizeof *g);
-    g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->skill = 30, g->sponsor = -1;
+    g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->skill = 30, g->sponsor = -1, g->driver = driver;
     for (i = 0; i < 3; i++)
         g->use[i] = -1, season(i);
     g_class = 0, g_career_nnews = 0;

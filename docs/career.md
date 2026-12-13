@@ -38,6 +38,14 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   A variant is added by the code after a race (0x487000 -> 0x496f60) outside multiplayer (0x659028); the list is kept in `strecken.sav` (name stored backwards, 0x496e10). So: what was driven in the career
   becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opeNice2 leaves all tracks free everywhere.
 
+## Drivers
+
+`FahrerDB` has 29 drivers: names, nation, age, a saying, a picture (`MSCHAFT\FAHRER_G\portraNN.tga`, 312 x 435) and one of Eddi's clips. The player picks one when signing on
+(Anmeldung.cpp, 0x4bbdb0); names are typed in by hand. The figure comes back in the standings (KlassenGegner.cpp, 0x506040, small pictures `gegner\gru_foto`) and in the profiles of
+the drivers (Gegnerprofile.cpp, 0x4f895c, with Eddi's clip), not in the list of saved games. The names of n2_arc's opponents are the first names of the same table.
+
+opeNice2: the figure can be changed at any time, stands beside the career screen and the standings; the rivals of a season are seven others and keep their names in the race.
+
 ## Clips
 
 All 194 AVI files are Cinepak (24 bit, 15 frames a second) with plain PCM sound (22050 Hz, 8 or 16 bit, mono; a few without sound). `EddiDB` groups them; one clip of a group
