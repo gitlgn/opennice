@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * opeNice2 - the championship (docs/career.md): three classes with a league each, money, cars, tuning, repairs, a sponsor and twelve keys.
+ * Prices, prizes and clips come from the player's nice_2.dat. One running career in opennice2.car beside the program. */
+#ifndef N2_CAREER_H
+#define N2_CAREER_H
+
+enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_BODY, PARTS };
+typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12]; } career_car;   /* part: level 0 .. 5; wear: percent */
+typedef struct { char dir[24], level[24]; int weather; } career_race;
+typedef struct {
+    int league, next, season;                            /* league 0 .. 3; next: how many races are driven */
+    int placed;                                          /* races that count for the sponsor */
+    int points[8], grid[8];                              /* driver 0 is the player */
+    char rival[8][32], name[8][20];
+    career_race plan[16];
+} career_class;
+typedef struct {
+    int on, races, money, skill, sponsor, keys, use[3];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none */
+    career_class c[3];                                   /* Premium, Classic, Bonsai */
+    int ncar;
+    career_car car[16];
+} career_game;
+typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
+
+extern career_game g_car_game;
+extern int g_class;                                      /* the championship that is looked at, 0 .. 2 */
+extern char g_career_news[6][96];
+extern int g_career_nnews;
+
+int  career_load(const char *file, const char *game_dir);              /* 0 = the career is not possible: no nice_2.dat */
+int  career_possible(void);
+void career_new(int races);
+int  career_price(const char *car);                      /* 0 = not for sale */
+int  career_fact(const char *car, const char *column);   /* of AutoDB */
+int  career_worth(const career_car *c);                  /* when it is sold */
+int  career_repair_cost(const career_car *c);
+int  career_part_cost(const career_car *c, int part);    /* the next level; 0 = there is none */
+int  career_nitro_cost(const career_car *c);
+/* each returns 1 when done; without enough money Eddi says so */
+int  career_buy(const char *car, int paint);
+int  career_sell(int car);
+int  career_repair(int car);
+int  career_tune(int car, int part);
+int  career_nitro(int car);
+int  career_sponsors(void);
+void career_offer(int sponsor, career_sponsor *s);       /* amounts for the class that is looked at */
+int  career_sign(int sponsor);
+int  career_may_sign(void);                              /* without a sponsor, or before the first races of the season */
+career_car *career_mine(void);                           /* the car for the class, NULL = none */
+int  career_strength(void);
+int  career_standing(int driver);                        /* from 1 */
+/* the race is over: places from 1, names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
+void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);
+void career_clip(const char *group);                     /* one of EddiDB's group, or a file if it has a dot */
+void career_answer(const char *name);                    /* Eddi's clip of a message (table Requester) */
+int  career_next_clip(char *path, int size);             /* 1 = this one is to be shown now */
+char *career_money(char *s, int n);                      /* with points between the thousands; s: 16 */
+void career_save(void);
+
+#endif

@@ -474,6 +474,10 @@ static const char *set_up(const char *dir, const race_options *o)
     if (!n2_race_setup(o->ncars, level))
         return "this kind of race is not supported";
     tune(o->spring, o->gears, o->tyres);
+    for (c = 0; c < 4; c++)
+        n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
+    for (c = 0; c < 12; c++)
+        n2_put_i16(N2_DRIVERS + 0x62 + 2u * (uint32_t)c, (int16_t)o->wear[c]);
     if (!n2_build_track(o->track, level))
         return "the track cannot be loaded for the race";
     n2_world_reset();

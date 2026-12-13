@@ -18,6 +18,7 @@ typedef struct {
     int endless;                         /* training: laps without end, no damage (the original's mode 1) */
     int spring, gears, tyres;            /* set-up of car 0: -2 soft .. 2 hard, -2 short .. 2 long; tyres 0 for the weather, 1 dry, 2 wet */
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
+    int part[4], wear[12];               /* car 0: levels 0 .. 5 of engine, tyres, brakes, body; damage in percent as race_damage counts it */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
     int grid[RACE_CARS];                 /* starting place, 1 = front */

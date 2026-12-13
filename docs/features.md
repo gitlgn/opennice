@@ -53,7 +53,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Original | Status |
 |---|---|
 | Single race | yes |
-| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | no |
+| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | part: classes, leagues, prize money, sponsors, tuning, repairs, buying and selling, keys, clips; no knock-out, fox hunting, calendar, transport, test drive, hired cars or weapons for the car (docs/career.md) |
 | Training, time attack with ghost | yes: best lap (endless training) and best race, ghosts of the own car or the best of all cars; a saved original ghost cannot be loaded |
 | Arcade game: 4 levels, points, cars to win, weapons in class 9, Hall of Fame | yes, without mirrored tracks |
 | Death match | no |
@@ -63,5 +63,5 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo |
 | Replay archive | yes: play; no editing |
 | Records and statistics | best laps per track, direction and car; no statistics |
-| Eddi's spoken help (videos) | no |
+| Eddi's clips | after races, at the end of a season, when tuning, signing, without money; no help on request |
 | Car and track editor | out of scope |

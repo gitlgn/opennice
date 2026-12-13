@@ -34,3 +34,15 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 
 All 194 AVI files are Cinepak (24 bit, 15 frames a second) with plain PCM sound (22050 Hz, 8 or 16 bit, mono; a few without sound). `EddiDB` groups them; one clip of a group
 is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and music triggers".
+
+## What opeNice2 does with it
+
+`career.c` (rules, save file `opennice2.car`), `tables.c` (reads `nice_2.dat`), `video.c` (clips), screens in `menu.c`. The front end is not the original's: one screen per class with
+"start race", car, workshop, dealer, sponsor and standings; the season runs race by race, without a calendar.
+
+* As read: points, prize pot without the untraced track value (the league factor is applied directly), shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
+  and repair, sale. Parts act through the engine's own driver fields: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
+  not repaired goes into the next race.
+* Own numbers: price of the nitro (5 % of the car), how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
+  cars, when the sponsor's bonus is due (final place and share of good races).
+* Missing: knock-out, race series, fox hunting, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

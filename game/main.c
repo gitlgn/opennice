@@ -22,6 +22,7 @@
 #include "data.h"
 #include "draw.h"
 #include "menu.h"
+#include "career.h"
 #include "video.h"
 #include "audio.h"
 #include "race.h"
@@ -1786,6 +1787,19 @@ static void ghost_step(void)                             /* after each step of t
     g_delta = (float)(now - g_ghost_from - g_near) / RACE_RATE;
 }
 
+static int g_lap_points, g_lap_seen;                     /* career: points of the player's laps so far, the lap that runs */
+
+static void count_laps(void)                             /* every lap pays by the place at its end */
+{
+    race_standing s;
+    race_stand(0, &s);
+    if (g_lap_seen >= 0 && (s.lap > g_lap_seen || s.finished)) {
+        if (g_lap_seen >= 1)
+            g_lap_points += 9 - s.place;
+        g_lap_seen = s.finished ? -1 : s.lap;
+    }
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -1798,9 +1812,14 @@ static int start_race(void)
     QueryPerformanceCounter(&t);
     srand((unsigned)t.QuadPart);
     leave_replay();
+    if (g_event == 4) {
+        menu_career(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
+        if (!career_mine())
+            return 0;
+    }
     if (g_event == 3)
         menu_arcade(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
-    if (g_set.random && g_event != 3)
+    if (g_set.random && g_event < 3)
         g_set.weather = rand() % WEATHERS;
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
     o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
@@ -1836,6 +1855,20 @@ static int start_race(void)
         o.strength = arcade_strength(g_set.strength);
         log_line("arcade: race %d of %d, level %d, score %d", g_arc.next + 1, g_arc.nplan, g_arc.level, g_arc.score);
     }
+    if (g_event == 4) {
+        const career_class *c = &g_car_game.c[g_class];
+        const career_car *m = career_mine();
+        for (k = 1, o.ncars = 8; k < 8; k++)
+            for (i = 0; i < g_ncars; i++)
+                if (!_stricmp(g_cars[i].dir, c->rival[k]))
+                    snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir), o.car[k].paint = menu_paint(i, rand() % menu_paints(i));
+        for (k = 0; k < 8; k++)
+            o.grid[k] = c->grid[k];
+        memcpy(o.part, m->part, sizeof o.part), memcpy(o.wear, m->wear, sizeof o.wear);
+        o.items = o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
+        g_lap_points = g_lap_seen = 0;
+        log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, g_car_game.races, g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
+    }
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
     if (!show_track(l->dir, chosen_level()))
@@ -1862,7 +1895,7 @@ static int start_race(void)
     r->sky = g_set.weather + 1;
     g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
     g_nitro = o.nitro;
-    g_counts = (!g_demo || g_check) && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    g_counts = (!g_demo || g_check) && g_event != 4 && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
@@ -1897,6 +1930,28 @@ static void arcade_result(race_standing *s)              /* sorted by place; lap
     menu_after(what, fresh, n);
 }
 
+static void career_result(const race_standing *s)        /* sorted by place; lap: which car */
+{
+    int place[8], i, out = 0;
+    const char *name[8];
+    career_car *m = career_mine();
+    for (i = 0; i < 8; i++)
+        place[s[i].lap] = i + 1, name[s[i].lap] = s[i].name, out = s[i].lap ? out : s[i].wrecked;
+    if (g_given_up) {                                    /* the last one */
+        for (i = 1; i < 8; i++)
+            place[i] -= place[i] > place[0];
+        place[0] = 8, out = 2;
+    }
+    for (i = 0; m && i < 12; i++) {
+        int w = (int)(race_damage(0, i) * 100 + 0.5f);
+        m->wear[i] = w < 0 ? 0 : w > 100 ? 100 : w;
+    }
+    i = g_car_game.money;
+    career_done(place, name, g_lap_points, g_laps, out, (int)(g_laps * g_lap_km + 0.5f));
+    menu_after_career();
+    log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, skill %d", place[0], out, g_lap_points, g_laps * 8, i, g_car_game.money, g_car_game.skill);
+}
+
 static void results(void)
 {
     race_boost(0, 1);
@@ -1910,6 +1965,8 @@ static void results(void)
     qsort(s, (size_t)n, sizeof *s, by_place);
     if (g_event == 3 && n == 8)
         arcade_result(s);
+    if (g_event == 4 && n == 8)
+        career_result(s);
     g_given_up = 0;
     for (i = 0; i < n; i++) {
         n2d_car *c = &g_car[s[i].lap].info;
@@ -1924,7 +1981,7 @@ static void results(void)
         menu_note(g_new);
     g_new[0] = 0;
     for (i = 0; i < n; i++)
-        if (g_set.adapt && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
+        if (g_set.adapt && g_event != 4 && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
             char text[80];
             int now = race_adapt(g_set.strength);
             snprintf(text, sizeof text, now == g_set.strength ? (g_set.german ? "Gegnerst\xe4rke bleibt %d %%" : "Opponents stay at %d %%")
@@ -1973,6 +2030,8 @@ static void race_time(double dt)
         boost = g_nitro > 1 && in.pedal > 0 && g_live == 1;
     }
     race_boost(boost, dt);
+    if (g_event == 4 && g_live == 1)
+        count_laps();
     arrow_time(dt);
     g_frame = max(g_rep->nframes - 2 + g_left, 0);
     p = pose_at(g_follow, g_frame);
@@ -2152,7 +2211,10 @@ static void act(int what)                                /* what a menu entry as
         break;
     }
     case MENU_ARCRACE: g_event = 3, start_race(); break;
-    case MENU_PLACES: menu_open(SCREEN_PLACES); break;
+    case MENU_PLACES: menu_open(g_event == 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
+    case MENU_CARNEW: menu_new_career(); menu_open(SCREEN_CAREER), menu_scene(); break;
+    case MENU_CARRACE: g_event = 4, start_race(); break;
+    case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_ARCADE: menu_open(SCREEN_ARCADE), menu_scene(); break;
     case MENU_WATCH: g_menu = g_pause = 0, g_play = 1, g_frame = 0, g_view = VIEW_CHASE; break;
     case MENU_LEAVE: menu_scene(), menu_open(SCREEN_MAIN); break;
@@ -2175,6 +2237,11 @@ static void step(double dt)                              /* time passes */
 {
     if (g_films && !video_step(dt))
         film_skip();
+    if (g_menu && !g_films) {
+        char next[64];
+        if (career_next_clip(next, sizeof next))
+            film(next);
+    }
     if (g_menu && !g_play) {
         g_view = menu_shows_car() ? VIEW_SHOW : VIEW_RIDE;
         if (g_stale && (g_reload -= dt) <= 0)
@@ -2787,7 +2854,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--arcade")) arcade = atoi(a);
-        else if (!strcmp(o, "--event")) g_event = atoi(a) % 4;
+        else if (!strcmp(o, "--event")) g_event = atoi(a) % 5;
         else if (!strcmp(o, "--clip")) clip = a;
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;
@@ -2847,6 +2914,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "the menus cannot be built: lists or fonts are missing\n");
     snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice2.arc" : "");
     arcade_load(ini, dir);
+    snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice2.car" : "");
+    career_load(ini, dir);
     if (direct) {
         double frame = g_frame;
         if (replay ? !open_replay(replay) : !show_track(track, level))
@@ -2874,6 +2943,8 @@ int main(int argc, char **argv)
         g_demo = 1, g_set.paint = paint;
         if (g_event == 3 && !g_arc.on && menu_new_arcade())
             return 1;
+        if (g_event == 4 && !g_car_game.on)
+            career_new(4), career_buy(car ? car : "CAT", 0);
         if (!start_race())
             return 1;
         g_view = seen;
@@ -2895,6 +2966,9 @@ int main(int argc, char **argv)
             key(NULL, VK_ESCAPE);
         else if (k)
             act(menu_key((int)(k - all)));
+        if (*keys == '*')                                /* no clips */
+            for (step(0); film_skip(); step(0))
+                ;
         if (*keys == ',')
             step(0.3);
         if (*keys == '.' || g_stale)

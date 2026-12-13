@@ -33,12 +33,14 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_CARS /* demo cars on or off */, MENU_IMPORT,
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
-       MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE };
-extern int g_event;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance, 3 a race of the arcade game */
+       MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
+       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER };
+extern int g_event;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance, 3 a race of the arcade game, 4 of the career */
 extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
-       SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME };
+       SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
@@ -70,6 +72,9 @@ void menu_results(const menu_result *r, int n, const char *problem);     /* for 
 int  menu_typing(void);                                  /* letters go into a name: menu_char */
 void menu_char(int c);
 void menu_arcade(void);                                  /* track, car and conditions as the arcade game allows them */
+void menu_career(void);                                  /* track, car and conditions of the next race of the career */
+void menu_new_career(void);
+void menu_after_career(void);                            /* the news of career_done above the standings */
 const char *menu_new_arcade(void);                       /* what was chosen on SCREEN_SIGN; a problem or NULL */
 void menu_after(int what, const int *fresh, int nfresh);  /* of arcade_done, for SCREEN_PLACES */
 void menu_note(const char *text);                        /* one more line below the results */
