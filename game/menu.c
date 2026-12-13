@@ -1310,6 +1310,40 @@ static void lan_screen(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static int g_lan_kind, g_lan_fox, g_lan_races = 1, g_lan_fox_seat;       /* for this evening only; fox: place in the list of those who are here */
+void menu_lan_rules(int *kind, int *fox, int *races) { *kind = g_lan_kind, *fox = g_lan_kind == 1 ? g_lan_fox_seat : 0, *races = g_lan_races; }
+void menu_lan_set_rules(int kind, int races) { g_lan_kind = kind, g_lan_races = races; }
+static const char *kind_name(int kind) { return kind == 1 ? T("fox hunting", "Fuchsjagd") : kind == 2 ? T("death match", "Death Match") : T("ordinary race", "normales Rennen"); }
+
+static void rule_rows(void)                              /* host */
+{
+    int c, k = 0, seat[RACE_CARS + 1] = {0};
+    snprintf(value(T("Kind of race", "Rennart"), &g_lan_kind, 0, 2, 1, 0, g_lan_kind == 2 ? DEATH_HELP : g_lan_kind ? HUNT_HELP : T("Everybody against everybody", "Jeder gegen jeden"))->shown, 64, "%s", kind_name(g_lan_kind));
+    if (g_lan_kind == 1) {
+        for (c = 0; c < RACE_CARS; c++)
+            if (g_lan.seat[c].here)
+                seat[++k] = c + 1;
+        g_lan_fox = g_lan_fox > k ? 0 : g_lan_fox;
+        snprintf(value(T("The fox", "Der Fuchs"), &g_lan_fox, 0, k, 1, 0, T("In turn: somebody else in each race", "Reihum: in jedem Rennen jemand anderes"))->shown, 64, "%s", g_lan_fox ? g_lan.seat[seat[g_lan_fox] - 1].name : T("in turn", "reihum"));
+        g_lan_fox_seat = seat[g_lan_fox];
+    }
+    snprintf(value(T("Number of races", "Anzahl Rennen"), &g_lan_races, 1, 20, 1, 0, T("The points of all races are added up: 10, 6, 4, 3, 2, 1", "Die Punkte aller Rennen z\xe4hlen zusammen: 10, 6, 4, 3, 2, 1"))->shown, 64, g_lan_races > 1 ? "%d" : T("one, without points", "eines, ohne Punkte"), g_lan_races);
+}
+
+static void tally_rows(void)                            /* everybody: where the series stands */
+{
+    static char text[2][48];
+    int c, best = -1, most = 0;
+    if (!g_lan.done || g_lan.choice.races < 2)
+        return;
+    for (c = 0; c < RACE_CARS; c++)
+        if (g_lan.seat[c].here && (best < 0 || g_lan.points[c] > most))
+            best = c, most = g_lan.points[c];
+    snprintf(text[0], sizeof text[0], g_lan.done < g_lan.choice.races ? T("After %d of %d races", "Nach %d von %d Rennen") : T("Final standing", "Endstand"), g_lan.done, g_lan.choice.races);
+    add(ROW_INFO, text[0], "")->does = 1;
+    snprintf(g_row[g_nrow - 1].shown, 64, g_lan.done < g_lan.choice.races ? T("%s leads with %d points", "%s f\xfchrt mit %d Punkten") : T("%s wins with %d points!", "%s gewinnt mit %d Punkten!"), best < 0 ? "" : g_lan.seat[best].name, most);
+}
+
 static void lobby_seats(void)
 {
     int c, i, k;
@@ -1325,7 +1359,10 @@ static void lobby_seats(void)
             if (g_lan.seat[i].here && g_lan.seat[i].missing & 2 << c)
                 snprintf(lacks, sizeof lacks, T("%.15s lacks this car", "fehlt bei %.15s"), g_lan.seat[i].name);
         k = lan_car(s->car);
-        snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
+        if (g_lan.done && g_lan.choice.races > 1)
+            snprintf(g_seat_text[c], sizeof g_seat_text[c], "%s: %d", s->name, g_lan.points[c]);
+        else
+            snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
         if (g_lan.host && g_lan.phase == LAN_LOBBY && c != g_lan.me)
             go(g_seat_text[c], GO_DO + MENU_REMOVE, g_sure_seat == c ? T("Enter again: this computer cannot come back into this game", "Nochmal Enter: dieser Computer kann nicht mehr in dieses Spiel zur\xfc" "ck") : T("Enter: remove the player", "Enter: Spieler entfernen")),
                 r = &g_row[g_nrow - 1], r->does = c + 2;
@@ -1362,12 +1399,15 @@ static void lobby(void)
         }
         if (g_lan.bad && g_lan.who[0])
             add(ROW_INFO, warn, "")->does = 1;
+        tally_rows();
         car_rows();
         for (c = 0; c < RACE_CARS; c++)
             if (g_lan.seat[c].here && g_lan.seat[c].missing & 1)
                 add(ROW_INFO, T("This track is missing at", "Diese Strecke fehlt bei"), "")->does = 1, snprintf(g_row[g_nrow - 1].shown, 64, "%s", g_lan.seat[c].name);
         weather();
-        distance();
+        rule_rows();
+        if (g_lan_kind != 2)
+            distance();
         if (g_set.opponents > RACE_CARS - n)
             g_set.opponents = RACE_CARS - n;
         value(T("Computer drivers", "Computergegner"), &g_set.opponents, 0, RACE_CARS - n, 1, 0, T("They take the free places", "Sie nehmen die freien Pl\xe4tze"));
@@ -1384,6 +1424,11 @@ static void lobby(void)
         snprintf(text[1], sizeof text[1], g_lan.choice.laps == 1 ? T("%d lap, %d computer drivers%s%s", "%d Runde, %d Computergegner%s%s") : T("%d laps, %d computer drivers%s%s", "%d Runden, %d Computergegner%s%s"), g_lan.choice.laps, g_lan.choice.opponents,
                  g_lan.choice.items ? T(", weapons", ", Waffen") : "", g_lan.choice.nitro ? ", Nitro" : "");
         info(T("Conditions", "Bedingungen"), sky_name(g_lan.choice.weather));
+        snprintf(text[0], sizeof text[0], g_lan.choice.races > 1 ? T("%s, %d races", "%s, %d Rennen") : "%s", kind_name(g_lan.choice.kind), g_lan.choice.races);
+        if (g_lan.choice.kind == 1)
+            snprintf(text[0] + strlen(text[0]), sizeof text[0] - strlen(text[0]), T("; fox: %s", "; Fuchs: %s"), g_lan.choice.fox ? g_lan.seat[g_lan.choice.fox - 1].name : T("in turn", "reihum"));
+        info(T("Kind of race", "Rennart"), text[0]);
+        tally_rows();
         info(T("Race", "Rennen"), text[1]);
     }
     lobby_seats();
@@ -1413,6 +1458,9 @@ void menu_lan_step(void)
         snprintf(o->dir, sizeof o->dir, "%s", g_levels[g_set.track].dir), snprintf(o->level, sizeof o->level, "%s", g_levels[g_set.track].level);
         o->reverse = g_set.reverse, o->weather = g_set.weather, o->laps = menu_laps(), o->opponents = g_set.opponents, o->strength = g_set.strength;
         o->items = g_set.items, o->damage = g_set.damage, o->nitro = g_set.nitro, o->trees = g_set.trees, o->wait = g_set.wait, o->gravity = g_set.gravity, o->grip = g_set.grip, o->field = g_set.field;
+        menu_lan_rules(&o->kind, &o->fox, &o->races);
+        if (o->kind == 2)
+            o->items = 1;
     }
     if (g_lan.choice.dir[0] && !lan_track(g_lan.choice.dir, g_lan.choice.level))
         miss = 1;
@@ -1432,6 +1480,7 @@ int menu_lan_borrow(void)
             g_set.track = i;
     g_set.reverse = o->reverse, g_set.weather = o->weather, g_set.laps = o->laps, g_set.opponents = o->opponents, g_set.strength = o->strength;
     g_set.items = o->items, g_set.damage = o->damage, g_set.nitro = o->nitro, g_set.trees = o->trees, g_set.wait = o->wait, g_set.gravity = o->gravity, g_set.grip = o->grip;
+    g_lan_kind = o->kind, g_lan_fox = 0, g_lan_fox_seat = o->fox, g_lan_races = max(o->races, 1);        /* should this computer become the host */
     g_set.field = o->field, g_set.bykm = g_set.random = g_set.hunt = 0;
     return g_set.track != was || (g_set.reverse ^ back) & 2;
 }

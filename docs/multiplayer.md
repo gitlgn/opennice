@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: M1 to M4 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
+Status: M1 to M4 and M6 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -119,6 +119,19 @@ What it does not protect from:
 * Players trust each other: somebody in the race can claim to be the new host when the line to the old one is broken, and a changed program can drive as it likes, though only its own car.
 * Somebody in the same network can always flood it.
 
+### As built (M6)
+
+* Kinds of race for the LAN, chosen by the host in the lobby: ordinary race, fox hunt, death match; with or without weapons (the death match always has them). The rules are the engine's, as in
+  career.md; the race options carry the kind, so the rollback needed nothing new.
+* Fox hunt: the fox is a player by name or in turn, starts from the first place, everybody else hunts, the computer drivers too. It is caught when it loses the lead for 30 s, is wrecked, or
+  anybody else finishes first.
+* Number of races (the original has it, too): 1 to 20; track, kind and options can change in between. Points by place as in the arcade game (10, 6, 4, 3, 2, 1); own: fox hunt 9 for a fox that
+  escapes and 1 for each hunter, else 5 for each hunter and 1 for the fox. The host adds them up and tells them in the lobby's messages, so they survive a new host; who comes back by name
+  between two races keeps the own points.
+* The end, by the race's own clock and so at the same moment for all: ordinary races 6 s after all players are through, at the latest a minute after the first player or three after the first
+  computer driver has finished (a text counts the last 30 s); the hunt 6 s after it is decided; the death match 6 s after only one drives, or 20 s after the
+  last player is out. Who is out can watch the other cars (C, or X on the gamepad). A host that leaves the race after the own finish hands it over, as when giving up.
+
 ## Connection
 
 GameNetworkingSockets (Valve, BSD-3, v1.6.1 of 2026-10-03, no Steam needed): encryption (AES-GCM-256, Curve25519), resending, connection statistics, simulated bad networks, ICE.
@@ -157,7 +170,7 @@ IP address (a "relay only" switch avoids that).
 | M3 (done) | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
 | M4 (done) | security: proof of the secret, fuzz tests, limits | tests run without findings |
 | M5 (later) | online with invitation code, relay | two different internet connections race |
-| M6 | fox hunting, death match, weapons, several races with points | |
+| M6 (done) | fox hunting, death match, weapons, several races with points | all kinds run through with several programs |
 
 For M2 (the user's wish): take over pictures and options of the original where they make sense, e.g. its multiplayer screens (`Backs\Netzwerk`, `Backs\Netwait`) and the number of races.
 

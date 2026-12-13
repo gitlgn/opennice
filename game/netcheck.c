@@ -4,7 +4,7 @@
  * check sum has to agree, also with a plain run of the decided inputs without any guessing.
  *   <game dir> --check-net track level car,car,... people steps [name=number ...]
  * delay, jitter (ms, one way), loss (percent), cut (s: one computer is off for so long), wait (steps), items, weather,
- * mode (4 = death match), seed, dump (step: memory to files), fma (0: compute
+ * mode (4 = death match, 5 = fox hunt), seed, dump (step: memory to files), fma (0: compute
  * like an older processor; the last line has to stay the same), anew (1: after the cut the last computer has started the
  * program again), gone (s: the host breaks down, 3 s later the one who knows most decides), home (s after that: the old
  * host is there again), spoil (step: the last computer makes a mistake there),
@@ -80,7 +80,7 @@ int net_check(const char *dir, int n, char **arg)
     roll_dump = set[10], roll_spoil = set[15];
     if (!set[11])
         _set_FMA3_enable(0);
-    o.people = (1 << people) - 1, o.laps = 3, o.strength = 80, o.damage = 1, o.items = set[5], o.weather = set[6], o.death = set[7] == 4;
+    o.people = (1 << people) - 1, o.laps = 3, o.strength = 80, o.damage = 1, o.items = set[5], o.weather = set[6], o.death = set[7] == 4, o.hunt = set[7] == 5;
     o.alone = 1, o.seed = (unsigned)set[8] * 7919, g_dice = o.seed | 1;
     if ((what = race_start(dir, &o, NULL)) != NULL)
         return fprintf(stderr, "%s\n", what), 1;

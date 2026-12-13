@@ -1525,6 +1525,8 @@ static int display_key(WPARAM k)                         /* the original's keys 
 #define ALONE (g_event == 1 || g_event == 2 || g_event == 7)
 static char g_hint[80];                                  /* a line for the driver */
 static double g_hint_left;
+static rollback *g_roll;                                 /* a race of several computers is on */
+static double g_after;                                   /* seconds since the player is through */
 static int film_skip(void), film_key(void);
 static int g_films;
 
@@ -1546,8 +1548,11 @@ static void key(HWND h, WPARAM k)
                 g_menu = 1, menu_open(SCREEN_TUNE);
             else
                 snprintf(g_hint, sizeof g_hint, "%s", g_set.german ? "Abstimmung nur im Training oder an der Box" : "Set-up only in training or at the pit"), g_hint_left = 3;
-        } else if (k == VK_RETURN && g_live == 2)
-            results();
+        } else if (k == VK_RETURN && g_live == 2) {
+            if (!g_roll || g_after > 3)                  /* in the heat of the race a button is pressed easily */
+                results();
+        } else if (k == 'C' && g_live == 2 && g_roll)
+            g_follow = (g_follow + 1) % g_rep->ncars;
         return;
     }
     if (display_key(k))
@@ -1685,7 +1690,6 @@ static int g_has_pad;                                    /* a gamepad was used: 
 static int g_nitro;                                      /* 0 no such race, 1 ready, 2 at work */
 static race_input g_pad;                                 /* what the gamepad adds */
 static double g_left;                                    /* time not simulated yet, in steps */
-static double g_after;                                   /* seconds since the player is through */
 static float g_wheel;
 static int g_demo;                                       /* the computer drives the player's car too (--race) */
 
@@ -1850,18 +1854,22 @@ static int still_driving(void)
 
 static int hunt_over(void)                               /* has to finish as the first; out of the race = caught */
 {
-    race_standing fox, me;
+    race_standing fox, me, s;
     float lost, wait;
-    int c = race_hunt(&lost, &wait);
+    int i, c = race_hunt(&lost, &wait);
     if (c < 0)
         return 0;
     race_stand(c, &fox), race_stand(0, &me);
+    if (g_roll)                                          /* several hunters: each of them could be the first */
+        for (i = 0; i < g_rep->ncars; i++)
+            if (i != c)
+                race_stand(i, &s), me.finished |= s.finished;
     return lost >= 30 || fox.wrecked ? 2 : fox.finished ? fox.place == 1 ? 1 : 2 : me.finished ? 2 : 0;
 }
 
 /* ---- races between computers ---- */
 static void act(int what);
-static rollback *g_roll;                                 /* such a race is on */
+static int g_fox_turn = -1;                              /* the seat that was the fox last */
 static int g_lan_round;                                  /* the last one that was loaded */
 static int g_lan_test;                                   /* 1 opens a game by itself, 2 joins one (--lan) */
 
@@ -1905,6 +1913,21 @@ static void lan_seats(race_options *o, int klass, int same)        /* host: seat
         }
     for (c = 0; c < i; c++)
         o->grid[place[c]] = ++n;
+    if (o->hunt) {                                       /* the fox starts from the first place */
+        int kind, fox, races, at;
+        menu_lan_rules(&kind, &fox, &races), fox--;
+        if (fox < 0 || !g_lan.seat[fox].here) {
+            if (g_fox_turn < 0)
+                g_fox_turn = rand() % RACE_CARS;
+            do
+                g_fox_turn = (g_fox_turn + 1) % RACE_CARS;
+            while (!g_lan.seat[g_fox_turn].here);
+            fox = g_fox_turn;
+        }
+        for (at = 0; o->grid[at] != 1; at++)
+            ;
+        o->grid[at] = o->grid[fox], o->grid[fox] = 1;
+    }
 }
 
 static int run_race(race_options o, const menu_level *l);
@@ -1914,7 +1937,10 @@ static void lan_load(void)                               /* everybody: the race 
     race_options o = *lan_race();
     int i, ok;
     const menu_level *l = &g_levels[g_set.track];
-    g_lan_round = g_lan.round, g_event = 0, g_hunt = g_death = g_armed = 0;
+    g_lan_round = g_lan.round, g_event = 0, g_armed = g_hunt_end = 0, g_death = o.death;
+    g_hunt = !o.hunt ? 0 : o.grid[o.seat] == 1 ? 1 : 2;
+    for (int seat = 0; o.hunt && seat < o.ncars; seat++)
+        g_fox_turn = o.grid[seat] == 1 ? seat : g_fox_turn;
     leave_replay();
     if (!g_lan.host)
         menu_lan_borrow();
@@ -1962,7 +1988,7 @@ static void lan_test(void)                               /* --lan open / join: o
             if (lan_cut != (seconds() - began > from && seconds() - began < from + len))
                 lan_cut ^= 1, log_line("lan: test: line %s", lan_cut ? "cut" : "whole again");
         }
-        if (seconds() - began > (getenv("N2_GIVEUP") && (!g_lan.host || atoi(getenv("N2_GIVEUP")) == 3) ? 20 : 65) && (g_lan.host || getenv("N2_GIVEUP"))) {
+        if (seconds() - began > (getenv("N2_GIVEUP") && (!g_lan.host || atoi(getenv("N2_GIVEUP")) == 3) ? 20 : getenv("N2_RACES") ? 1500 : 65) && (g_lan.host || getenv("N2_GIVEUP"))) {
             if (getenv("N2_GIVEUP") && atoi(getenv("N2_GIVEUP")) == 3)
                 g_quit = 1;                              /* as if the window was closed */
             else
@@ -1975,6 +2001,11 @@ static void lan_test(void)                               /* --lan open / join: o
     raced |= g_roll != NULL;
     if (raced && !g_roll) {
         static int wait;
+        if (g_lan.phase == LAN_LOBBY && g_lan.done < g_lan.choice.races) {        /* the next one of the series */
+            g_mark = 1, raced = told = 0, shown = 1;
+            act(MENU_LEAVE);
+            return;
+        }
         if (getenv("N2_GIVEUP") && atoi(getenv("N2_GIVEUP")) == 2) {     /* one more round */
             if (++wait == 1)
                 act(MENU_LEAVE);
@@ -1985,6 +2016,8 @@ static void lan_test(void)                               /* --lan open / join: o
         g_quit = ++wait > 2;
         return;
     }
+    if (getenv("N2_KIND") && g_lan.host)
+        menu_lan_set_rules(atoi(getenv("N2_KIND")), getenv("N2_RACES") ? atoi(getenv("N2_RACES")) : 1);
     if (getenv("N2_WORD") && !menu_lan_word()[0])
         menu_lan_set_word(getenv("N2_WORD"));
     if (g_lan.host && g_lan.phase == LAN_LOBBY && getenv("N2_REMOVE") && g_lan.seat[1].here && !g_roll && ++calm > 4)
@@ -2185,7 +2218,12 @@ static int start_race(void)
     }
     o.laps = ALONE ? g_set.triallaps : menu_laps();
     if (g_lan.phase == LAN_LOBBY && g_lan.host) {        /* goes to everybody; lan_load brings it back */
-        o.hunt = o.death = 0;
+        int kind, fox, races;
+        menu_lan_rules(&kind, &fox, &races);
+        o.hunt = kind == 1, o.death = kind == 2;
+        if (o.death)
+            o.damage = o.items = 1;
+        o.alone |= kind != 0;
         lan_seats(&o, klass, same);
         g_lan.choice.weather = g_set.weather;
         return lan_start(&o);
@@ -2289,9 +2327,20 @@ static void career_result(const race_standing *s, int n)        /* sorted by pla
     log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, skill %d", place[0], out, g_lap_points, g_laps * n, i, g_car_game.money, g_car_game.skill);
 }
 
+static int g_time_up;                                    /* and over for all, not only left by this player */
+static void lan_points(const race_standing *s, int n, int fox, int points[RACE_CARS])         /* sorted by place; lap: which car. points by seat */
+{
+    static const int by[RACE_CARS] = {10, 6, 4, 3, 2, 1, 0, 0};          /* the arcade game's */
+    int i;
+    for (i = 0; i < n && i < RACE_CARS; i++) {
+        int c = s[i].lap, seat = !c ? g_lan.me : c == g_lan.me ? 0 : c;
+        points[seat] = !g_hunt ? by[i] : g_hunt_end == 1 ? c == fox ? 9 : 1 : c == fox ? 1 : 5;
+    }
+}
+
 static void results(void)
 {
-    int together = g_roll != NULL, gave_up = g_given_up;
+    int together = g_roll != NULL, points[RACE_CARS] = {0};
     race_boost(0, 1);
     log_line("race ends");
     race_standing s[RACE_CARS], me;
@@ -2355,6 +2404,13 @@ static void results(void)
     menu_results(r, n, NULL);
     if (hunt[0])
         menu_note(hunt);
+    if (together && g_lan.choice.races > 1) {
+        char text[80];
+        lan_points(s, n, fox, points);
+        snprintf(text, sizeof text, g_set.german ? "Rennen %d von %d:  %d Punkte f\xfcr dich" : "Race %d of %d:  %d points for you",
+                 g_lan.done + (g_lan.phase == LAN_RACING), g_lan.choice.races, points[g_lan.me]);
+        menu_note(text);
+    }
     if (g_new[0])
         menu_note(g_new);
     g_new[0] = 0;
@@ -2375,8 +2431,13 @@ static void results(void)
         roll_sum(g_roll, st.sure / ROLL_RATE * ROLL_RATE, &sum);
         log_line("lan: %d steps, %d decided, apart %x, sum %08x after %d", st.now, st.sure, st.apart, sum, st.sure / ROLL_RATE * ROLL_RATE);
         race_stand(0, &me);
-        if (g_lan.host && gave_up && race_people_left() > !(me.finished || me.wrecked))
+        if (g_lan.host && !g_time_up && race_people_left() > !(me.finished || me.wrecked))
             lan_yield();                                 /* the others go on */
+        else
+            lan_score(points);
+        log_line("lan: race over, hunt %d end %d, death %d; points of this one %d %d %d %d, together %d %d %d %d after %d", g_hunt, g_hunt_end, g_death, points[0], points[1], points[2], points[3],
+                 g_lan.points[0], g_lan.points[1], g_lan.points[2], g_lan.points[3], g_lan.done);
+        g_time_up = 0;
         lan_end_race(), lan_over();
     }
     g_live = 0, g_frame = 0, g_view = VIEW_CHASE;
@@ -2412,6 +2473,36 @@ static race_input lan_test_input(void)                   /* --lan: somebody who 
     if (g_rep->nframes % 90 < 10)
         in.keys |= RACE_FIRE;
     return in;
+}
+
+static int lan_decided(void)                             /* by the race's own clock, so that it is the same moment for all of them */
+{
+    static int round, over, alone, first, any;           /* since which step: decided, nobody left, a player through, a car through; 0 = not yet */
+    roll_state st;
+    race_standing s;
+    int i, now, end, people = race_people_left(), player = 0, car = 0;
+    roll_look(g_roll, &st), now = max(st.now, 1);
+    if (round != g_lan_round || now < over || now < first)
+        round = g_lan_round, over = alone = first = any = 0;
+    for (i = 0; i < g_rep->ncars; i++) {
+        race_stand(i, &s);
+        if (s.finished && !s.wrecked)
+            car = 1, player |= g_lan.seat[!i ? g_lan.me : i == g_lan.me ? 0 : i].here;
+    }
+    over = !(g_hunt ? hunt_over() : g_death ? still_driving() < 2 : !people) ? 0 : over ? over : now;
+    alone = people ? 0 : alone ? alone : now;
+    first = !player ? 0 : first ? first : now, any = !car ? 0 : any ? any : now;
+    if (over)
+        return now > over + 6 * ROLL_RATE;
+    if (g_death)
+        return alone && now > alone + 20 * ROLL_RATE;
+    if (g_hunt)
+        return 0;
+    end = first ? first + 60 * ROLL_RATE : 0;            /* a minute for the others; three after a computer driver */
+    end = any && (!end || any + 180 * ROLL_RATE < end) ? any + 180 * ROLL_RATE : end;
+    if (end && g_live == 1 && end - now < 30 * ROLL_RATE)
+        snprintf(g_hint, sizeof g_hint, g_set.german ? "Das Rennen endet in %d s" : "The race ends in %d s", max(end - now, 0) / ROLL_RATE), g_hint_left = 1;
+    return end && now > end;
 }
 
 static void race_time(double dt)
@@ -2468,14 +2559,16 @@ static void race_time(double dt)
             keep_ghost(s.total);
         if (g_hunt)
             g_hunt_end = hunt_over();
-        if (g_roll ? s.finished || s.wrecked : s.finished || s.wrecked || race_over() || g_hunt_end || (g_death && still_driving() < 2))
+        if (g_roll ? s.finished || s.wrecked || g_hunt_end || (g_death && still_driving() < 2) : s.finished || s.wrecked || race_over() || g_hunt_end || (g_death && still_driving() < 2))
             g_live = 2, g_after = 0;
-    } else if (g_roll) {                                 /* until all are through, a minute at most */
+    } else if (g_roll) {                                 /* until it is decided for all */
         g_after += dt;
-        if (race_people_left() ? g_after > 60 : g_after > 6)
-            going = 0;
+        if (g_hunt)
+            g_hunt_end = hunt_over();
     } else if ((g_after += dt) > 6)
         going = 0;
+    if (g_roll && lan_decided())
+        going = 0, g_time_up = 1;
     if (!going)
         results();
 }
@@ -2875,6 +2968,8 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
             key(h, 'V');
         if (b & ~before & XINPUT_GAMEPAD_A && g_live == 2)
             key(h, VK_RETURN);
+        if (b & ~before & XINPUT_GAMEPAD_X && g_live == 2)
+            key(h, 'C');
         if (b & ~before & XINPUT_GAMEPAD_RIGHT_THUMB)
             g_mark = 1;
         if (b & ~before & XINPUT_GAMEPAD_START)

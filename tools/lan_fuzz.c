@@ -22,6 +22,7 @@
 #define lan_race N(lan_race)
 #define lan_loaded N(lan_loaded)
 #define lan_over N(lan_over)
+#define lan_score N(lan_score)
 #define lan_yield N(lan_yield)
 #define roll_dump N(roll_dump)
 #define roll_spoil N(roll_spoil)

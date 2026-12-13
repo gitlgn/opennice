@@ -219,6 +219,7 @@ static void put_choice(block *m, const lan_choice *c)
 {
     ws(m, c->dir, 12), ws(m, c->level, 12), w(m, c->reverse, 1), w(m, c->weather, 1), w(m, c->laps, 1), w(m, c->opponents, 1), w(m, c->strength, 2);
     w(m, c->items | c->damage << 1 | c->nitro << 2 | c->trees << 3 | c->wait << 4, 1), w(m, c->gravity, 2), w(m, c->grip, 2), w(m, c->field, 1);
+    w(m, c->kind, 1), w(m, c->fox, 1), w(m, c->races, 1);
 }
 static void get_choice(block *m, lan_choice *c)
 {
@@ -227,6 +228,7 @@ static void get_choice(block *m, lan_choice *c)
     c->opponents = within(m, 1, 0, 7), c->strength = within(m, 2, 0, 120), bits = within(m, 1, 0, 31);
     c->items = bits & 1, c->damage = bits >> 1 & 1, c->nitro = bits >> 2 & 1, c->trees = bits >> 3 & 1, c->wait = bits >> 4;
     c->gravity = none_or(m, 2, 100, 300), c->grip = none_or(m, 2, 20, 100), c->field = within(m, 1, 0, 2);
+    c->kind = within(m, 1, 0, 2), c->fox = within(m, 1, 0, RACE_CARS), c->races = within(m, 1, 0, 20);
 }
 static void put_seat(block *m, const lan_seat *s)
 {
@@ -243,7 +245,7 @@ static void put_race(block *m, const race_options *o)
     int c;
     ws(m, o->track, 12), ws(m, o->level, 12), w(m, o->weather, 1), w(m, o->laps, 1), w(m, o->strength, 2), w(m, o->ncars, 1), w(m, o->people, 1);
     w(m, o->damage | o->items << 1 | o->reversed << 2 | o->mirrored << 3 | o->nitro << 4 | o->trees << 5 | o->realistic << 6 | o->alone << 7, 1);
-    w(m, o->gravity, 2), w(m, o->grip, 2), w(m, o->seed, 4);
+    w(m, o->gravity, 2), w(m, o->grip, 2), w(m, o->seed, 4), w(m, o->hunt ? 1 : o->death ? 2 : 0, 1);
     for (c = 0; c < o->ncars; c++)
         ws(m, o->car[c].car, 12), w(m, o->car[c].paint, 1), w(m, o->grid[c], 1), w(m, o->gears_by_hand[c] | o->pedals_apart[c] << 1, 1), ws(m, o->name[c], LAN_NAME);
 }
@@ -255,7 +257,7 @@ static void get_race(block *m, race_options *o)
     rs(m, o->track, 12, 1), rs(m, o->level, 12, 1), o->weather = within(m, 1, 0, 7), o->laps = within(m, 1, 1, 99), o->strength = within(m, 2, 0, 120);
     o->ncars = within(m, 1, 2, RACE_CARS), o->people = within(m, 1, 1, (1 << o->ncars) - 1), bits = (int)rd(m, 1);
     o->damage = bits & 1, o->items = bits >> 1 & 1, o->reversed = bits >> 2 & 1, o->mirrored = bits >> 3 & 1, o->nitro = bits >> 4 & 1, o->trees = bits >> 5 & 1;
-    o->realistic = bits >> 6 & 1, o->alone = bits >> 7 & 1, o->gravity = none_or(m, 2, 100, 300), o->grip = none_or(m, 2, 20, 100), o->seed = rd(m, 4);
+    o->realistic = bits >> 6 & 1, o->alone = bits >> 7 & 1, o->gravity = none_or(m, 2, 100, 300), o->grip = none_or(m, 2, 20, 100), o->seed = rd(m, 4), bits = within(m, 1, 0, 2), o->hunt = bits == 1, o->death = bits == 2;
     for (c = 0; c < o->ncars; c++) {
         rs(m, name, 12, 1), snprintf(o->car[c].car, sizeof o->car[c].car, "%s", name), o->car[c].paint = within(m, 1, 0, 255);
         o->grid[c] = within(m, 1, 1, o->ncars), grids |= 1 << o->grid[c], bits = within(m, 1, 0, 3), o->gears_by_hand[c] = bits & 1, o->pedals_apart[c] = bits >> 1;
@@ -378,6 +380,10 @@ static void knock(block *m, const struct sockaddr_in *from, rollback *r)
         refuse(from, why);
         return;
     }
+    if (g_lan.done && (gi = was_here(s.name)) >= 0 && !g_lan.seat[gi].here)
+        c = gi;                                          /* between two races of a series: the points are kept */
+    else
+        g_lan.points[c] = 0;
     s.here = 1, s.ready = 0, g_lan.seat[c] = s;
     g_peer[c].at = *from, g_peer[c].l = l, g_peer[c].heard = g_now;
     log_line("lan: somebody takes seat %d", c);
@@ -607,9 +613,12 @@ static void client_hears(block *m, int kind, seal_link *l, const struct sockaddr
         int phase = within(m, 1, LAN_LOBBY, LAN_RACING), me = within(m, 1, 0, RACE_CARS - 1), round = within(m, 2, 0, 0xffff), here = within(m, 1, 0, 255), silent = (int)rd(m, 1);
         int boss = within(m, 1, 0, RACE_CARS - 1), term = (int)rd(m, 2), base = (int)rd(m, 4);
         unsigned secret = rd(m, 4);
+        int done = within(m, 1, 0, 20), points[RACE_CARS];
         struct sockaddr_in at[RACE_CARS];
         static unsigned char pub[RACE_CARS][SEAL_PUB];
         memset(s, 0, sizeof s), memset(&o, 0, sizeof o), memset(at, 0, sizeof at);
+        for (c = 0; c < RACE_CARS; c++)
+            points[c] = (int)rd(m, 2);
         get_choice(m, &ch);
         for (c = 0; c < RACE_CARS; c++)
             if (here >> c & 1)
@@ -642,6 +651,7 @@ static void client_hears(block *m, int kind, seal_link *l, const struct sockaddr
             follow(r, boss, term, g_lan.host || term != g_term + 1 || !r || st.sure > base);
             g_host.l = l;
         }
+        g_lan.done = done, memcpy(g_lan.points, points, sizeof points);
         g_host.at = *from, g_host.heard = g_now, g_lan.boss = boss, g_term = term, g_secret = secret, g_left = 0;
         for (c = 0; c < RACE_CARS; c++)
             if (c == boss)
@@ -739,7 +749,9 @@ void lan_pump(double now, rollback *r)
             if (g_lan.seat[n].here && n != g_lan.me && g_peer[n].at.sin_port) {
                 int local = ntohl(g_peer[n].at.sin_addr.s_addr) >> 24 == 127;
                 begin_sealed(&m, M_LOBBY), w(&m, g_lan.phase, 1), w(&m, n, 1), w(&m, g_lan.round, 2), w(&m, here, 1), w(&m, silent, 1);
-                w(&m, g_lan.me, 1), w(&m, g_term, 2), w(&m, g_base, 4), w(&m, g_secret, 4);
+                w(&m, g_lan.me, 1), w(&m, g_term, 2), w(&m, g_base, 4), w(&m, g_secret, 4), w(&m, g_lan.done, 1);
+                for (c = 0; c < RACE_CARS; c++)
+                    w(&m, g_lan.points[c], 2);
                 put_choice(&m, &g_lan.choice);
                 for (c = 0; c < RACE_CARS; c++)
                     if (g_lan.seat[c].here)
@@ -889,6 +901,16 @@ static void tell(int kind)                               /* only a courtesy: sil
                 begin_sealed(&m, kind), send_sealed(&m, g_lan.host ? &g_peer[c] : &g_host);
 }
 
+void lan_score(const int points[RACE_CARS])
+{
+    int c;
+    if (!g_lan.host || g_lan.phase != LAN_RACING)
+        return;
+    for (c = 0; c < RACE_CARS; c++)
+        g_lan.points[c] = min(g_lan.points[c] + points[c], 0xffff);
+    g_lan.done = min(g_lan.done + 1, 20);
+}
+
 void lan_yield(void)
 {
     if (!g_lan.host || g_lan.phase != LAN_RACING)
@@ -918,6 +940,8 @@ int lan_start(const race_options *o)
     for (c = 0; c < RACE_CARS; c++)
         if (g_lan.seat[c].here && (g_lan.seat[c].missing || (c != g_lan.me && !g_lan.seat[c].ready)))
             return 0;
+    if (g_lan.done >= g_lan.choice.races)
+        g_lan.done = 0, memset(g_lan.points, 0, sizeof g_lan.points);
     g_race = *o, g_race.people = 0, g_lan.bad = NULL;
     for (c = 0; c < RACE_CARS; c++)
         g_race.people |= g_lan.seat[c].here << c;

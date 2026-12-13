@@ -77,6 +77,8 @@ void menu_results(const menu_result *r, int n, const char *problem);     /* for 
 int  menu_typing(void);                                  /* letters go into a name: menu_char */
 void menu_char(int c);
 void menu_arcade(void);                                  /* track, car and conditions as the arcade game allows them */
+void menu_lan_set_rules(int kind, int races);
+void menu_lan_rules(int *kind, int *fox, int *races);    /* host: what is raced; fox: 0 in turn, else seat + 1 */
 int  menu_lan_game(void);                                /* which of lan_games was chosen */
 void menu_lan_set_word(const char *word);
 const char *menu_lan_word(void);                         /* the password typed, "" = none */

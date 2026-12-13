@@ -14,7 +14,7 @@
 #include "rollback.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
-#define LAN_PROTO 3
+#define LAN_PROTO 4
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
@@ -22,6 +22,7 @@ enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
 typedef struct {                         /* what the host chooses; as in menu_settings */
     char dir[12], level[12];
     int reverse, weather, laps, opponents, strength, items, damage, nitro, trees, wait, gravity, grip, field;
+    int kind, fox, races;                /* 0 ordinary race, 1 fox hunt, 2 death match; the fox: 0 in turn, else seat + 1; races whose points are added up */
 } lan_choice;
 
 typedef struct {
@@ -39,6 +40,7 @@ typedef struct {
     int round;                           /* number of the race that is loaded or runs */
     lan_choice choice;
     lan_seat seat[RACE_CARS];
+    int done, points[RACE_CARS];         /* races of the series that are over; by seat */
     const char *bad;                     /* why it ended or did not begin: "english|german", NULL = nothing */
     char who[LAN_NAME + 2];              /* whom that concerns */
 } lan_state;
@@ -59,6 +61,7 @@ int lan_start(const race_options *o);    /* host: everybody loads this race */
 const race_options *lan_race(void);      /* the race to load now (phase LAN_LOADING); seat and wishes are filled in */
 void lan_loaded(const char *problem);    /* it was loaded, or not */
 void lan_over(void);                     /* host: back to the lobby */
+void lan_score(const int points[RACE_CARS]);     /* host: one more race of the series is over */
 void lan_yield(void);                    /* host: gives up, the others go on with another host */
 extern int lan_cut;                      /* for tests: the line is dead */
 #endif
