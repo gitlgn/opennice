@@ -112,6 +112,8 @@ void career_save(void)
             fprintf(f, ";%d", c->wear[k]);
         fputc('\n', f);
     }
+    if (g->special)
+        fprintf(f, "S;%d;%s;%s;%d\n", g->special, g->where.dir, g->where.level, g->where.weather);
     fputs("E\n", f);
     i = ferror(f);
     if (fclose(f) || i)
@@ -157,7 +159,9 @@ int career_load(const char *file, const char *dir)
                 good = good && in(c->part[k], 0, 5);
             for (k = 0; k < 12; k++)
                 good = good && in(w[k], 0, 100);
-        } else if (*line == 'E')
+        } else if (*line == 'S')
+            good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys")) && in(g.where.weather, 0, 7);
+        else if (*line == 'E')
             end = d == 8 && r == g.races && cls == 2;
         else
             good = 0;
@@ -382,6 +386,59 @@ int career_sign(int n)
     return 1;
 }
 
+/* ---- special races: cars of other classes, lent for the race ---- */
+int career_special(char *name, int size, int *klass)
+{
+    int r = g_car_game.special - 1;
+    if (r < 0)
+        return 0;
+    *klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
+    table_text("SpecialTrophys", r, "Rennmodus", name, size);
+    return (int)table_number("SpecialTrophys", r, "RennPraemien");
+}
+
+static void offer(void)                                  /* own rule: every second race a new one, in place of the original's calendar */
+{
+    career_game *g = &g_car_game;
+    int r, i, n = table_rows("SpecialTrophys"), tries, klass, was = g->special;
+    g->special = 0;
+    for (tries = 0; tries < 50 && n && g_nlevels && !g->special; tries++) {
+        r = rand() % n, klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
+        for (i = 0; i < g_ncars; i++)
+            if (g_cars[i].klass == klass && (r + 1 != was || n == 1))
+                g->special = r + 1;
+    }
+    i = rand() % (g_nlevels ? g_nlevels : 1);
+    if (g->special)
+        snprintf(g->where.dir, sizeof g->where.dir, "%s", g_levels[i].dir), snprintf(g->where.level, sizeof g->where.level, "%s", g_levels[i].level), g->where.weather = rand() % 3 ? 0 : rand() % 8;
+}
+
+static void place_clip(int p, int out)
+{
+    char clip[16];
+    if (out)
+        career_clip(out == 1 ? "Wrecked" : "RAbbruch");
+    else {
+        if (rand() & 1)
+            snprintf(clip, sizeof clip, p < 4 ? "RPlatz%d" : p < 6 ? "RPlatz45" : p < 8 ? "RPlatz67" : "RPlatz8", p);
+        else
+            snprintf(clip, sizeof clip, p < 4 ? "Sieger%d" : "Looser", p);
+        career_clip(clip);
+    }
+}
+
+void career_special_done(int p, int laps, int out)
+{
+    static const int part[8] = {11, 7, 5, 4, 3, 2, 1, 1};                  /* 0x4892b4, of 34 */
+    char s[96], a[24], name[40];
+    int klass, won = (int)(career_special(name, sizeof name, &klass) * (laps / 3.0) * (out == 2 ? 0 : part[p - 1]) / 34);
+    g_car_game.money += won, g_car_game.special = 0, g_career_nnews = 0;
+    snprintf(s, sizeof s, T("%s: place %d, prize money %s $", "%s: Platz %d, Preisgeld %s $"), name, p, career_money(a, won));
+    news(s);
+    place_clip(p, out);
+    career_save();
+}
+
 /* ---- after the race ---- */
 static void season_end(career_class *c)
 {
@@ -429,7 +486,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     career_game *g = &g_car_game;
     career_class *c = &g->c[g_class];
     career_car *m = career_mine();
-    char s[96], a[24], clip[16];
+    char s[96], a[24];
     int k, p = place[0], won;
     double pot = constant(prize[g_class]) / (g->races + constant("RENNENPLUS")) * laps / 3 * constant(factor[c->league]);
     g_career_nnews = 0;
@@ -454,15 +511,9 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     }
     g->skill += p == 1 ? 10 : p < 4 ? 4 : p > 5 ? -8 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
     g->skill = g->skill < 0 ? 0 : g->skill > 100 ? 100 : g->skill;
-    if (out)
-        career_clip(out == 1 ? "Wrecked" : "RAbbruch");
-    else {
-        if (rand() & 1)
-            snprintf(clip, sizeof clip, p < 4 ? "RPlatz%d" : p < 6 ? "RPlatz45" : p < 8 ? "RPlatz67" : "RPlatz8", p);
-        else
-            snprintf(clip, sizeof clip, p < 4 ? "Sieger%d" : "Looser", p);
-        career_clip(clip);
-    }
+    place_clip(p, out);
+    if (c->next & 1)
+        offer();
     if (++c->next >= g->races)
         season_end(c), season(g_class);
     career_save();

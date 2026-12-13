@@ -1817,6 +1817,14 @@ static int start_race(void)
         if (!career_mine())
             return 0;
     }
+    if (g_event == 5) {                                  /* any car of the class, lent */
+        klass = menu_special(), l = &g_levels[g_set.track];
+        for (i = k = 0; i < g_ncars; i++)
+            if (klass && g_cars[i].klass == klass && rand() % ++k == 0)
+                g_set.car = i, g_set.paint = 0;
+        if (!k)
+            return 0;
+    }
     if (g_event == 3)
         menu_arcade(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
     if (g_set.random && g_event < 3)
@@ -1869,6 +1877,17 @@ static int start_race(void)
         g_lap_points = g_lap_seen = 0;
         log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, g_car_game.races, g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
     }
+    if (g_event == 5) {
+        for (k = 0, o.ncars = 8; k < 8; k++) {
+            do
+                i = k ? rand() % g_ncars : g_set.car;
+            while (g_cars[i].klass != klass);
+            snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
+            o.car[k].paint = menu_paint(i, k ? rand() % menu_paints(i) : 0), o.grid[k] = k ? k : 8;
+        }
+        o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength();
+        log_line("career: special race of class %d", klass);
+    }
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
     if (!show_track(l->dir, chosen_level()))
@@ -1895,7 +1914,7 @@ static int start_race(void)
     r->sky = g_set.weather + 1;
     g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
     g_nitro = o.nitro;
-    g_counts = (!g_demo || g_check) && g_event != 4 && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    g_counts = (!g_demo || g_check) && g_event < 4 && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
@@ -1967,6 +1986,11 @@ static void results(void)
         arcade_result(s);
     if (g_event == 4 && n == 8)
         career_result(s);
+    for (i = 0; g_event == 5 && i < n; i++)
+        if (s[i].lap == 0) {
+            career_special_done(g_given_up ? n : i + 1, g_laps, g_given_up ? 2 : s[i].wrecked), menu_after_career();
+            log_line("career: special race, place %d, money %d", i + 1, g_car_game.money);
+        }
     g_given_up = 0;
     for (i = 0; i < n; i++) {
         n2d_car *c = &g_car[s[i].lap].info;
@@ -1981,7 +2005,7 @@ static void results(void)
         menu_note(g_new);
     g_new[0] = 0;
     for (i = 0; i < n; i++)
-        if (g_set.adapt && g_event != 4 && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
+        if (g_set.adapt && g_event < 4 && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
             char text[80];
             int now = race_adapt(g_set.strength);
             snprintf(text, sizeof text, now == g_set.strength ? (g_set.german ? "Gegnerst\xe4rke bleibt %d %%" : "Opponents stay at %d %%")
@@ -2211,8 +2235,9 @@ static void act(int what)                                /* what a menu entry as
         break;
     }
     case MENU_ARCRACE: g_event = 3, start_race(); break;
-    case MENU_PLACES: menu_open(g_event == 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
+    case MENU_PLACES: menu_open(g_event >= 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
     case MENU_CARNEW: menu_new_career(); menu_open(SCREEN_CAREER), menu_scene(); break;
+    case MENU_SPECIAL: g_event = 5, start_race(); break;
     case MENU_CARRACE: g_event = 4, start_race(); break;
     case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_ARCADE: menu_open(SCREEN_ARCADE), menu_scene(); break;
@@ -2854,7 +2879,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--arcade")) arcade = atoi(a);
-        else if (!strcmp(o, "--event")) g_event = atoi(a) % 5;
+        else if (!strcmp(o, "--event")) g_event = atoi(a) % 6;
         else if (!strcmp(o, "--clip")) clip = a;
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;

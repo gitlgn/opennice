@@ -779,6 +779,20 @@ void menu_career(void)
         g_set.car = k, g_set.paint = m->paint < menu_paints(k) ? m->paint : 0;
 }
 
+int menu_special(void)
+{
+    char name[40];
+    const career_race *r = &g_car_game.where;
+    int i, klass = 0;
+    if (!career_special(name, sizeof name, &klass))
+        return 0;
+    for (i = 0; i < g_nlevels; i++)
+        if (!strcmp(g_levels[i].dir, r->dir) && !strcmp(g_levels[i].level, r->level))
+            g_set.track = i;
+    g_set.weather = r->weather, g_set.random = g_set.reverse = 0;
+    return klass;
+}
+
 void menu_new_career(void) { career_new(g_new_races); }
 void menu_after_career(void) { g_after_career = 1; }
 
@@ -830,6 +844,10 @@ static void career_rows(void)
         go(T("Buy a car", "Auto kaufen"), SCREEN_DEALER, T("Without a car of this class there is no race", "Ohne Auto dieser Klasse gibt es kein Rennen"));
     if (m)
         go(T("Car dealer", "Autohaus"), SCREEN_DEALER, T("Buy another car", "Ein weiteres Auto kaufen"));
+    if ((k = career_special(text, 40, &keys)) > 0) {
+        go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
+        snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
+    }
     go("Sponsor", SCREEN_SPONSOR, T("Pays for good places", "Zahlt f\xfcr gute Pl\xe4tze"));
     if (g_car_game.sponsor >= 0) {
         career_sponsor s;

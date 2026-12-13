@@ -19,6 +19,8 @@ typedef struct {
     career_class c[3];                                   /* Premium, Classic, Bonsai */
     int ncar;
     career_car car[16];
+    int special;                                         /* a special race on offer: row of SpecialTrophys + 1, 0 = none */
+    career_race where;                                   /* its track */
 } career_game;
 typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
 
@@ -51,6 +53,8 @@ int  career_strength(void);
 int  career_standing(int driver);                        /* from 1 */
 /* the race is over: places from 1, names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);
+int  career_special(char *name, int size, int *klass);   /* the prize money of the race on offer, 0 = none */
+void career_special_done(int place, int laps, int out);
 void career_clip(const char *group);                     /* one of EddiDB's group, or a file if it has a dot */
 void career_answer(const char *name);                    /* Eddi's clip of a message (table Requester) */
 int  career_next_clip(char *path, int size);             /* 1 = this one is to be shown now */

@@ -45,4 +45,6 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   not repaired goes into the next race.
 * Own numbers: price of the nitro (5 % of the car), how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
   cars, when the sponsor's bonus is due (final place and share of good races).
+* Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
+  by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
 * Missing: knock-out, race series, fox hunting, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
