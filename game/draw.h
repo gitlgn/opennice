@@ -16,7 +16,7 @@ enum {
     DRAW_BILLBOARD   /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
 };
 enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */,
-       SHINE_LAMP /* fully lit at night */ };
+       SHINE_LAMP /* fully lit at night */, SHINE_PAVED = -2 /* gets shiny when wet */, SHINE_SOIL = -1 /* only dark */ };
 typedef struct { float pos[3], normal[3], uv[2], color[3], a, b, light, kind, shine; } draw_vertex;
 
 typedef struct draw_mesh draw_mesh;
@@ -51,6 +51,7 @@ void draw_light(int shadows, int corners, int glow);
 /* before draw_begin, once per frame: draw everything that throws a shadow after each call that returns 1 */
 int  draw_cast_sun(const draw_view *v, int map);         /* 0 .. DRAW_SUNS - 1 */
 int  draw_cast_lamp(const draw_view *v, int lamp);       /* 0 .. DRAW_BEAMS - 1; without the lamp's own car */
+int  draw_cast_roof(const draw_view *v);                 /* from straight above: no rain under what is drawn now */
 void draw_cast_end(void);
 void draw_begin(const draw_view *v);
 void draw_corners(void);                                 /* after everything solid, before the sky */
@@ -62,9 +63,15 @@ void draw_reflection(int tex);                           /* picture for SHINE_RE
 /* darkens what is behind: triangles with pos, uv and b = strength */
 void draw_shadow(const draw_vertex *v, int nv, int tex);
 /* see-through triangles, far to near, after the sky: pos, uv, color; a = strength, b = 1 adds light (else it covers,
- * the shape being the picture's alpha); tex -1 = plain */
+ * the shape being the picture's alpha); tex -1 = plain; light 1 = rain and snow, hidden under roofs (draw_cast_roof),
+ * 2 = smoke, soft where it touches something */
 void draw_glow(const draw_vertex *v, int nv, int tex);
 void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behind everything solid: call it after all meshes */
+/* a wet road: draws the ground again as a mirror for what the picture holds so far (after the sky and the lamps, before smoke
+ * and rain); time moves the rings of the drops */
+void draw_wet(const draw_mesh *ground, float strength, float time);
+/* reflections in the lens: pos x, y as for draw_ui; they fade as the place `at` in the world is covered */
+void draw_lens(const draw_view *v, const float at[3], const draw_vertex *q, int nv, int tex);
 void draw_finish(void);                                  /* scene to the window's size; then draw_ui, then draw_present */
 /* flat triangles over the scene: pos x, y from -1, -1 (bottom left) to 1, 1, uv, color, a */
 void draw_ui(const draw_vertex *v, int nv, int tex);

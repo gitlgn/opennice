@@ -13,6 +13,7 @@ typedef struct {
     int map, mirror, names, arrows, wear, display;                     /* in the race; display: all of it */
     int shadows, corners, glow;                          /* modern light; shadows: off, normal, fine */
     int rumble;                                          /* strength of the gamepad's motors in percent */
+    int wet, flares;                                     /* shiny road in the rain, reflections in the lens */
 } menu_settings;
 extern menu_settings g_set;
 

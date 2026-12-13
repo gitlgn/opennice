@@ -151,6 +151,7 @@ static car_model g_car[16];
 
 enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD };
 static int g_view, g_follow;
+static int g_w, g_h;
 static int g_cast;                                       /* what throws shadows is drawn: 1 sun, 2 + car for its lamps */
 static int g_mirror;                                     /* the scene is drawn for the rear-view mirror */
 static int g_menu, g_play;                               /* menu open; a replay or ride is running */
@@ -217,9 +218,28 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
     }
 }
 
+/* hard ground by the track's table of surfaces (lines name,value,...; the first value is above 0 for asphalt and concrete),
+ * and paving stones, which some tracks list with 0 */
+static int paved(const char *table, const char *name)
+{
+    size_t n = strlen(name);
+    const char *tail = n > 8 ? name + n - 8 : name, *p = table;
+    if (!_strnicmp(tail, "lt_stein", 8) || !_strnicmp(tail, "strasse", 7) || !_strnicmp(tail, "asphalt", 7))
+        return 1;
+    while (p && *p) {
+        size_t w;
+        p += strspn(p, "\r\n\" ");
+        w = strcspn(p, ",\r\n");
+        if (p[w] == ',' && (n = w > 8 ? 8 : w) == strlen(tail) && !_strnicmp(p + w - n, tail, n))
+            return atof(p + w + 1) > 0;
+        p += strcspn(p, "\r\n");
+    }
+    return 0;
+}
+
 static int load_track(const char *track, const char *level)
 {
-    char path[160];
+    char path[160], *ground;
     n2d_level *l = n2d_level_load(track, level);
     n2d_mesh **mesh, *sky;
     tris t = {0};
@@ -227,18 +247,20 @@ static int load_track(const char *track, const char *level)
     if (!l)
         return 0;
     g_level = l;
+    snprintf(path, sizeof path, "%s\\TXExtra.txt", track);
+    ground = (char *)n2d_load(path, NULL);
     for (i = 0; i < l->nfaces; i++) {
         const n2d_poly *p = &l->face[i];
         draw_vertex c[4];
         tri r;
-        int bad = 0;
+        int bad = 0, shine = p->tex >= 0 && paved(ground, l->tex[p->tex].name) ? SHINE_PAVED : SHINE_SOIL;
         for (k = 0; k < p->n; k++) {
             const n2d_vert *s = &l->vert[p->c[k].vert];
             memcpy(c[k].pos, s->pos, 12);
             memcpy(c[k].normal, p->normal, 12);
             c[k].uv[0] = p->c[k].u, c[k].uv[1] = p->c[k].v;
             color565(p->color, c[k].color);
-            c[k].a = p->a, c[k].b = p->b, c[k].light = s->light, c[k].shine = SHINE_NONE;
+            c[k].a = p->a, c[k].b = p->b, c[k].light = s->light, c[k].shine = (float)shine;
             c[k].kind = (float)(p->flags & 0x100 ? DRAW_BAKED : DRAW_FLAT);
             bad |= s->pos[0] != s->pos[0];               /* unused vertex slots are NaN */
         }
@@ -257,6 +279,7 @@ static int load_track(const char *track, const char *level)
         }
     }
     printf("%s: %d triangles (%d wound against their normal), %d road points\n", level, t.n, flipped, l->nroad);
+    free(ground);
     g_ground = tris_mesh(&t);
     if ((mesh = calloc((size_t)l->nobi + 1, sizeof *mesh)) == NULL)
         return 0;
@@ -465,19 +488,20 @@ static void draw_cars(const draw_view *v, double frame)
 }
 
 /* ---- race conditions and effects (docs/renderer.md) ---- */
-enum { DAY, NIGHT, RAIN, SNOW, FOG, EVENING, MORNING, WEATHERS };
-static const char *const weather_name[WEATHERS] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
+enum { DAY, NIGHT, RAIN, SNOW, FOG, EVENING, MORNING, RAINY_NIGHT, WEATHERS };
+static const char *const weather_name[WEATHERS] = {"day", "night", "rain", "snow", "fog", "evening", "morning", "rainynight"};
+static int raining(void) { return g_set.weather == RAIN || g_set.weather == RAINY_NIGHT; }
 static int g_flare_tex;
 
 static void load_weapons(void);
 static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee57 */
 {
-    static const float shade[WEATHERS] = {1, 0.6f, 0.35f, 0.45f, 0.2f, 1, 0.8f};     /* own choice: under clouds they are faint */
-    static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f};
+    static const float shade[WEATHERS] = {1, 0.6f, 0.35f, 0.45f, 0.2f, 1, 0.8f, 0.3f};     /* own choice: under clouds they are faint */
+    static const float fog[WEATHERS] = {0, 0, 0.00015f, 0.0004f, 0.0008f, 0, 0.0002f, 0.00015f};
     static const float high[3] = {-100, 120, -60}, low[3] = {-100, 60, -60};
     static const float white[3] = {1, 1, 1}, warm[3] = {1, 186 / 255.0f, 128 / 255.0f}, dark[3] = {0.10f, 0.10f, 0.14f};
     int k, dusk = g_set.weather == EVENING || g_set.weather == MORNING;
-    v->night = g_set.weather == NIGHT;
+    v->night = g_set.weather == NIGHT || g_set.weather == RAINY_NIGHT;
     v->shade = shade[g_set.weather];
     v->sun_scale = 1.25f, v->ambient = v->night ? 0.015f : 0.15f;
     memcpy(v->sun, dusk ? low : high, 12);
@@ -486,7 +510,7 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
     memcpy(v->sky, v->night ? dark : v->tint, 12);
     v->fog_density = fog[g_set.weather];
     for (k = 0; k < 3; k++)
-        v->fog_color[k] = 0.5f * v->tint[k];
+        v->fog_color[k] = (v->night ? 0.03f : 0.5f) * v->tint[k];
 }
 
 typedef struct { draw_vertex *v; int n, cap; } quads;
@@ -645,6 +669,8 @@ static void clouds_and_sparks(const draw_view *v, double frame, double now)
         if (depth_of(v, p) > v->znear)
             sprite(&g_cover, v, p, c->size / (0.2f + 0.8f * left), c->angle + age * c->spin, puff, col, left, 0);
     }
+    for (i = 0; i < g_cover.n; i++)                      /* smoke: soft edges on the ground */
+        g_cover.v[i].light = 2;
     f = (int)frame < g_rep->nframes ? (int)frame : g_rep->nframes - 1;
     for (i = g_rep->spark_at[f]; i < g_rep->spark_at[f + 1]; i++) {         /* 0x4111c0: a star with a tail */
         const n2d_spark *s = &g_rep->spark[i];
@@ -788,10 +814,11 @@ static void fall(const draw_view *v, double now, const float *speed)
 {
     static const float flake[2][4] = {{0.1914f, 0.5f, 0.375f, 0.6836f}, {0.3828f, 0.5078f, 0.5664f, 0.6914f}}, plain[4] = {0};
     static const float grey[3] = {0.75f, 0.78f, 0.82f}, white[3] = {1, 1, 1};
-    const int rain = g_set.weather == RAIN, count = rain ? 2500 : 4000;
+    const int rain = raining(), count = rain ? 2500 : 4000;
     const float box = rain ? 240.0f : 300.0f, down = rain ? 220.0f : 22.0f, dim = v->night ? 0.2f : 1;
     float dir[3] = {-speed[0], -speed[1] - down, -speed[2]};
     uint32_t seed = 12345;
+    const int lines = g_lines.n, flakes = g_cover.n;
     int i, k;
     unit(dir);
     for (i = 0; i < count; i++) {
@@ -821,6 +848,10 @@ static void fall(const draw_view *v, double now, const float *speed)
         }
         quad(&g_lines, q, plain, grey, 0.35f * dim * fminf(1, 2 - 2 * d / box), 0);
     }
+    for (i = lines; i < g_lines.n; i++)                  /* none of it under a roof */
+        g_lines.v[i].light = 1;
+    for (i = flakes; i < g_cover.n; i++)
+        g_cover.v[i].light = 1;
 }
 
 static void sun_star(const draw_view *v)                 /* 0x411e60, only the star; hidden by the depth test */
@@ -834,6 +865,42 @@ static void sun_star(const draw_view *v)                 /* 0x411e60, only the s
         p[k] = v->eye[k] + v->sun[k] * 30000;
     if (depth_of(v, p) > 0)
         sprite(&g_shine, v, p, 7000, 0, uv, v->tint, 0.8f, 1);
+}
+
+/* reflections in the lens between the sun and the middle of the picture, table 0x46c020: place (0 = sun, 1 = middle), strength,
+ * half size in 1/1024 of the width at 4:3, part of the picture, colour; the first one is the star above */
+static void lens(const draw_view *v)
+{
+    static const struct { float at, k, size; int part; float color[3]; } ring[9] = {
+        {2.9f, 1, 336, 1, {1, 1, 1}}, {-0.4f, 0.12f, 160, 3, {1, 1, 1}}, {1.9f, 0.15f, 48, 4, {1, 0.5f, 0}}, {0.45f, 0.1f, 48, 3, {0, 0, 1}},
+        {0.4f, 0.15f, 30, 3, {0, 0.1f, 1}}, {1.2f, 0.3f, 42, 2, {0, 1, 0.5f}}, {0.7f, 1, 8, 5, {0, 1, 0.7f}}, {0.3f, 1, 6, 5, {1, 1, 1}},
+        {1.6f, 1, 10, 5, {1, 0.9f, 0.2f}}};
+    static const float part[6][4] = {{0, 0.5f, 0.4961f, 0.9961f}, {0.5f, 0, 0.9961f, 0.4961f}, {0.75f, 0.75f, 0.9961f, 0.9961f},
+        {0.5f, 0.5f, 0.7461f, 0.7461f}, {0.75f, 0.5f, 0.9961f, 0.7461f}, {0.5f, 0.75f, 0.75f, 0.9961f}};
+    static const int corner[6] = {0, 1, 2, 0, 2, 3};
+    draw_vertex q[54];
+    float p[3], x = 0, y = 0, z, wide = (float)g_w / g_h;
+    int i, k, n = 0;
+    if (!g_set.flares || g_mirror || v->night || v->fog_density > 0)
+        return;
+    for (k = 0; k < 3; k++)
+        p[k] = v->eye[k] + v->sun[k] * 30000, x += v->sun[k] * v->right[k], y += v->sun[k] * v->up[k];
+    if ((z = depth_of(v, p) / 30000) < 0.05f)
+        return;
+    x /= z * v->tan_y * wide, y /= z * v->tan_y;
+    if (fabsf(x) > 1 || fabsf(y) > 1)
+        return;
+    memset(q, 0, sizeof q);
+    for (i = 0; i < 9; i++) {
+        const float h = ring[i].size * 8 / 3 / 1024, *u = part[ring[i].part];
+        for (k = 0; k < 6; k++, n++) {
+            int c = corner[k], r = c == 1 || c == 2, low = c > 1;
+            q[n].pos[0] = x * (1 - ring[i].at) + (r ? h : -h) / wide, q[n].pos[1] = y * (1 - ring[i].at) + (low ? -h : h);
+            q[n].uv[0] = u[r ? 2 : 0], q[n].uv[1] = u[low ? 3 : 1], q[n].a = ring[i].k;
+            memcpy(q[n].color, ring[i].color, 12);
+        }
+    }
+    draw_lens(v, p, q, n, g_flare_tex);
 }
 
 /* ---- camera ---- */
@@ -1033,6 +1100,10 @@ static void shadows(draw_view *v, double frame)          /* once per picture, al
     for (i = k = 0; v->night && g_rep && i < g_rep->ncars && k < v->nlamps; i++)
         if (g_car[i].info.lights[3] != 0 && draw_cast_lamp(v, k++))
             cast(v, frame, 2 + i);
+    if ((raining() || g_set.weather == SNOW) && draw_cast_roof(v)) {
+        draw_mesh_draw(g_ground, NULL);
+        draw_mesh_draw(g_things, NULL);
+    }
     draw_cast_end();
 }
 
@@ -1040,7 +1111,7 @@ static void draw_scene(draw_view *v, double frame)
 {
     double now = replay_time(frame);
     float speed[3] = {0};
-    int k;
+    int k, wet = raining() && g_set.wet && !g_mirror;
     conditions(v);
     lamps(v, frame);
     if (v->night && g_view == VIEW_RIDE && v->nlamps < DRAW_LAMPS) {        /* the camera has headlights of its own */
@@ -1068,7 +1139,11 @@ static void draw_scene(draw_view *v, double frame)
         clouds_and_sparks(v, frame, now);
         car_glows(v, frame);
     }
-    if (g_set.weather == RAIN || g_set.weather == SNOW)
+    if (wet) {                                           /* the lamps first: the road shows them too */
+        draw_glow(g_shine.v, g_shine.n, g_flare_tex);
+        draw_wet(g_ground, 1, (float)fmod(g_rep ? now : frame / 8, 1000));
+    }
+    if (raining() || g_set.weather == SNOW)
         fall(v, g_rep ? now : frame / 8, speed);
     draw_glow(g_floor.v, g_floor.n, g_shadow_tex);
     draw_glow(g_cover.v, g_cover.n, g_shadow_tex);
@@ -1076,12 +1151,13 @@ static void draw_scene(draw_view *v, double frame)
     draw_glow(g_spark.v, g_spark.n, g_shadow_tex);
     draw_glow(g_fire.v, g_fire.n, g_fire_tex);
     draw_glow(g_bolt.v, g_bolt.n, g_bolt_tex);
-    draw_glow(g_shine.v, g_shine.n, g_flare_tex);
+    if (!wet)
+        draw_glow(g_shine.v, g_shine.n, g_flare_tex);
+    lens(v);
     draw_finish();
 }
 
 /* ---- map, mirror, names, arrows (docs/renderer.md "Displays") ---- */
-static int g_w, g_h;
 static int g_map = -1, g_display_tex = -1, g_arrow_tex = -1;
 static float g_map_mid[2], g_map_scale;                  /* world x, z of its middle; picture widths per unit */
 static int g_arrow;
@@ -1443,7 +1519,7 @@ static void volumes(void)
 
 static int start_race(void)
 {
-    static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0};     /* fog, evening, morning are only light */
+    static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
     const menu_level *l = &g_levels[g_set.track];
     race_options o = {0};
     n2d_replay *r;
@@ -2131,7 +2207,7 @@ int main(int argc, char **argv)
             for (g_set.weather = 0; g_set.weather < WEATHERS && strcmp(a, weather_name[g_set.weather]); g_set.weather++)
                 ;
             if (g_set.weather == WEATHERS) {
-                fprintf(stderr, "--weather: day, night, rain, snow, fog, evening or morning\n");
+                fprintf(stderr, "--weather: day, night, rain, snow, fog, evening, morning or rainynight\n");
                 return 2;
             }
         } else if (!strcmp(o, "--view")) g_view = atoi(a);

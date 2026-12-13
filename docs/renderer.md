@@ -182,6 +182,26 @@ for pictures `--light N` (shadows + 4 corners + 8 glow). With all of it off the 
 
 Time per frame, four cars at 2560x1440 with all displays: 3.5 ms off, 3.8 normal, 4.8 fine, 5.3 fine at night.
 
+## Rain, smoke and the sun
+
+Own additions; settings `wetroad` and `lensflares`.
+
+* Wet road (`draw_wet`): in the rain the ground is drawn a second time as a mirror. Each pixel follows its mirrored ray through the
+  depth picture (30 growing steps, 5 halvings) and takes what it meets from smaller copies of the picture: rougher = more blurred. Rays that
+  meet nothing take the sky. Only what is on the screen can be mirrored. Strength 0.07 + 0.93 (1 - cos)^3.2, puddles from two noises fixed to the
+  ground, rings of drops near the eye, the ground itself darker. Not in the rear-view mirror.
+* What shines: textures whose first value in `TXExtra.txt` is above 0 (asphalt 80, concrete 40, stones 60) and paving stones (Egypt lists them with
+  0); everything else only gets darker. Checked under the road points of all 12 tracks with that table.
+* Roofs (`draw_cast_roof`): a depth picture from straight above, 1400 units wide, 1024 texels. Under tunnels, bridges and stands the road stays dry and no rain
+  or snow is seen. The original does this by road points (`#TUNN`), only for the camera as a whole.
+* Conditions "rainy night" (`--weather rainynight`): picture of rain and night together; the race uses the original's rain.
+* Smoke fades out towards what it touches (within 9 units) instead of being cut by the road.
+* Lens reflections (0x411e60, table 0x46c020, ten entries of 20 bytes: place between the sun (0) and the middle of the picture (1), strength, size, part
+  of `flare`, colour; parts at 0x46c150). The original counts bright points around the sun in the finished picture; here 36 looks at the depth.
+  By day and in the evening. Sizes taken as half sizes in 1/1024 of a 4:3 picture's width (read from the code, no picture to compare with).
+
+Time per frame, four cars at 2560x1440, normal shadows: day 4.5 ms, rain 6.0, rainy night 5.9.
+
 ## Rules taken from the original
 
 Addresses: n2_arc German 1.0.4. *Checked* = original code run in `tools/x86emu.py` against the
@@ -258,7 +278,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 
 ## Not there yet
 
-Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, no rain in tunnels, lens reflections of the sun, flames, wet road, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
+Career, arcade game, time attack, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, saving the race just driven as a file, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
 (12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);

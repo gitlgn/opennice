@@ -37,7 +37,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Original | Status |
 |---|---|
 | Laps or distance | laps only |
-| Day, night, rain, snow, or a random one of those allowed | yes, without the random choice; fog, evening and morning are new |
+| Day, night, rain, snow, or a random one of those allowed | yes, without the random choice; fog, evening, morning and rainy night are new |
 | Nitro boosters for all | no |
 | Warm-up | no |
 | Gravity and grip | engine, fixed at the defaults |

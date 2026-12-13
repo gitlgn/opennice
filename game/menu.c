@@ -5,6 +5,7 @@
 #include "menu.h"
 #include "draw.h"
 #include "audio.h"
+#include "data.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <io.h>
@@ -13,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 1, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1};
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars;
@@ -22,16 +23,16 @@ char g_game_dir[260];
 /* ---- settings file ---- */
 static char g_file[300];
 static const struct { const char *name; int *value, min, max; } setting[] = {
-    {"track", &g_set.track, 0, 999}, {"car", &g_set.car, 0, 999}, {"paint", &g_set.paint, 0, 15}, {"weather", &g_set.weather, 0, 6},
+    {"track", &g_set.track, 0, 999}, {"car", &g_set.car, 0, 999}, {"paint", &g_set.paint, 0, 15}, {"weather", &g_set.weather, 0, 7},
     {"laps", &g_set.laps, 1, 24}, {"opponents", &g_set.opponents, 0, 7}, {"strength", &g_set.strength, 20, 120},
     {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
-    {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menusounds", &g_set.sounds, 0, 1},
+    {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menuvolume", &g_set.sounds, 0, 100},
     {"german", &g_set.german, 0, 1}, {"manualgears", &g_set.manual, 0, 1},
     {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
     {"announcer", &g_set.speaker, 0, 1}, {"music", &g_set.music, 0, 100},
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
-    {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100},
+    {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -351,9 +352,9 @@ static void percent(const char *label, int *v, const char *help)
 }
 static void weather(void)
 {
-    static const char *const en[] = {"day", "night", "rain", "snow", "fog", "evening", "morning"};
-    static const char *const de[] = {"Tag", "Nacht", "Regen", "Schnee", "Nebel", "Abend", "Morgen"};
-    snprintf(value(T("Conditions", "Bedingungen"), &g_set.weather, 0, 6, 1, MENU_LOOK, T("Time of day and weather", "Tageszeit und Wetter"))->shown, 64, "%s",
+    static const char *const en[] = {"day", "night", "rain", "snow", "fog", "evening", "morning", "rainy night"};
+    static const char *const de[] = {"Tag", "Nacht", "Regen", "Schnee", "Nebel", "Abend", "Morgen", "Regennacht"};
+    snprintf(value(T("Conditions", "Bedingungen"), &g_set.weather, 0, 7, 1, MENU_LOOK, T("Time of day and weather", "Tageszeit und Wetter"))->shown, 64, "%s",
              T(en, de)[g_set.weather]);
 }
 
@@ -447,6 +448,8 @@ static void build(void)
                  64, "%s", g_set.shadows > 1 ? T("fine", "fein") : g_set.shadows ? T("normal", "normal") : T("as in 1998", "wie 1998"));
         onoff(T("Dark corners", "Dunkle Ecken"), &g_set.corners, MENU_PICTURE, T("Less light where things meet", "Weniger Licht, wo Dinge aneinandersto\xdf" "en"));
         onoff(T("Glow", "Lichtschein"), &g_set.glow, MENU_PICTURE, T("Around lamps, sun and explosions", "Um Lampen, Sonne und Explosionen"));
+        onoff(T("Wet road", "Nasse Stra\xdf" "e"), &g_set.wet, MENU_PICTURE, T("The road mirrors in the rain", "Die Stra\xdf" "e spiegelt bei Regen"));
+        onoff(T("Lens reflections", "Linsenreflexe"), &g_set.flares, MENU_PICTURE, T("When the camera looks into the sun", "Wenn die Kamera in die Sonne schaut"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
                        T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
                  64, "%d %%", g_set.scale * 25);
@@ -462,8 +465,8 @@ static void build(void)
         percent(T("Other cars", "Andere Autos"), &g_set.others, T("Their engines compared with your own", "Ihre Motoren im Vergleich zum eigenen"));
         percent(T("Surroundings", "Umgebung"), &g_set.track_sounds, T("Birds, water, spectators", "V\xf6gel, Wasser, Zuschauer"));
         percent(T("Music", "Musik"), &g_set.music, T("The tracks in the game's Music folder, in the race", "Die Titel im Ordner Music des Spiels, im Rennen"));
+        percent(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, "");
         onoff(T("Announcements", "Ansagen"), &g_set.speaker, MENU_SOUND, T("Radio messages on position and damage", "Funkspr\xfc" "che zu Platz und Schaden"));
-        onoff(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, 0, "");
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_DISPLAY:
@@ -542,10 +545,36 @@ static void show_focus(void)
 
 static void noise(const char *name)
 {
+    static uint8_t *now;                                 /* stays until the next one: it is played from here */
+    uint8_t *b;
     char path[300];
+    size_t n, i, bits = 8;
     snprintf(path, sizeof path, "%s\\FE_Sound\\%s.wav", g_game_dir, name);
-    if (g_set.sounds)
-        PlaySoundA(path, NULL, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    if (!g_set.sounds || (b = n2d_load_file(path, &n)) == NULL)
+        return;
+    for (i = 12; i + 8 <= n;) {                          /* the volume goes into the samples, Windows has none for this */
+        uint32_t size;
+        memcpy(&size, b + i + 4, 4);
+        size = size > n - i - 8 ? (uint32_t)(n - i - 8) : size;
+        if (!memcmp(b + i, "fmt ", 4) && size >= 16)
+            bits = b[i + 8 + 14];
+        else if (!memcmp(b + i, "data", 4)) {
+            uint8_t *s = b + i + 8;
+            size_t k;
+            for (k = 0; bits == 8 && k < size; k++)
+                s[k] = (uint8_t)(128 + (s[k] - 128) * g_set.sounds / 100);
+            for (k = 0; bits == 16 && k + 1 < size; k += 2) {
+                int16_t v;
+                memcpy(&v, s + k, 2), v = (int16_t)(v * g_set.sounds / 100), memcpy(s + k, &v, 2);
+            }
+            break;
+        }
+        i += 8 + size + (size & 1);
+    }
+    PlaySoundA(NULL, NULL, 0);
+    free(now);
+    now = b;
+    PlaySoundA((const char *)b, NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
 static void enter(int screen, int at)
