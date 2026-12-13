@@ -1951,12 +1951,22 @@ static void lan_test(void)                               /* --lan open / join: o
         roll_look(g_roll, &st);
         if (st.sure / 600 > told && roll_sum(g_roll, st.sure / 600 * 600, &sum))
             told = st.sure / 600, c = audio_busy(&played), log_line("lan: sum %08x after %d, apart %x, again %d, behind %d, people %x, %d voices of %d", sum, told * 600, st.apart, st.again, st.behind, st.people, c, played);
-        if (st.now > 1200 && shown < 2)
-            shown = 2, g_mark = 1;
+        if ((st.now > 1200 && shown < 2) || (shown < 3 && (g_lan.broken > 4 || st.back > 20)))
+            shown = shown < 2 && st.now > 1200 ? 2 : 3, g_mark = 1;
         if (!raced)
             began = seconds(), roll_dump = getenv("N2_DUMP") ? atoi(getenv("N2_DUMP")) : 0;
-        if (seconds() - began > (g_lan.host || !getenv("N2_GIVEUP") ? 65 : 20) && (g_lan.host || getenv("N2_GIVEUP")))
-            act(MENU_GIVEUP);
+        if (getenv("N2_CUT")) {                          /* from,for: seconds without a line */
+            int from = 0, len = 0;
+            sscanf(getenv("N2_CUT"), "%d,%d", &from, &len);
+            if (lan_cut != (seconds() - began > from && seconds() - began < from + len))
+                lan_cut ^= 1, log_line("lan: test: line %s", lan_cut ? "cut" : "whole again");
+        }
+        if (seconds() - began > (getenv("N2_GIVEUP") && (!g_lan.host || atoi(getenv("N2_GIVEUP")) == 3) ? 20 : 65) && (g_lan.host || getenv("N2_GIVEUP"))) {
+            if (getenv("N2_GIVEUP") && atoi(getenv("N2_GIVEUP")) == 3)
+                g_quit = 1;                              /* as if the window was closed */
+            else
+                act(MENU_GIVEUP);
+        }
     }
     if (seconds() < at)
         return;
@@ -1984,7 +1994,7 @@ static void lan_test(void)                               /* --lan open / join: o
     }
     else if (g_lan.phase == LAN_LOBBY && !g_roll) {
         for (c = 0; c < RACE_CARS; c++)
-            n += g_lan.seat[c].here, ready &= !c || !g_lan.seat[c].here || g_lan.seat[c].ready;
+            n += g_lan.seat[c].here, ready &= c == g_lan.boss || !g_lan.seat[c].here || g_lan.seat[c].ready;
         if (g_lan.host && n >= want && ready)
             act(MENU_LANRACE);
         else if (!g_lan.host)
@@ -2276,7 +2286,7 @@ static void career_result(const race_standing *s, int n)        /* sorted by pla
 
 static void results(void)
 {
-    int together = g_roll != NULL;
+    int together = g_roll != NULL, gave_up = g_given_up;
     race_boost(0, 1);
     log_line("race ends");
     race_standing s[RACE_CARS], me;
@@ -2359,6 +2369,9 @@ static void results(void)
         unsigned sum = 0;
         roll_sum(g_roll, st.sure / ROLL_RATE * ROLL_RATE, &sum);
         log_line("lan: %d steps, %d decided, apart %x, sum %08x after %d", st.now, st.sure, st.apart, sum, st.sure / ROLL_RATE * ROLL_RATE);
+        race_stand(0, &me);
+        if (g_lan.host && gave_up && race_people_left() > !(me.finished || me.wrecked))
+            lan_yield();                                 /* the others go on */
         lan_end_race(), lan_over();
     }
     g_live = 0, g_frame = 0, g_view = VIEW_CHASE;
@@ -2407,13 +2420,17 @@ static void race_time(double dt)
     for (; n > 0 && going; n--) {
         race_input in = driver_input(1.0 / RACE_RATE);
         if (g_roll) {                                    /* together: begins when all have loaded, stops for nobody */
+            roll_state st;
             if (g_menu)
                 memset(&in, 0, sizeof in);
             if (g_lan_test)
                 in = lan_test_input();
             if (g_lan.phase != LAN_RACING)
                 continue;
-            going = roll_tick(g_roll, &in), race_listen(), lan_post(g_roll);
+            going = roll_tick(g_roll, &in), roll_look(g_roll, &st);
+            if (!st.back)                            /* not in fast motion */
+                race_listen();
+            lan_post(g_roll);
         } else
             going = race_step(&in);
         if (ALONE && g_live == 1 && !race_error())
@@ -2431,6 +2448,8 @@ static void race_time(double dt)
         g_behind[i] = g_behind[i] == 0 ? p.rot[6 + i] : g_behind[i] + (p.rot[6 + i] - g_behind[i]) * t;
     if (race_error()) {
         log_line("race broke off: %s", race_error());
+        if (g_roll)
+            lan_end_race(), lan_yield();
         menu_results(NULL, 0, race_error());
         menu_scene(), g_menu = 1, menu_open(SCREEN_FAILED);
         return;
@@ -2461,6 +2480,7 @@ static void dashboard(void)
     char text[80];
     race_standing s;
     menu_dash d = {0};
+    roll_state way;
     race_stand(0, &s);
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
@@ -2479,6 +2499,10 @@ static void dashboard(void)
         snprintf(text, sizeof text, "%s", s.wrecked ? (g_set.german ? "Ausgeschaltet!" : "You are out!") : (g_set.german ? "Du hast \xfc" "berlebt!" : "You have survived!"));
     else if (g_roll && g_lan.phase != LAN_RACING)
         snprintf(text, sizeof text, "%s", g_set.german ? "Warte auf die anderen ..." : "Waiting for the others ...");
+    else if (g_roll && g_lan.broken)
+        snprintf(text, sizeof text, "%s", g_set.german ? "Verbindung unterbrochen ..." : "Connection lost ...");
+    else if (g_roll && (roll_look(g_roll, &way), way.back))
+        snprintf(text, sizeof text, g_set.german ? "Zur\xfc" "ck ins Rennen ...  %d %%" : "Back into the race ...  %d %%", way.back);
     else if (g_live == 2)
         snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : ALONE ? (g_set.german ? "Ziel!" : "Finish!") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
     else

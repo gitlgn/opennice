@@ -5,7 +5,9 @@
  *   <game dir> --check-net track level car,car,... people steps [name=number ...]
  * delay, jitter (ms, one way), loss (percent), cut (s: one computer is off for so long), wait (steps), items, weather,
  * mode (4 = death match), seed, dump (step: memory to files), fma (0: compute
- * like an older processor; the last line has to stay the same),
+ * like an older processor; the last line has to stay the same), anew (1: after the cut the last computer has started the
+ * program again), gone (s: the host breaks down, 3 s later the one who knows most decides), home (s after that: the old
+ * host is there again), spoil (step: the last computer makes a mistake there),
  * garbage (percent: damaged copies on top; then only "no crash" counts). */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
@@ -56,8 +58,8 @@ int net_check(const char *dir, int n, char **arg)
     race_options o = {0};
     rollback *r[RACE_CARS] = {0};
     race_kept *start;
-    int set[12] = {60, 20, 5, 0, 15, 1, 0, 0, 1, 0, 0, 1}, people, steps, t, c, i, k, bad = 0, most = 0, size = 0, letters = 0, sent = 0, refused = 0, worst = 0;
-    static const char *const name[12] = {"delay", "jitter", "loss", "cut", "wait", "items", "weather", "mode", "seed", "garbage", "dump", "fma"};
+    int set[16] = {60, 20, 5, 0, 15, 1, 0, 0, 1, 0, 0, 1}, lead = 0, people, steps, t, c, i, k, bad = 0, most = 0, size = 0, letters = 0, sent = 0, refused = 0, worst = 0;
+    static const char *const name[16] = {"delay", "jitter", "loss", "cut", "wait", "items", "weather", "mode", "seed", "garbage", "dump", "fma", "anew", "gone", "home", "spoil"};
     static unsigned sums[4096][RACE_CARS];
     static race_hand (*log)[RACE_CARS];
     static short *who;
@@ -70,12 +72,12 @@ int net_check(const char *dir, int n, char **arg)
         snprintf(o.car[o.ncars].car, sizeof o.car[0].car, "%s", s), o.grid[o.ncars] = o.ncars + 1, o.gears_by_hand[o.ncars] = o.ncars & 1;
     people = atoi(arg[3]), steps = atoi(arg[4]);
     for (i = 5; i < n; i++)
-        for (k = 0; k < 12; k++)
+        for (k = 0; k < 16; k++)
             if (!strncmp(arg[i], name[k], strlen(name[k])) && arg[i][strlen(name[k])] == '=')
                 set[k] = atoi(arg[i] + strlen(name[k]) + 1);
     if (people < 2 || people > o.ncars || steps < 60 || steps / ROLL_RATE >= 4096)
         return fprintf(stderr, "2 people at least, and as many cars\n"), 1;
-    roll_dump = set[10];
+    roll_dump = set[10], roll_spoil = set[15];
     if (!set[11])
         _set_FMA3_enable(0);
     o.people = (1 << people) - 1, o.laps = 3, o.strength = 80, o.damage = 1, o.items = set[5], o.weather = set[6], o.death = set[7] == 4;
@@ -96,17 +98,41 @@ int net_check(const char *dir, int n, char **arg)
         int done = 1;
         for (i = 0; i < LINES; i++)                      /* the post arrives */
             if (g_mail[i].due && g_mail[i].due <= t) {
-                if (!roll_read(r[g_mail[i].to], g_mail[i].from, g_mail[i].data, g_mail[i].size))
+                if (g_mail[i].from != lead && g_mail[i].to != lead)
+                    ;
+                else if (!roll_read(r[g_mail[i].to], g_mail[i].from, g_mail[i].data, g_mail[i].size))
                     refused++;
                 g_mail[i].due = 0;
             }
+        if (set[13] && t == 60 * set[13] + 180) {        /* who knows most? */
+            for (c = 1, lead = 0; c < people; c++) {
+                roll_look(r[c], &st);
+                if (!lead || st.sure > i)
+                    lead = c, i = st.sure;
+            }
+            for (c = 1; c < people; c++)
+                c == lead ? roll_lead(r[c]) : roll_follow(r[c], 0);
+            for (k = i; k < steps; k++)
+                who[k] = 0;
+            printf("computer %d decides from step %d on\n", lead, i);
+        }
+        if (set[13] && set[14] && t == 60 * (set[13] + set[14]) + 180)
+            roll_follow(r[0], 1);
+        if (set[12] && t == 600 + 60 * set[3]) {         /* a new program: knows nothing */
+            roll_close(r[people - 1]), race_back(start);
+            if ((r[people - 1] = roll_open(0, people - 1, o.people, set[4])) == NULL)
+                return 1;
+            roll_return(r[lead], people - 1);
+        }
         for (c = 0; c < people; c++) {
             unsigned char m[ROLL_MESSAGE];
-            int off = c == people - 1 && t > 600 && t < 600 + 60 * set[3];
+            int off = (c == people - 1 && t > 600 && t < 600 + 60 * set[3]) || (set[13] && !c && t > 60 * set[13] && (!set[14] || t < 60 * (set[13] + set[14]) + 180));
             double ms;
             race_input in = driver(c, t);
-            if (off)                                     /* even its program stands still */
+            if (off) {                                   /* even its program stands still */
+                done &= set[13] && !c && !set[14];
                 continue;
+            }
             QueryPerformanceCounter(&a);
             if (!roll_tick(r[c], &in))
                 return fprintf(stderr, "computer %d broke off: %s\n", c, race_error() ? race_error() : "no memory"), 1;
@@ -117,13 +143,20 @@ int net_check(const char *dir, int n, char **arg)
             if (t > 300 && !set[3] && c && abs(st.behind) > worst)
                 worst = abs(st.behind);
             for (k = st.sure / ROLL_RATE; k > 0 && k > st.sure / ROLL_RATE - 8; k--)
-                if (!sums[k][c])
+                if (k < 4096)
                     roll_sum(r[c], k * ROLL_RATE, &sums[k][c]);
-            for (k = (st.sure < steps ? st.sure : steps) - 1; !c && k >= 0 && !who[k]; k--)
-                who[k] = (short)(roll_decided(r[0], k, log[k]) | 0x100);
+            for (k = (st.sure < steps ? st.sure : steps) - 1; c == lead && k >= 0 && !who[k]; k--)
+                who[k] = (short)(roll_decided(r[c], k, log[k]) | 0x100);
             done &= st.sure >= steps;
-            for (i = c ? 0 : 1; i < (c ? 1 : people); i++) {     /* clients to the host, the host to everybody */
-                int len = roll_write(r[c], i, m), delay = (set[0] + (set[1] ? (int)(dice() % (unsigned)(2 * set[1] + 1)) - set[1] : 0)) * 60 / 1000;
+            for (i = 0; i < people; i++) {               /* clients to the host, the host to everybody */
+                int len, old = 0, delay;
+                if (i == c || (c != lead && i != lead))
+                    continue;
+              more:
+                len = old ? roll_history(r[c], i, m) : roll_write(r[c], i, m);
+                if (!len)
+                    continue;
+                delay = (set[0] + (set[1] ? (int)(dice() % (unsigned)(2 * set[1] + 1)) - set[1] : 0)) * 60 / 1000;
                 letters++, sent += len, size = len > size ? len : size;
                 if (!chance(set[2]))
                     post(t, c, i, m, len, delay < 0 ? 0 : delay);
@@ -134,6 +167,9 @@ int net_check(const char *dir, int n, char **arg)
                         m[dice() % (unsigned)len] = (unsigned char)dice();
                     post(t, c, i, m, chance(50) ? len : 1 + (int)(dice() % (unsigned)len), 1);
                 }
+                old = 1;
+                if (c == lead)
+                    goto more;
             }
         }
         if (done)
@@ -142,8 +178,8 @@ int net_check(const char *dir, int n, char **arg)
     for (c = 0; c < people; c++) {
         roll_state st;
         roll_look(r[c], &st);
-        printf("computer %d: present %d, decided %d, people %x, behind %d, apart %x%s\n", c, st.now, st.sure, st.people, st.behind, st.apart, st.lost ? ", lost" : "");
-        bad |= st.sure < steps || st.apart;
+        printf("computer %d: present %d, decided %d, people %x, behind %d, apart %x, %d times from the start\n", c, st.now, st.sure, st.people, st.behind, st.apart, st.again_all);
+        bad |= (c || !set[13] || set[14]) && (st.sure < steps || st.apart || st.back);
     }
     printf("%d ticks, %.2f ms a computer and tick, longest %.1f ms, at most %d steps computed again, clock off by at most %d steps\n", t, all / (t + 1.0) / people, slow, most, worst);
     printf("%d messages, %d bytes each, the longest %d, %d refused, kept race %d KB\n", letters, sent / (letters ? letters : 1), size, refused, (int)(race_kept_size(start = race_keep(start)) / 1024));

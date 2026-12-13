@@ -14,14 +14,24 @@
 
 #define ROOM   1400
 #define HEAD   9                         /* "N2L1", kind, token */
-enum { M_LOOK = 1, M_HERE, M_JOIN, M_NO, M_LOBBY, M_ME, M_ROLL, M_LEAVE };
-enum { NO_FULL = 1, NO_RACING, NO_VERSION };
+enum { M_LOOK = 1, M_HERE, M_JOIN, M_NO, M_LOBBY, M_ME, M_ROLL, M_LEAVE, M_HEIR, M_ALIVE, M_YIELD };
+enum { NO_FULL = 1, NO_RACING, NO_VERSION, NO_FILES };
 #define GONE_LOBBY 8.0
 #define GONE_RACE  34.0
+#define GONE_HOST  25.0                  /* so long a client in a race waits for a host, old or new */
+#define HEIR_ASKS  3.0                   /* s of silence: looks who else has lost the host */
+#define HEIR_LEADS 6.0                   /* then one of those takes over */
+#define HEIR_ALONE 12.0                  /* nobody else there */
 
 lan_state g_lan;
-static SOCKET g_sock = INVALID_SOCKET;
-static struct { struct sockaddr_in at; unsigned token; double heard; } g_peer[RACE_CARS];     /* host: by seat; client: [0] */
+int lan_cut;
+static SOCKET g_sock = INVALID_SOCKET, g_door = INVALID_SOCKET;         /* door: a client that became host answers there, too */
+typedef struct { struct sockaddr_in at; unsigned token; double heard; } peer;
+static peer g_peer[RACE_CARS], g_host;                   /* by seat; client: the host, g_peer only for its loss */
+static struct { double heard; int sure; } g_heir[RACE_CARS];
+static unsigned g_secret;                                /* of this race, known to all in it */
+static int g_term, g_base, g_left;                       /* how many hosts there were; decided steps when this one began; the host said goodbye */
+static double g_alive;                                   /* somebody still hears the host */
 static struct { lan_game game; struct sockaddr_in at; double heard; } g_found[16];
 static int g_nfound, g_wish, g_up;
 static double g_now, g_next, g_since;
@@ -71,10 +81,35 @@ static int home_address(const struct sockaddr_in *a)     /* private networks onl
 }
 static void post(const block *m, const struct sockaddr_in *to)
 {
-    if (g_sock != INVALID_SOCKET && home_address(to))
+    if (g_sock != INVALID_SOCKET && home_address(to) && !lan_cut)
         sendto(g_sock, (const char *)m->b, m->n, 0, (const struct sockaddr *)to, sizeof *to);
 }
 static unsigned chance(void) { unsigned v = 1; rand_s(&v); return v; }
+
+static int bind_door(SOCKET s)                           /* where those who look for games ask */
+{
+    struct sockaddr_in a = {0};
+    BOOL alone = TRUE;
+    int i;
+    a.sin_family = AF_INET, a.sin_addr.s_addr = INADDR_ANY;
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&alone, sizeof alone);
+    for (i = 0; i < 4; i++) {
+        a.sin_port = htons((u_short)(LAN_PORT + i));
+        if (!bind(s, (struct sockaddr *)&a, sizeof a))
+            return 1;
+    }
+    return 0;
+}
+
+static void open_door(void)
+{
+    u_long on = 1;
+    if (g_door != INVALID_SOCKET || (g_door = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)) == INVALID_SOCKET)
+        return;
+    ioctlsocket(g_door, FIONBIO, &on);
+    if (!bind_door(g_door))
+        closesocket(g_door), g_door = INVALID_SOCKET;
+}
 
 static int open_socket(int server)
 {
@@ -83,7 +118,6 @@ static int open_socket(int server)
     BOOL yes = TRUE;
     DWORD got;
     BOOL no = FALSE;
-    int i;
     if (!g_up) {
         WSADATA d;
         if (WSAStartup(MAKEWORD(2, 2), &d))
@@ -98,13 +132,8 @@ static int open_socket(int server)
     setsockopt(g_sock, SOL_SOCKET, SO_BROADCAST, (const char *)&yes, sizeof yes);
     WSAIoctl(g_sock, _WSAIOW(IOC_VENDOR, 12), &no, sizeof no, NULL, 0, &got, NULL, NULL);    /* SIO_UDP_CONNRESET: nobody there is no error */
     a.sin_family = AF_INET, a.sin_addr.s_addr = INADDR_ANY;
-    for (i = 0; i < (server ? 4 : 1); i++) {
-        BOOL alone = TRUE;
-        setsockopt(g_sock, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&alone, sizeof alone);
-        a.sin_port = htons((u_short)(server ? LAN_PORT + i : 0));
-        if (!bind(g_sock, (struct sockaddr *)&a, sizeof a))
-            return 1;
-    }
+    if (server ? bind_door(g_sock) : !bind(g_sock, (struct sockaddr *)&a, sizeof a))
+        return 1;
     closesocket(g_sock), g_sock = INVALID_SOCKET;
     return 0;
 }
@@ -198,12 +227,37 @@ static void empty_seat(int c, const char *why)
     memset(&g_lan.seat[c], 0, sizeof g_lan.seat[c]), memset(&g_peer[c], 0, sizeof g_peer[c]);
 }
 
+static unsigned pass(int c) { unsigned v = (g_secret ^ (unsigned)(c + 1) * 0x9e3779b1u) * 0x85ebca6bu; v ^= v >> 13; return v ? v : 1; }
+
+static int racing(const rollback *r) { return r && g_lan.phase == LAN_RACING; }
+
+static int was_here(const char *name)                    /* the seat this player left in the race that is on; -2 = not gone yet, it seems */
+{
+    int c, soon = -1;
+    for (c = 0; c < g_race.ncars; c++) {
+        char second[LAN_NAME + 2];
+        snprintf(second, sizeof second, "%.13s %d", name, c + 1);
+        if (c != g_lan.me && g_race.people >> c & 1 && (!strcmp(name, g_race.name[c]) || !strcmp(second, g_race.name[c]))) {
+            if (!g_lan.seat[c].here || g_now - g_peer[c].heard > 2)
+                return c;
+            soon = -2;
+        }
+    }
+    return soon;
+}
+
 static int seat_of(const struct sockaddr_in *at, unsigned token)
 {
     int c;
-    for (c = 1; c < RACE_CARS; c++)
-        if (g_lan.seat[c].here && g_peer[c].token == token && g_peer[c].at.sin_addr.s_addr == at->sin_addr.s_addr && g_peer[c].at.sin_port == at->sin_port)
+    for (c = 0; c < RACE_CARS; c++)
+        if (c != g_lan.me && g_lan.seat[c].here && token && g_peer[c].token == token) {
+            if (g_peer[c].at.sin_addr.s_addr == at->sin_addr.s_addr && g_peer[c].at.sin_port == at->sin_port)
+                return c;
+            if (g_lan.phase != LAN_RACING)
+                return -1;
+            g_peer[c].at = *at;                          /* back with another address, the token is proof enough */
             return c;
+        }
     return -1;
 }
 
@@ -225,7 +279,16 @@ static void host_hears(block *m, int kind, unsigned token, const struct sockaddr
         get_seat(m, &s);
         if (m->bad || m->at != m->n || !token || (c = seat_of(from, token)) > 0)
             return;                                      /* is in already: the lobby's messages tell it */
-        for (c = 1; c < RACE_CARS && g_lan.seat[c].here; c++)
+        if (racing(r) && proto == LAN_PROTO && sim == RACE_SIM && (c = was_here(s.name)) != -1) {
+            if (c < 0)
+                return;                                  /* asks again */
+            s.here = 1, s.ready = s.loaded = 0, strcpy(s.name, g_race.name[c]), g_lan.seat[c] = s;
+            g_peer[c].at = *from, g_peer[c].token = token, g_peer[c].heard = g_now;
+            roll_return(r, c);
+            log_line("lan: seat %d comes back", c);
+            return;
+        }
+        for (c = 0; c < RACE_CARS && (g_lan.seat[c].here || c == g_lan.me); c++)
             ;
         why = proto != LAN_PROTO || sim != RACE_SIM ? NO_VERSION : g_lan.phase != LAN_LOBBY ? NO_RACING : c == RACE_CARS ? NO_FULL : 0;
         if (why) {
@@ -244,12 +307,13 @@ static void host_hears(block *m, int kind, unsigned token, const struct sockaddr
         return;
     }
     if (kind == M_ROLL) {
-        if (r && g_lan.phase == LAN_RACING && roll_read(r, c, m->b + m->at, m->n - m->at))
+        if (racing(r) && g_lan.seat[c].loaded == g_lan.round && roll_read(r, c, m->b + m->at, m->n - m->at))
             g_peer[c].heard = g_now;
         return;
     }
     if (kind == M_ME) {
         lan_seat s = {0};
+        int had = g_lan.seat[c].loaded;
         get_seat(m, &s);
         s.files.program = rd(m, 4), s.files.track = rd(m, 4), s.files.types = rd(m, 4);
         for (n = 0; n < RACE_CARS; n++)
@@ -263,34 +327,38 @@ static void host_hears(block *m, int kind, unsigned token, const struct sockaddr
                 break;
             }
         s.here = 1, g_lan.seat[c] = s, g_peer[c].heard = g_now;
+        if (racing(r) && had != g_lan.round && s.loaded == g_lan.round && memcmp(&s.files, &g_lan.seat[g_lan.me].files, sizeof s.files)) {
+            begin(&a, M_NO, token), w(&a, NO_FILES, 1), post(&a, from);
+            empty_seat(c, "other files");
+        }
     }
 }
 
 static void host_thinks(void)
 {
     int c, n, all = 1;
-    for (c = 1; c < RACE_CARS; c++)
-        if (g_lan.seat[c].here) {
+    for (c = 0; c < RACE_CARS; c++)
+        if (g_lan.seat[c].here && c != g_lan.me) {
             g_lan.seat[c].silent = (int)(g_now - g_peer[c].heard);
-            if (g_now - g_peer[c].heard > (g_lan.phase == LAN_LOBBY ? GONE_LOBBY : GONE_RACE))
+            if (g_lan.phase != LAN_RACING && g_now - g_peer[c].heard > (g_lan.phase == LAN_LOBBY ? GONE_LOBBY : GONE_RACE))
                 empty_seat(c, "silent");
         }
     if (g_lan.phase != LAN_LOADING)
         return;
-    if (g_lan.seat[0].loaded == g_lan.round && !g_lan.seat[0].files.program) {
-        strcpy(g_lan.who, g_lan.seat[0].name), g_lan.bad = "could not load the race|konnte das Rennen nicht laden";
+    if (g_lan.seat[g_lan.me].loaded == g_lan.round && !g_lan.seat[g_lan.me].files.program) {
+        strcpy(g_lan.who, g_lan.seat[g_lan.me].name), g_lan.bad = "could not load the race|konnte das Rennen nicht laden";
         lan_over();
         return;
     }
     for (c = 0; c < RACE_CARS; c++) {
-        const race_files *a = &g_lan.seat[0].files, *b = &g_lan.seat[c].files;
+        const race_files *a = &g_lan.seat[g_lan.me].files, *b = &g_lan.seat[c].files;
         if (!g_lan.seat[c].here || !(g_race.people >> c & 1))
             continue;
         if (g_lan.seat[c].loaded != g_lan.round) {
             all = 0;
             continue;
         }
-        if ((b->program && !memcmp(a, b, sizeof *a)) || g_lan.seat[0].loaded != g_lan.round)
+        if ((b->program && !memcmp(a, b, sizeof *a)) || g_lan.seat[g_lan.me].loaded != g_lan.round)
             continue;
         snprintf(g_lan.who, sizeof g_lan.who, "%s", g_lan.seat[c].name);
         g_lan.bad = !b->program ? "could not load the race|konnte das Rennen nicht laden" : a->program != b->program ? "has another n2_arc.exe|hat eine andere n2_arc.exe"
@@ -314,9 +382,76 @@ static void ended(const char *why)
     g_lan.bad = why;
 }
 
-static void client_hears(block *m, int kind, const struct sockaddr_in *from, rollback *r)
+static int present(int here, int silent) { int n = 0; for (here &= ~silent; here; here &= here - 1) n++; return n; }
+
+static void lead(rollback *r)                            /* this computer is the host now */
 {
-    int c, n;
+    roll_state st;
+    int c;
+    roll_look(r, &st), g_base = st.sure;
+    g_lan.host = 1, g_lan.boss = g_lan.me, g_lan.broken = 0, g_left = 0, g_term++, g_next = 0;
+    roll_lead(r);
+    for (c = 0; c < RACE_CARS; c++)
+        g_peer[c].token = pass(c), g_peer[c].heard = g_now - (g_now - g_heir[c].heard < 2 ? 0 : 3);
+    open_door();
+    log_line("lan: this computer is the host now (number %d), from step %d on", g_term + 1, g_base);
+}
+
+static void follow(rollback *r, int boss, int term, int anew)
+{
+    log_line("lan: seat %d is the host now (number %d)%s", boss, term + 1, anew && r ? ", the race from the start" : "");
+    g_lan.host = 0, g_lan.boss = boss, g_term = term, g_lan.broken = 0, g_left = 0;
+    if (r)
+        roll_follow(r, anew);
+}
+
+static void look_for_heirs(rollback *r, double lost)
+{
+    block m;
+    roll_state st;
+    int c, best = g_lan.me, n = 0, most;
+    roll_look(r, &st), most = st.sure;
+    if (g_left ? 0 : lost < HEIR_ASKS)
+        return;
+    for (c = 0; c < RACE_CARS; c++) {
+        if (c == g_lan.me || !(g_race.people >> c & 1) || !g_lan.seat[c].here)
+            continue;
+        begin(&m, M_HEIR, g_secret), w(&m, g_lan.me, 1), w(&m, g_term, 2), w(&m, g_lan.round, 2), w(&m, st.sure, 4);
+        if (c != g_lan.boss && g_peer[c].at.sin_port)
+            post(&m, &g_peer[c].at);
+        if (c == g_lan.boss || g_now - g_heir[c].heard > 1.5)
+            continue;
+        n++;
+        if (g_heir[c].sure > most || (g_heir[c].sure == most && c < best))
+            best = c, most = g_heir[c].sure;
+    }
+    if (g_now - g_alive > 2 && best == g_lan.me && lost > (g_left ? 1 : n ? HEIR_LEADS : HEIR_ALONE))
+        lead(r);
+}
+
+static void heirs_hear(block *m, int kind, const struct sockaddr_in *from, rollback *r)
+{
+    int c = within(m, 1, 0, RACE_CARS - 1), term = (int)rd(m, 2), round = (int)rd(m, 2), sure = (int)rd(m, 4);
+    block a;
+    if (m->bad || m->at != m->n || round != g_lan.round || c == g_lan.me || !racing(r))
+        return;
+    if (kind == M_ALIVE) {
+        if (term == g_term)
+            g_alive = g_now;
+        return;
+    }
+    g_peer[c].at = *from;
+    if (g_lan.host)                                      /* he does not know yet: the lobby's message tells it */
+        return;
+    if (term == g_term && sure >= 0)
+        g_heir[c].heard = g_now, g_heir[c].sure = sure;
+    if (!g_left && g_now - g_host.heard < 1.5)
+        begin(&a, M_ALIVE, g_secret), w(&a, g_lan.me, 1), w(&a, g_term, 2), w(&a, g_lan.round, 2), w(&a, 0, 4), post(&a, from);
+}
+
+static void client_hears(block *m, int kind, unsigned token, const struct sockaddr_in *from, rollback *r)
+{
+    int c, n, other;
     if (kind == M_HERE && g_lan.phase == LAN_LOOKING) {
         lan_game g;
         g.proto = (int)rd(m, 2), g.sim = (int)rd(m, 2), rs(m, g.name, LAN_NAME, 0), rs(m, g.dir, 12, 1), rs(m, g.level, 12, 1);
@@ -333,12 +468,20 @@ static void client_hears(block *m, int kind, const struct sockaddr_in *from, rol
         g_found[n].game = g, g_found[n].heard = g_now;
         return;
     }
-    if (from->sin_addr.s_addr != g_peer[0].at.sin_addr.s_addr || from->sin_port != g_peer[0].at.sin_port)
+    other = g_lan.host || from->sin_addr.s_addr != g_host.at.sin_addr.s_addr || from->sin_port != g_host.at.sin_port;
+    if (other && kind != M_LOBBY)
         return;
-    if (kind == M_NO && g_lan.phase == LAN_JOINING) {
-        n = within(m, 1, 1, 3);
-        ended(n == NO_FULL ? "The game is full|Das Spiel ist voll" : n == NO_RACING ? "The race is on; try again later|Das Rennen l\xe4uft schon; versuche es sp\xe4ter"
+    if (kind == M_NO && g_lan.phase >= LAN_JOINING) {
+        n = within(m, 1, 1, 4);
+        ended(n == NO_FILES ? "Your files of this race are others than the host's|Deine Dateien zu diesem Rennen sind andere als beim Veranstalter" : n == NO_FULL ? "The game is full|Das Spiel ist voll" : n == NO_RACING ? "The race is on; try again later|Das Rennen l\xe4uft schon; versuche es sp\xe4ter"
               : "The host has another version of opeNice2|Der Veranstalter hat eine andere Version von opeNice2");
+        return;
+    }
+    if ((kind == M_LEAVE || kind == M_YIELD) && g_lan.phase == LAN_RACING) {       /* the race goes on without */
+        if (!g_left)
+            log_line("lan: the host %s", kind == M_LEAVE ? "leaves" : "gives up"), g_left = 1, g_host.heard = g_now, g_alive = 0;
+        if (kind == M_LEAVE)
+            g_lan.seat[g_lan.boss].here = 0;
         return;
     }
     if (kind == M_LEAVE) {
@@ -346,25 +489,57 @@ static void client_hears(block *m, int kind, const struct sockaddr_in *from, rol
         return;
     }
     if (kind == M_ROLL) {
-        if (r && g_lan.phase == LAN_RACING && roll_read(r, 0, m->b + m->at, m->n - m->at))
-            g_peer[0].heard = g_now;
+        if (racing(r) && roll_read(r, 0, m->b + m->at, m->n - m->at))
+            g_host.heard = g_now;
         return;
     }
     if (kind == M_LOBBY) {
         static lan_seat s[RACE_CARS];
         race_options o;
         lan_choice ch;
-        int phase = within(m, 1, LAN_LOBBY, LAN_RACING), me = within(m, 1, 1, RACE_CARS - 1), round = within(m, 2, 0, 0xffff), here = within(m, 1, 0, 255), silent = (int)rd(m, 1);
-        memset(s, 0, sizeof s), memset(&o, 0, sizeof o);
+        int phase = within(m, 1, LAN_LOBBY, LAN_RACING), me = within(m, 1, 0, RACE_CARS - 1), round = within(m, 2, 0, 0xffff), here = within(m, 1, 0, 255), silent = (int)rd(m, 1);
+        int boss = within(m, 1, 0, RACE_CARS - 1), term = (int)rd(m, 2), base = (int)rd(m, 4);
+        unsigned secret = rd(m, 4);
+        struct sockaddr_in at[RACE_CARS];
+        memset(s, 0, sizeof s), memset(&o, 0, sizeof o), memset(at, 0, sizeof at);
         get_choice(m, &ch);
         for (c = 0; c < RACE_CARS; c++)
             if (here >> c & 1)
                 get_seat(m, &s[c]), s[c].here = 1, s[c].silent = silent >> c & 1 ? 3 : 0;
+        for (c = 0; c < RACE_CARS; c++)
+            if (here >> c & 1)
+                at[c].sin_family = AF_INET, at[c].sin_addr.s_addr = rd(m, 4), at[c].sin_port = (u_short)rd(m, 2);
         if (phase != LAN_LOBBY)
             get_race(m, &o);
-        if (m->bad || m->at != m->n || !(here & 1) || !(here >> me & 1))
+        if (m->bad || m->at != m->n || me == boss || !(here >> boss & 1) || !(here >> me & 1) || base < 0)
             return;
-        g_peer[0].heard = g_now;
+        if (other) {                                     /* somebody else says to be the host of this race */
+            roll_state st;
+            int own = 0, hush = 0;
+            if (g_lan.phase != LAN_RACING || phase == LAN_LOADING || secret != g_secret || me != g_lan.me || round != g_lan.round || boss == me)
+                return;
+            if (g_lan.host) {                            /* two after a broken line: more players count, then the lower seat */
+                for (c = 0; c < RACE_CARS; c++)
+                    own |= g_lan.seat[c].here << c, hush |= (c != me && g_now - g_peer[c].heard > 1) << c;
+                n = present(here, silent) - present(own, hush);
+                if (n < 0 || (n == 0 && me < boss)) {
+                    if (term >= g_term)
+                        g_term = term + 1, g_base = 0, g_next = 0;
+                    return;
+                }
+            } else if (term < g_term || (!g_left && g_now - g_host.heard < 1.5))
+                return;
+            if (r)
+                roll_look(r, &st);
+            follow(r, boss, term, g_lan.host || term != g_term + 1 || !r || st.sure > base);
+            g_host.at = *from, g_host.token = token;
+        }
+        g_host.heard = g_now, g_lan.boss = boss, g_term = term, g_secret = secret, g_left = 0;
+        for (c = 0; c < RACE_CARS; c++)
+            if (c == boss)
+                g_peer[c].at = *from;
+            else if (at[c].sin_port)
+                g_peer[c].at = at[c];
         if (g_lan.phase == LAN_JOINING)
             log_line("lan: in the lobby, seat %d", me);
         else
@@ -373,7 +548,7 @@ static void client_hears(block *m, int kind, const struct sockaddr_in *from, rol
         if (g_lan.phase == LAN_JOINING)
             s[me] = g_lan.seat[0];
         memcpy(g_lan.seat, s, sizeof s), g_lan.seat[me].here = 1;
-        if (phase == LAN_LOADING && round != g_lan.round && g_lan.seat[me].loaded != round)
+        if (phase >= LAN_LOADING && round != g_lan.round && g_lan.seat[me].loaded != round)
             g_race = o, g_lan.round = round, g_lan.phase = LAN_LOADING;
         else if (phase == LAN_RACING && round == g_lan.round && g_lan.seat[me].loaded == round)
             g_lan.phase = LAN_RACING;
@@ -388,24 +563,28 @@ void lan_pump(double now, rollback *r)
     struct sockaddr_in from;
     block m;
     unsigned token;
-    int c, n, kind, len, budget;
+    int c, n, kind, len, budget, door = 0;
     g_now = now;
     if (g_lan.phase == LAN_OFF || g_sock == INVALID_SOCKET)
         return;
     for (budget = 2000; budget && g_sock != INVALID_SOCKET; budget--) {
         len = sizeof from;
-        if ((n = recvfrom(g_sock, (char *)m.b, ROOM, 0, (struct sockaddr *)&from, &len)) == SOCKET_ERROR) {
-            if (WSAGetLastError() == WSAEWOULDBLOCK)
+        if ((n = recvfrom(door ? g_door : g_sock, (char *)m.b, ROOM, 0, (struct sockaddr *)&from, &len)) == SOCKET_ERROR) {
+            if (WSAGetLastError() == WSAEWOULDBLOCK && (door || g_door == INVALID_SOCKET))
                 break;
+            door |= WSAGetLastError() == WSAEWOULDBLOCK;
             continue;                                    /* too long, or nobody there */
         }
-        if (n < HEAD || memcmp(m.b, "N2L1", 4) || !home_address(&from))
+        if (lan_cut || n < HEAD || memcmp(m.b, "N2L1", 4) || !home_address(&from))
             continue;
         m.n = n, m.at = 4, m.bad = 0, kind = (int)rd(&m, 1), token = rd(&m, 4);
-        if (g_lan.host)
+        if (kind == M_HEIR || kind == M_ALIVE) {
+            if (g_secret && token == g_secret)
+                heirs_hear(&m, kind, &from, r);
+        } else if (g_lan.host && kind != M_LOBBY)
             host_hears(&m, kind, token, &from, r);
-        else if (token == g_peer[0].token || kind == M_HERE)
-            client_hears(&m, kind, &from, r);
+        else if (token == g_host.token || kind == M_HERE || (g_secret && token == pass(g_lan.me)))
+            client_hears(&m, kind, token, &from, r);
     }
     if (g_lan.phase == LAN_OFF || now < g_next)
         return;
@@ -424,13 +603,20 @@ void lan_pump(double now, rollback *r)
         host_thinks();
         for (c = 0; c < RACE_CARS; c++)
             here |= g_lan.seat[c].here << c, silent |= (g_lan.seat[c].here && g_lan.seat[c].silent > 1) << c;
-        for (n = 1; n < RACE_CARS; n++)
-            if (g_lan.seat[n].here) {
+        for (n = 0; n < RACE_CARS; n++)
+            if (g_lan.seat[n].here && n != g_lan.me && g_peer[n].at.sin_port) {
+                int local = ntohl(g_peer[n].at.sin_addr.s_addr) >> 24 == 127;
                 begin(&m, M_LOBBY, g_peer[n].token), w(&m, g_lan.phase, 1), w(&m, n, 1), w(&m, g_lan.round, 2), w(&m, here, 1), w(&m, silent, 1);
+                w(&m, g_lan.me, 1), w(&m, g_term, 2), w(&m, g_base, 4), w(&m, g_secret, 4);
                 put_choice(&m, &g_lan.choice);
                 for (c = 0; c < RACE_CARS; c++)
                     if (g_lan.seat[c].here)
                         put_seat(&m, &g_lan.seat[c]);
+                for (c = 0; c < RACE_CARS; c++)
+                    if (g_lan.seat[c].here) {            /* an address of this very computer is of no use elsewhere */
+                        int use = c != g_lan.me && (local || ntohl(g_peer[c].at.sin_addr.s_addr) >> 24 != 127);
+                        w(&m, use ? g_peer[c].at.sin_addr.s_addr : 0, 4), w(&m, use ? g_peer[c].at.sin_port : 0, 2);
+                    }
                 if (g_lan.phase != LAN_LOBBY)
                     put_race(&m, &g_race);
                 post(&m, &g_peer[n].at);
@@ -438,18 +624,21 @@ void lan_pump(double now, rollback *r)
         return;
     }
     if (g_lan.phase == LAN_JOINING) {
-        begin(&m, M_JOIN, g_peer[0].token), w(&m, LAN_PROTO, 2), w(&m, RACE_SIM, 2), put_seat(&m, &g_lan.seat[0]), post(&m, &g_peer[0].at);
-        if (now - g_peer[0].heard > 5)
+        begin(&m, M_JOIN, g_host.token), w(&m, LAN_PROTO, 2), w(&m, RACE_SIM, 2), put_seat(&m, &g_lan.seat[0]), post(&m, &g_host.at);
+        if (now - g_host.heard > 5)
             ended("The host does not answer|Der Veranstalter antwortet nicht");
         return;
     }
-    begin(&m, M_ME, g_peer[0].token), put_seat(&m, &g_lan.seat[g_lan.me]);
+    begin(&m, M_ME, g_host.token), put_seat(&m, &g_lan.seat[g_lan.me]);
     w(&m, g_lan.seat[g_lan.me].files.program, 4), w(&m, g_lan.seat[g_lan.me].files.track, 4), w(&m, g_lan.seat[g_lan.me].files.types, 4);
     for (c = 0; c < RACE_CARS; c++)
         w(&m, g_lan.seat[g_lan.me].files.car[c], 4);
-    post(&m, &g_peer[0].at);
-    g_lan.seat[0].silent = (int)(now - g_peer[0].heard);
-    if (now - g_peer[0].heard > (g_lan.phase == LAN_LOADING ? GONE_RACE : GONE_LOBBY))
+    post(&m, &g_host.at);
+    g_lan.seat[g_lan.boss].silent = (int)(now - g_host.heard);
+    g_lan.broken = g_lan.phase == LAN_RACING && (g_left || now - g_host.heard > 1.5) ? 1 + (int)(now - g_host.heard) : 0;
+    if (g_lan.broken && r)
+        look_for_heirs(r, now - g_host.heard);
+    if (!g_lan.host && now - g_host.heard > (g_lan.phase == LAN_LOADING ? GONE_RACE : g_lan.phase == LAN_RACING ? g_left && !r ? 5 : g_alive > now - 2 ? 60 : GONE_HOST : GONE_LOBBY))
         ended("The host does not answer any more|Der Veranstalter antwortet nicht mehr");
 }
 
@@ -459,19 +648,26 @@ void lan_post(rollback *r)
     int c;
     if (g_lan.phase != LAN_RACING)
         return;
-    for (c = g_lan.host; c < (g_lan.host ? RACE_CARS : 1); c++)
-        if (!g_lan.host || g_lan.seat[c].here) {
-            begin(&m, M_ROLL, g_peer[c].token);
-            m.n += roll_write(r, c, m.b + m.n);
-            if (m.n > HEAD)
-                post(&m, &g_peer[c].at);
-        }
+    if (!g_lan.host) {
+        begin(&m, M_ROLL, g_host.token), m.n += roll_write(r, 0, m.b + m.n);
+        post(&m, &g_host.at);
+        return;
+    }
+    for (c = 0; c < RACE_CARS; c++) {
+        int n;
+        if (c == g_lan.me || !g_lan.seat[c].here || g_lan.seat[c].loaded != g_lan.round)
+            continue;
+        begin(&m, M_ROLL, g_peer[c].token);
+        for (n = roll_write(r, c, m.b + HEAD); n; n = roll_history(r, c, m.b + HEAD))
+            m.n = HEAD + n, post(&m, &g_peer[c].at);
+    }
 }
 
 static void fresh(int phase, int host, const char *name)
 {
     lan_seat mine = g_lan.seat[g_lan.me];
     memset(&g_lan, 0, sizeof g_lan), memset(g_peer, 0, sizeof g_peer);
+    memset(&g_host, 0, sizeof g_host), memset(g_heir, 0, sizeof g_heir), g_secret = 0, g_term = g_base = g_left = 0, g_alive = 0;
     g_lan.phase = phase, g_lan.host = host, g_next = 0;
     g_lan.seat[0] = mine, g_lan.seat[0].ready = g_lan.seat[0].loaded = 0, memset(&g_lan.seat[0].files, 0, sizeof g_lan.seat[0].files);
     if (name)
@@ -512,21 +708,39 @@ int lan_join(int game, const char *name)
         return 0;
     at = g_found[game].at;
     fresh(LAN_JOINING, 0, name);
-    g_peer[0].at = at, g_peer[0].heard = g_now;
+    g_host.at = at, g_host.heard = g_now;
     do
-        g_peer[0].token = chance();
-    while (!g_peer[0].token);
+        g_host.token = chance();
+    while (!g_host.token);
     return 1;
+}
+
+static void tell(int kind)                               /* only a courtesy: silence is noticed, too */
+{
+    block m;
+    int c, k;
+    for (k = 0; k < 3; k++)
+        for (c = 0; c < (g_lan.host ? RACE_CARS : 1); c++)
+            if (!g_lan.host || (c != g_lan.me && g_lan.seat[c].here))
+                begin(&m, kind, g_lan.host ? g_peer[c].token : g_host.token), post(&m, g_lan.host ? &g_peer[c].at : &g_host.at);
+}
+
+void lan_yield(void)
+{
+    if (!g_lan.host || g_lan.phase != LAN_RACING)
+        return;
+    tell(M_YIELD);
+    log_line("lan: gives the game to the others");
+    g_lan.host = 0, g_lan.seat[g_lan.me].ready = 0;
+    memset(&g_host, 0, sizeof g_host), g_host.heard = g_now - 2;
 }
 
 void lan_leave(void)
 {
-    block m;
-    int c, k;
-    for (k = 0; k < 3 && g_lan.phase >= LAN_JOINING; k++)          /* only a courtesy: silence is noticed, too */
-        for (c = g_lan.host; c < (g_lan.host ? RACE_CARS : 1); c++)
-            if (g_peer[c].token)
-                begin(&m, M_LEAVE, g_peer[c].token), post(&m, &g_peer[c].at);
+    if (g_lan.phase >= LAN_JOINING)
+        tell(M_LEAVE);
+    if (g_door != INVALID_SOCKET)
+        closesocket(g_door), g_door = INVALID_SOCKET;
     if (g_sock != INVALID_SOCKET)
         closesocket(g_sock), g_sock = INVALID_SOCKET;
     g_lan.phase = LAN_OFF;
@@ -538,11 +752,15 @@ int lan_start(const race_options *o)
     if (!g_lan.host || g_lan.phase != LAN_LOBBY)
         return 0;
     for (c = 0; c < RACE_CARS; c++)
-        if (g_lan.seat[c].here && (g_lan.seat[c].missing || (c && !g_lan.seat[c].ready)))
+        if (g_lan.seat[c].here && (g_lan.seat[c].missing || (c != g_lan.me && !g_lan.seat[c].ready)))
             return 0;
     g_race = *o, g_race.people = 0, g_lan.bad = NULL;
     for (c = 0; c < RACE_CARS; c++)
         g_race.people |= g_lan.seat[c].here << c;
+    g_term = g_base = 0;
+    do
+        g_secret = chance();
+    while (!g_secret);
     g_lan.round = g_lan.round % 0xffff + 1, g_lan.phase = LAN_LOADING, g_since = g_now, g_next = 0;
     return 1;
 }

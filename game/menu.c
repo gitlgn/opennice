@@ -83,17 +83,23 @@ void settings_load(const char *file)
     fclose(f);
 }
 
+static int g_lent_on;
 void settings_save(void)
 {
+    menu_settings now = g_set;                           /* the host's choice is not the player's own */
+    int lent = g_lent_on;
     FILE *f = g_file[0] ? fopen(g_file, "w") : NULL;
     int i;
     if (!f)
         return;
+    menu_lan_return();
     if (g_game_dir[0])
         fprintf(f, "game=%s\n", g_game_dir);
     for (i = 0; i < NSETTING; i++)
         fprintf(f, "%s=%d\n", setting[i].name, *setting[i].value);
     fclose(f);
+    if (lent)
+        g_set = now, g_lent_on = 1;
 }
 
 /* ---- pictures and text ---- */
@@ -1243,7 +1249,6 @@ static int in_arcade(void) { return g_depth > 0 && g_from[g_depth - 1] == SCREEN
 static int picture(const char *path);
 static char g_seat_text[RACE_CARS][40];
 static menu_settings g_lent;                             /* client: the own settings while the host's count */
-static int g_lent_on;
 
 const char *menu_lan_name(void) { return g_arc.name[0] && !g_blank ? g_arc.name : T("Player", "Spieler"); }
 static const char *side(const char *both, char *out, int size)    /* "english|german" */
@@ -1280,10 +1285,10 @@ static void lan_screen(void)
         add(ROW_INFO, side(g_lan.bad, text, sizeof text), "")->does = 1;
     for (i = 0; i < n; i++) {
         const char *t = lan_track(found[i].dir, found[i].level);
-        int fits = found[i].proto == LAN_PROTO && found[i].sim == RACE_SIM, open = fits && !found[i].racing && found[i].players < RACE_CARS;
+        int fits = found[i].proto == LAN_PROTO && found[i].sim == RACE_SIM, open = fits && (found[i].racing || found[i].players < RACE_CARS);
         snprintf(label[i], sizeof label[i], "%s", found[i].name);
         if (open)
-            go(label[i], GO_DO + MENU_LANJOIN, T("Join this game", "Diesem Spiel beitreten"));
+            go(label[i], GO_DO + MENU_LANJOIN, found[i].racing ? T("Only for those who were in this race: back into it", "Nur f\xfcr die, die schon mitgefahren sind: zur\xfc" "ck ins Rennen") : T("Join this game", "Diesem Spiel beitreten"));
         else
             add(ROW_OFF, label[i], "");
         if (!fits)
@@ -1312,7 +1317,7 @@ static void lobby_seats(void)
         k = lan_car(s->car);
         snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
         r = add(ROW_INFO, g_seat_text[c], ""), r->does = c == g_lan.me;
-        snprintf(r->shown, 64, "%.30s   %s", k < 0 ? s->car : g_cars[k].title, lacks[0] ? lacks : s->silent > 2 ? T("no connection", "keine Verbindung") : c == 0 ? T("host", "Veranstalter")
+        snprintf(r->shown, 64, "%.30s   %s", k < 0 ? s->car : g_cars[k].title, lacks[0] ? lacks : s->silent > 2 ? T("no connection", "keine Verbindung") : c == g_lan.boss ? T("host", "Veranstalter")
                  : s->ready ? T("ready", "bereit") : T("not ready", "nicht bereit"));
     }
 }
@@ -1323,7 +1328,7 @@ static void lobby(void)
     int c, n = 0, ready = 1, lack = -1;
     for (c = 0; c < RACE_CARS; c++)
         if (g_lan.seat[c].here) {
-            n++, ready &= c == 0 || g_lan.seat[c].ready;
+            n++, ready &= c == g_lan.boss || g_lan.seat[c].ready;
             lack = g_lan.seat[c].missing ? c : lack;
         }
     if (g_lan.bad && g_lan.who[0])
@@ -1611,7 +1616,9 @@ static void build(void)
             if (g_lan.phase < LAN_LOBBY)
             go(T("Start again", "Neu starten"), GO_DO + MENU_START, T("The same from the start", "Dasselbe von vorne"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
-        if (g_event >= 3 && g_event < 7)
+        if (g_lan.phase >= LAN_LOBBY)
+            go(T("Give up", "Aufgeben"), GO_DO + MENU_GIVEUP, T("The computer drives your car to the finish", "Der Computer f\xe4hrt dein Auto ins Ziel"));
+        else if (g_event >= 3 && g_event < 7)
             go(T("Give up", "Aufgeben"), GO_DO + MENU_GIVEUP, T("Counts as the last place", "Z\xe4hlt als letzter Platz"));
         else
             go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, T("Ends the race", "Beendet das Rennen"));

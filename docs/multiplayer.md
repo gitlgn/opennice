@@ -1,6 +1,6 @@
 # Multiplayer: proposal
 
-Status: M1 and M2 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
+Status: M1 to M3 are done (2026-12-13), the rest is a plan. Decided: LAN only for now, online stays an option for later (M5 and everything about the rendezvous service wait).
 
 ## The original
 
@@ -22,7 +22,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 * The host decides which input counts for which step and sends the confirmed list. It never waits for anybody: a missing input is the last known one, after some seconds the computer drives.
 * The own car reacts at once. Cars of the others are predicted from their last input; when the confirmed input differs, the engine goes back to that step and computes forward again. The
   picture glides to the corrected place.
-* Check sums of the state once a second. On a difference the host sends its state (packed difference to the start); the same way brings a player back who lost the connection.
+* Check sums of the state once a second. On a difference, or after a long break, a computer gets all decided inputs and computes the race again from the start (see "As built (M3)").
 
 ### As built (M1)
 
@@ -36,7 +36,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 * `race_keep` / `race_back` (`game/race.c`): Windows' write watch tells which pages a step wrote; about 200 pages (820 KB) in a race of 8 with weapons. The recording is cut back, too.
 * `game/rollback.c`: one kept race after the last decided step; every tick goes back there, computes the decided steps, keeps, and goes on with guesses. No network in it: it writes and reads
   messages (at most 1200 bytes, all fields checked). A missing input is decided after 15 steps (250 ms); after 3 s without a message the computer drives, with fresh inputs the player has the
-  wheel again. The host remembers 34 s; who is away longer needs the whole race (M3).
+  wheel again. (Since M3 there is no limit for the break.)
 * `opennice2.exe <game dir> --check-net track level cars people steps [delay= jitter= loss= cut= ...]` (`game/netcheck.c`): several computers in one program with a made-up bad line. All
   check sums have to agree with each other and with a plain run of the decided inputs.
 
@@ -45,7 +45,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 | 8 people, 5 minutes, 60 ms +- 20 one way, 5 % lost | same race, 0.4 ms a tick |
 | 5 people, weapons, rain, 150 ms +- 60, 20 % lost | same race, 0.8 ms a tick, at most 29 steps again |
 | death match, 100 ms, 15 % lost, one computer off for 8 s | same race, it comes back |
-| one computer off for 25 s / 45 s | comes back / is told that it needs the whole race |
+| one computer off for 25 s | comes back |
 | with and without FMA (as on an older processor) | same last check sum |
 | 30 % damaged messages on top | nothing breaks, the differences are noticed |
 
@@ -60,7 +60,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 * Files: each computer sums up what its engine loads (program tables, track, car types, each car). If that differs, the race does not begin and the lobby says whose files differ.
 * Outside `race.c` car 0 is always the own one: own car and car 0 change places in all functions and in the recording, so displays, camera and results needed no change.
 * Sound: what a step starts gets the same voice when it is computed again; wrongly guessed lasting sounds are ended; engines and the track's sounds run once a tick beside the race.
-* A client that gives up leaves the race, the computer drives on. When the host ends the race, it ends for all; when the host is gone, the race ends after 8 s with its result.
+* A client that gives up leaves the race, the computer drives on. (What happens without the host has changed with M3.)
 * `--lan open` / `--lan join` (with `N2_LAN` = number of players): a race without hands for tests, with check sums in the log.
 
 Checked with two to four programs on one computer: same check sums, one killed in the race (the computer drives on, the others stay equal), one giving up, two rounds one after the other, host killed, a car that one does not have.
@@ -68,6 +68,35 @@ Not checked: two real computers, WLAN, the firewall's question on a fresh comput
 
 Deviations from the plan above: GameNetworkingSockets is not needed for a LAN and would have to be built with its own dependencies; it stays the choice for online. **Nothing is encrypted yet**
 and there is no password and no way to remove a player: M4.
+
+### As built (M3)
+
+* **No state of the engine travels.** Everybody keeps all decided inputs (34 bytes a step, 7 MB an hour). Who needs the race gets them packed (message 4 of `rollback.c`) and computes it
+  again from the start, 240 steps a tick: a minute of race takes about a quarter of a second. So nothing that arrives is ever copied into the engine, and it works for a program that was
+  started anew. The display shows how far it is; steps made up for are silent.
+* Way back: the seat stays reserved until the race ends. With the program still running the player is simply there again (also with another address); after a restart the game is in the list
+  ("race is on") and can be chosen, the name decides which seat. Somebody who was not in the race is refused. Meanwhile the computer drives.
+* The host is gone (`look_for_heirs` in `lan.c`): everybody knows the addresses of all. After 3 s of silence those who are left tell each other how many decided steps they have; after 6 s
+  the one with the most (then the lowest seat) is the host. At once when the host said goodbye. Who hears nobody at all goes on alone after 12 s. Someone who still hears the host says so,
+  and then nobody takes over.
+* Two hosts, because the line was broken in the middle: when they hear each other again, the one with more players stays (then the lower seat); the other computes the race again from the
+  start with that host's inputs. Its own race since the break is lost.
+* The host can give up now without ending the race for the others. The new host also answers those who look for games, and stays host in the lobby afterwards.
+* A wrong check sum: the computer begins again from the start, three times at most.
+
+| Checked | Result |
+|---|---|
+| `--check-net`: off for 45 s; off for 45 s and started anew (15 % lost, 100 +- 40 ms) | same race |
+| `--check-net`: host breaks down (`gone=`), and is there again later (`home=`) | same race |
+| `--check-net`: a mistake made on purpose (`spoil=`) | noticed and healed, same race |
+| 2 programs, one killed and started again | back within a second after loading, same check sums |
+| 2 programs, the line dead for 30 s | both go on, one race again afterwards |
+| 3 programs, host killed and started again / window closed / line dead for 20 s | another takes over, the old one comes back, same check sums |
+| 4 programs, host killed, another without a line for 14 s | two hosts for a moment, then one race of all four |
+
+All on one computer. Not checked: real cables and WLAN, a computer that sleeps. `N2_CUT=from,for` (seconds) makes the line dead in a `--lan` test.
+
+Until M4 a seat belongs to whoever gives its name once the player is gone.
 
 ## Connection
 
@@ -104,7 +133,7 @@ IP address (a "relay only" switch avoids that).
 |---|---|---|
 | M1 (done) | common mathematics, several human drivers, save / restore, rollback | two engines in one test program race through a simulated bad network and end byte-equal |
 | M2 (done) | LAN, visible lobby, versions and contents | two computers race |
-| M3 | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
+| M3 (done) | loss of connection: computer takes over, coming back, host leaves | cut lines in tests and by hand |
 | M4 | security: proof of the secret, fuzz tests, limits | tests run without findings |
 | M5 (later) | online with invitation code, relay | two different internet connections race |
 | M6 | fox hunting, death match, weapons, several races with points | |

@@ -63,6 +63,7 @@ unsigned race_sum(int all);              /* check sum; all: also what only conce
 typedef struct { unsigned program, track, types, car[RACE_CARS]; } race_files;      /* check sums of what was loaded for the race */
 void race_loaded(race_files *out);
 void race_heard(int step);               /* before steps are computed again: sounds up to this step are settled */
+void race_mute(int on);                  /* steps that are made up for are not heard */
 void race_listen(void);                  /* after it: the sounds that go on, once a tick */
 void race_watch(int car);                /* whose sounds and messages */
 int race_people_left(void);              /* persons who still race: neither through nor out */

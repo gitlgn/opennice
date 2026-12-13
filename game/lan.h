@@ -2,14 +2,17 @@
  * opeNice2 - races between computers in the same house: finding games, the lobby, and the post for rollback.c, all over
  * UDP. Nothing is sent twice on purpose: both sides repeat what is the case several times a second, so a lost message
  * does no harm. Only addresses of private networks are answered, everything that arrives is checked before it counts,
- * and no port is open unless a game was opened. See docs/multiplayer.md. */
+ * and no port is open unless a game was opened.
+ * In a race everybody knows the addresses of all. When the host falls silent, those who are left tell each other how many
+ * decided steps they have; the one with the most becomes the host. Who was away comes back, also with the program
+ * started anew (by the name). Two hosts after a broken line: the one with more players stays. See docs/multiplayer.md. */
 #ifndef N2_LAN_H
 #define N2_LAN_H
 #include "race.h"
 #include "rollback.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
-#define LAN_PROTO 1
+#define LAN_PROTO 2
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
@@ -29,7 +32,8 @@ typedef struct {
 } lan_seat;
 
 typedef struct {
-    int phase, host, me;                 /* me: own seat */
+    int phase, host, me, boss;           /* me: own seat; boss: the host's */
+    int broken;                          /* client in a race: seconds without the host, 0 = all is well */
     int round;                           /* number of the race that is loaded or runs */
     lan_choice choice;
     lan_seat seat[RACE_CARS];
@@ -51,4 +55,6 @@ int lan_start(const race_options *o);    /* host: everybody loads this race */
 const race_options *lan_race(void);      /* the race to load now (phase LAN_LOADING); seat and wishes are filled in */
 void lan_loaded(const char *problem);    /* it was loaded, or not */
 void lan_over(void);                     /* host: back to the lobby */
+void lan_yield(void);                    /* host: gives up, the others go on with another host */
+extern int lan_cut;                      /* for tests: the line is dead */
 #endif

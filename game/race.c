@@ -246,10 +246,15 @@ void race_heard(int step)
     g_nended = n;
 }
 
+static int g_mute;
+void race_mute(int on) { g_mute = on; }
+
 static uint32_t sound_call(uint32_t fn, const uint32_t *a)
 {
     static const float still[3];
     int c = (int)a[0];
+    if (g_mute && n2_together() && !g_listening)
+        return fn == 0x452540 || fn == 0x452580 ? 0xffffffffu : 0;
     if (n2_together() && !g_listening && fn != 0x452540 && fn != 0x452580 && (fn == 0x452760 ? together_ended(c) : together_known(c)))
         return 0;
     switch (fn) {
@@ -753,7 +758,7 @@ void race_back(const race_kept *k)
     written(1);
     for (i = 0; i < g_nlist; i++)
         memcpy(n2_base + g_list[i], i < k->n ? k->page + (size_t)i * PAGE : floor_page(g_list[i]), PAGE);
-    if (g_rec && k->nframes)                             /* the recording, too */
+    if (g_rec)                                           /* the recording, too */
         g_rec->nframes = k->nframes, g_rec->nskids = k->nskids, g_rec->nclouds = k->nclouds, g_rec->nsparks = k->nsparks,
         g_rec->nnoises = k->nnoises, g_rec->nshots = k->nshots;
 }
