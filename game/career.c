@@ -125,7 +125,7 @@ void career_save(void)
         fprintf(f, "A;%s;%d;%d;%d;%d;%d;%d;%d", c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->nitro, c->km);
         for (k = 0; k < 12; k++)
             fprintf(f, ";%d", c->wear[k]);
-        fputc('\n', f);
+        fprintf(f, ";%d\n", c->hired);
     }
     fprintf(f, "P;%d\n", g->driver);
     for (i = 0; i < 22; i++)
@@ -177,8 +177,8 @@ int career_load(const char *file, const char *dir)
         } else if (*line == 'A' && g.ncar < 16) {
             career_car *c = &g.car[g.ncar++];
             int *w = c->wear;
-            good = sscanf(line, "A;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2], &c->part[3],
-                          &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11) == 20;
+            good = sscanf(line, "A;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2], &c->part[3],
+                          &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11, &c->hired) >= 20;       /* hired: not in older files */
             for (k = 0; k < PARTS; k++)
                 good = good && in(c->part[k], 0, 5);
             for (k = 0; k < 12; k++)
@@ -353,7 +353,7 @@ int career_worth(const career_car *c)                    /* 0x48f040 */
     for (k = 0; k < PARTS; k++)
         v += part_worth(c, k, c->part[k]);
     r = (int)(v * 0.6) - c->km / 2 - career_repair_cost(c);
-    return r > 0 ? r : 0;
+    return r > 0 && !c->hired ? r : 0;
 }
 
 static int pay(int sum)
@@ -377,6 +377,46 @@ int career_buy(const char *car, int paint)
     g->use[cls] = g->ncar++, g_class = cls;
     career_save();
     return 1;
+}
+
+int career_fee(const char *car) { return career_price(car) / 100; }      /* 0x48f2f0 (`Leihpreis` 10 of 1000), 0x52df4c */
+
+int career_hire(const char *car, int paint)
+{
+    career_game *g = &g_car_game;
+    int cls = class_of(car);
+    if (career_price(car) <= 0 || !in(cls, 0, 2) || g->ncar == 16)
+        return 0;
+    if (career_fee(car) > g->money) {
+        career_answer("keinMoos");
+        return 0;
+    }
+    memset(&g->car[g->ncar], 0, sizeof *g->car);
+    snprintf(g->car[g->ncar].car, sizeof g->car[0].car, "%s", car), g->car[g->ncar].paint = paint, g->car[g->ncar].hired = 1;
+    g->use[cls] = g->ncar++, g_class = cls;
+    career_save();
+    return 1;
+}
+
+int career_test(const char *car)
+{
+    if (!pay(career_fee(car)))
+        return 0;
+    career_save();
+    return 1;
+}
+
+static void hire_due(void)                               /* after a race with a hired car; own rule: the firm repairs it */
+{
+    career_car *m = career_mine();
+    char s[96], a[24];
+    int sum;
+    if (!m || !m->hired)
+        return;
+    sum = career_fee(m->car), sum = sum < g_car_game.money ? sum : g_car_game.money;
+    g_car_game.money -= sum, memset(m->wear, 0, sizeof m->wear);
+    snprintf(s, sizeof s, T("Hire of the car: %s $", "Miete f\xfcr das Auto: %s $"), career_money(a, sum));
+    news(s);
 }
 
 int career_sell(int n)
@@ -411,7 +451,7 @@ int career_tune(int n, int part)
     static const char *const clip[PARTS] = {"v8", "reifen", "bremse", "armor"};
     career_car *c = &g_car_game.car[n];
     char s[64];
-    if (c->part[part] > 4 || !pay(career_part_cost(c, part)))
+    if (c->hired || c->part[part] > 4 || !pay(career_part_cost(c, part)))
         return 0;
     c->part[part]++;
     snprintf(s, sizeof s, "Tune_upS\\TuneAVIs\\%s.avi", part == PART_ENGINE && c->part[part] > 2 ? "v12" : clip[part]);
@@ -423,7 +463,7 @@ int career_tune(int n, int part)
 int career_nitro(int n)
 {
     career_car *c = &g_car_game.car[n];
-    if (c->nitro || !pay(career_nitro_cost(c)))
+    if (c->hired || c->nitro || !pay(career_nitro_cost(c)))
         return 0;
     c->nitro = 1;
     career_clip("Tune_upS\\TuneAVIs\\nitro.avi");
@@ -622,6 +662,7 @@ void career_hunt_done(int fox, int won, int laps, int out, int km)     /* 0x488e
          : won ? T("The fox is caught", "Der Fuchs ist gefangen") : T("The fox has escaped", "Der Fuchs ist entkommen"));
     snprintf(s, sizeof s, T("Prize money: %s $", "Preisgeld: %s $"), career_money(a, sum));
     news(s);
+    hire_due();
     place_clip(won ? 1 : 8, out);
     career_save();
 }
@@ -701,6 +742,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
         if (k)
             snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, k)), news(s);
     }
+    hire_due();
     g->skill += p == 1 ? 10 : p == n || p > 5 ? -8 : p < 4 ? 4 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
     g->skill = g->skill < 0 ? 0 : g->skill > 100 ? 100 : g->skill;
     if (c->ko & 1) {                                     /* 0x4687b9 */

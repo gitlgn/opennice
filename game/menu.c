@@ -741,7 +741,7 @@ static void fame_rows(void)
 
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_DROP = 419, DO_ITEM /* + item */ };      /* done here, not by the program */
+enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
@@ -897,7 +897,9 @@ static void career_rows(void)
         k = career_repair_cost(m);
         if (k)
             snprintf(text, sizeof text, T("repair: %s $", "Reparatur: %s $"), career_money(a, k));
-        snprintf(g_row[g_nrow - 1].shown, 64, "%s", k ? text : T("car is in order", "Auto ist in Ordnung"));
+        if (m->hired)
+            snprintf(text, sizeof text, T("hired, %s $ for each race", "gemietet, %s $ je Rennen"), career_money(a, career_fee(m->car)));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s", k || m->hired ? text : T("car is in order", "Auto ist in Ordnung"));
     }
     go(T("Weapons", "Waffen"), SCREEN_ARMS, T("They stay yours in every car; used in championships with weapons and in the Shoot Out", "Sie geh\xf6ren dir in jedem Auto; gebraucht in Meisterschaften mit Waffen und im Shoot Out"));
     snprintf(g_row[g_nrow - 1].shown, 64, career_armed() ? T("%d of 8", "%d von 8") : T("none yet", "noch keine"), career_armed());
@@ -938,6 +940,14 @@ static void shop_rows(void)
     }
     money_row();
     info(T("Car", "Auto"), g_cars[g_set.car].title);
+    if (m->hired) {
+        info(T("Hire", "Miete"), "");
+        snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(m->car)));
+        go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres", "Fahrwerk, Getriebe und Reifen"));
+        go(T("Give it back", "Zur\xfc" "ckgeben"), DO_SELL, T("Costs nothing", "Kostet nichts"));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("A hired car cannot be tuned; the firm repairs it", "Ein Mietauto l\xe4sst sich nicht tunen; die Firma repariert es"));
+        return;
+    }
     cost = career_repair_cost(m);
     if (cost)
         go(T("Repair", "Reparieren"), DO_REPAIR, T("Damage stays until it is repaired", "Sch\xe4" "den bleiben, bis sie repariert sind"));
@@ -1007,7 +1017,7 @@ static void dealer_rows(void)
 {
     static char label[24];
     char a[16];
-    const char *car;
+    const char *car = "";
     deals();
     money_row();
     snprintf(value(T("Class", "Klasse"), &g_deal_class, 0, 2, 1, MENU_CAR, T("Premium: most money to win. Bonsai: cheapest cars", "Premium: h\xf6" "chste Preisgelder. Bonsai: billigste Autos"))->shown, 64, "%s", class_name(g_deal_class));
@@ -1022,6 +1032,12 @@ static void dealer_rows(void)
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
         go(T("Buy", "Kaufen"), DO_BUY, career_price(car) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_price(car)));
+    }
+    if (g_ndeal) {
+        go(T("Hire", "Mieten"), DO_HIRE, T("You pay for each race you drive with it, repairs included; no tuning. Give it back any time", "Du zahlst f\xfcr jedes Rennen damit, Reparatur inklusive; kein Tuning. R\xfc" "ckgabe jederzeit"));
+        snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(car)));
+        go(T("Test drive", "Probefahrt"), DO_TEST, T("Alone on a track chosen by lot, as long as you like", "Allein auf einer ausgelosten Strecke, so lange du willst"));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_fee(car)));
     }
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
@@ -1125,7 +1141,9 @@ static void hunt_rows(void)                              /* an offer of the care
 static void career_do(int what)
 {
     int at = g_car_game.use[g_class];
-    if (what == DO_BUY)
+    if (what == DO_HIRE)
+        career_hire(g_cars[g_set.car].dir, g_set.paint);
+    else if (what == DO_BUY)
         career_buy(g_cars[g_set.car].dir, g_set.paint);
     else if (what >= DO_ITEM)
         career_arm(what - DO_ITEM);
@@ -1332,6 +1350,8 @@ static void build(void)
         break;
     case SCREEN_HALT:
         go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
+        if (g_event == 7)
+            go(T("Back to the dealer", "Zur\xfc" "ck zum Autohaus"), GO_DO + MENU_DEALER, T("Ends the test drive", "Beendet die Probefahrt"));
         if (g_event == 1 || g_event == 2)
             go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Also with F12", "Auch mit F12"));
         if (g_event == 1)
@@ -1339,7 +1359,7 @@ static void build(void)
         if (g_event < 3)
             go(T("Start again", "Neu starten"), GO_DO + MENU_START, T("The same from the start", "Dasselbe von vorne"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
-        if (g_event >= 3)
+        if (g_event >= 3 && g_event < 7)
             go(T("Give up", "Aufgeben"), GO_DO + MENU_GIVEUP, T("Counts as the last place", "Z\xe4hlt als letzter Platz"));
         else
             go(T("Main menu", "Hauptmen\xfc"), GO_DO + MENU_LEAVE, T("Ends the race", "Beendet das Rennen"));
@@ -1457,6 +1477,15 @@ static void enter(int screen, int at)
 
 void menu_open(int screen) { g_depth = 0, enter(screen, 0); }
 
+void menu_dealer(void)                                   /* as if coming from the career; the car stays chosen */
+{
+    int cls = g_deal_class, deal = g_deal;
+    g_depth = 1, g_from[0] = SCREEN_CAREER, g_from_at[0] = 0;
+    enter(SCREEN_DEALER, 0);
+    g_deal_class = cls, g_deal = deal;
+    build();
+}
+
 static int entered(void) { return g_screen == SCREEN_ARCADE || g_screen == SCREEN_HUNT || g_screen == SCREEN_CAREER ? MENU_TRACK : g_screen == SCREEN_SHOP || g_screen == SCREEN_DEALER ? MENU_CAR : MENU_NOTHING; }
 
 static int back(void)
@@ -1539,8 +1568,15 @@ static int choose(void)
             career_clip(clip);
         return MENU_NOTHING;
     }
+    if (r->go == DO_TEST)
+        return career_test(g_cars[g_set.car].dir) ? MENU_TEST : MENU_NOTHING;
     if (r->go >= DO_REPAIR) {
         int was = r->go;
+        if (was == DO_HIRE) {
+            int n = g_car_game.ncar;
+            career_do(was);
+            return g_car_game.ncar > n ? home() : MENU_NOTHING;
+        }
         career_do(was);
         if (was == DO_BUY || was == DO_SELL)
             return career_mine() || was == DO_SELL ? home() : MENU_NOTHING;
@@ -1832,7 +1868,7 @@ void menu_race(int w, int h, const menu_dash *d)
     float y = 12, part = d->rpm < 0 ? 0 : d->rpm > 1 ? 1 : d->rpm;
     measure(w, h);
     box(10, 8, 250, (d->last > 0 ? 150.0f : 98.0f) + (d->record > 0 ? 23 : 0), -1, 0, 0, 0.03f, 0.45f);
-    snprintf(s, sizeof s, d->event == 1 ? "Training" : d->event ? T("Time attack", "Zeitfahren") : T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
+    snprintf(s, sizeof s, g_event == 7 ? T("Test drive", "Probefahrt") : d->event == 1 ? "Training" : d->event ? T("Time attack", "Zeitfahren") : T("Place %d / %d", "Platz %d / %d"), d->place, d->cars);
     text_at(&g_text, 22, y, 34, s, orange, 1), y += 34;
     snprintf(s, sizeof s, d->event == 1 ? T("Lap %d", "Runde %d") : T("Lap %d / %d", "Runde %d / %d"), d->lap < 1 ? 1 : d->lap > d->laps && d->event != 1 ? d->laps : d->lap, d->laps);
     text_at(&g_text, 22, y, 26, s, white, 1), y += 27;

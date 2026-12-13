@@ -1502,7 +1502,7 @@ static int display_key(WPARAM k)                         /* the original's keys 
     return v != NULL;
 }
 
-#define ALONE (g_event == 1 || g_event == 2)
+#define ALONE (g_event == 1 || g_event == 2 || g_event == 7)
 static char g_hint[80];                                  /* a line for the driver */
 static double g_hint_left;
 static int film_skip(void);
@@ -1732,7 +1732,7 @@ static void find_ghost(void)
 {
     char path[300];
     drop_ghost();
-    if (ALONE && g_set.ghost && ghost_find(g_home, g_rep->level, g_event == 2 ? g_laps : 0, g_set.ghost == 1 ? g_rep->driver[0].car : NULL, path))
+    if (ALONE && g_event != 7 && g_set.ghost && ghost_find(g_home, g_rep->level, g_event == 2 ? g_laps : 0, g_set.ghost == 1 ? g_rep->driver[0].car : NULL, path))
         use_ghost(ghost_load(path));
     if (ALONE)
         log_line("ghost: %s", g_ghost ? g_ghost->driver[0].name : "none");
@@ -1850,6 +1850,8 @@ static int start_race(void)
         if (!k)
             return 0;
     }
+    if (g_event == 7)                                    /* test drive: the dealer's car on a track by lot, 0x52e0d9 */
+        g_set.track = rand() % g_nlevels, g_set.weather = g_set.reverse = 0, l = &g_levels[g_set.track];
     if (g_event == 3)
         menu_arcade(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
     if (g_set.random && g_event < 3)
@@ -1861,7 +1863,7 @@ static int start_race(void)
     o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
     o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
     if (ALONE) {                                         /* alone, and always comparable */
-        o.ncars = 1, o.endless = g_event == 1;
+        o.ncars = 1, o.endless = g_event != 2;
         o.damage = o.items = o.nitro = o.realistic = 0, o.gravity = 180, o.grip = 100;
     }
     if (g_hunt && o.ncars < 2)
@@ -2179,7 +2181,7 @@ static void dashboard(void)
     race_stand(0, &s);
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
-    d.event = ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
+    d.event = g_event == 7 ? 1 : ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
     d.parts = g_display_tex, d.temp = s.heat;
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
@@ -2328,9 +2330,16 @@ static void act(int what)                                /* what a menu entry as
         break;
     }
     case MENU_ARCRACE: g_event = 3, start_race(); break;
-    case MENU_PLACES: menu_open(g_event >= 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
+    case MENU_PLACES:
+        if (g_event == 7) {
+            act(MENU_DEALER);
+            break;
+        }
+        menu_open(g_event >= 4 ? SCREEN_SEASON : SCREEN_PLACES); break;
     case MENU_CARNEW: menu_new_career(); menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_SPECIAL: g_event = 5, start_race(); break;
+    case MENU_TEST: g_event = 7, start_race(); break;
+    case MENU_DEALER: menu_scene(), menu_dealer(), act(MENU_CAR); break;
     case MENU_CARRACE: g_event = 4, start_race(); break;
     case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_ARCADE: menu_open(SCREEN_ARCADE), menu_scene(); break;
@@ -2972,7 +2981,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--menu")) keys = a;
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--arcade")) arcade = atoi(a);
-        else if (!strcmp(o, "--event")) g_event = atoi(a) % 6;
+        else if (!strcmp(o, "--event")) g_event = atoi(a) % 8;
         else if (!strcmp(o, "--clip")) clip = a;
         else if (!strcmp(o, "--sound")) tape = a;
         else if (!strcmp(o, "--frame")) g_frame = atof(a) > 0 ? atof(a) : 0;

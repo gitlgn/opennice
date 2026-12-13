@@ -26,6 +26,9 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 * **Repair** (0x48ecf0): (car price + worth of the part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate (0x584910): engine 35, brakes 5,
   suspension 12, tyres 7, body 25, then 12, 7, 16 for the rest.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
+* **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
+* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. Own: it cannot be tuned, the firm repairs it, every car at the dealer's can be hired (the original marks
+  some in `Fahrzeugmarkt`, column `Mietwagen`).
 * **Sponsor** (table `Sponsoren`): a basic amount, a bonus for each place 1, 2 to 3, 4 to 5 and a contract bonus at the end of the season when the place asked for was
   reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
   `SPONSTARTFAKTOR`.
@@ -91,4 +94,4 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
-* Missing: race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: race series, transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

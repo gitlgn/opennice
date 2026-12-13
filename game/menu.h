@@ -35,7 +35,8 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
-       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL };
+       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */ };
+void menu_dealer(void);
 extern int g_event, g_hunt /* fox hunting: 1 the player is the fox, 2 a hunter */;                                      /* what is driven: 0 a race, 1 training for the best lap, 2 alone over a distance, 3 a race of the arcade game, 4 of the career, 5 a special race of it */
 extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };

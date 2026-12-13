@@ -5,7 +5,7 @@
 #define N2_CAREER_H
 
 enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_BODY, PARTS };
-typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12]; } career_car;   /* part: level 0 .. 5; wear: percent */
+typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12], hired; } career_car;   /* part: level 0 .. 5; wear: percent */
 typedef struct { char dir[24], level[24]; int weather; } career_race;
 typedef struct {
     int league, next, season;                            /* league 0 .. 3; next: how many races are driven */
@@ -51,7 +51,10 @@ int  career_part_cost(const career_car *c, int part);    /* the next level; 0 = 
 int  career_nitro_cost(const career_car *c);
 /* each returns 1 when done; without enough money Eddi says so */
 int  career_buy(const char *car, int paint);
-int  career_sell(int car);
+int  career_sell(int car);                               /* a hired one goes back */
+int  career_fee(const char *car);                        /* 1 % of the price: a test drive, or the hire for one race */
+int  career_hire(const char *car, int paint);
+int  career_test(const char *car);                       /* pays a test drive */
 int  career_repair(int car);
 int  career_tune(int car, int part);
 int  career_nitro(int car);
