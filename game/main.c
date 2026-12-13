@@ -1525,7 +1525,8 @@ static int display_key(WPARAM k)                         /* the original's keys 
 #define ALONE (g_event == 1 || g_event == 2 || g_event == 7)
 static char g_hint[80];                                  /* a line for the driver */
 static double g_hint_left;
-static int film_skip(void);
+static int film_skip(void), film_key(void);
+static int g_films;
 
 static void key(HWND h, WPARAM k)
 {
@@ -2576,6 +2577,8 @@ static void film_next(void)
     video_close();
     while (g_films && !video_open(g_film[0]))
         log_line("clip %s cannot be played", g_film[0]), memmove(g_film[0], g_film[1], sizeof g_film - sizeof g_film[0]), g_films--;
+    if (g_films)
+        log_line("clip %s", g_film[0]);
 }
 
 static void film(const char *path)
@@ -2585,6 +2588,15 @@ static void film(const char *path)
     snprintf(g_film[g_films++], sizeof g_film[0], "%s", path);
     if (g_films == 1)
         film_next();
+}
+
+static double g_film_gone;                               /* s: a second press that was meant for the clip must not reach the menu behind it */
+static int film_key(void)                                /* a key, button or click: 1 = it was for a clip */
+{
+    if (!film_skip())
+        return g_film_gone > 0;
+    g_film_gone = 0.4;
+    return 1;
 }
 
 static int film_skip(void)                               /* 1 = a clip was running */
@@ -2713,6 +2725,7 @@ static void turn_shown_car(void)
 static void step(double dt)                              /* time passes */
 {
     lan_step();
+    g_film_gone -= dt;
     if (g_films && !video_step(dt))
         film_skip();
     if (g_menu && !g_films) {
@@ -2769,7 +2782,7 @@ static void picture(draw_view *v, const char *note)
 /* ---- input ---- */
 static void key_menu(WPARAM k)
 {
-    if (film_skip())
+    if (film_key())
         return;
     static const struct { WPARAM vk; int key; } map[] = {{VK_UP, KEY_UP}, {VK_DOWN, KEY_DOWN}, {VK_LEFT, KEY_LEFT}, {VK_RIGHT, KEY_RIGHT},
         {VK_RETURN, KEY_OK}, {VK_SPACE, KEY_OK}, {VK_ESCAPE, KEY_BACK}, {VK_BACK, KEY_BACK}};
@@ -2813,10 +2826,10 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
 {
     typedef DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
     static get_state get;
-    static int tried, there, held = -1;
+    static int tried, there, held = -1, was;
     static double wait, look_again;
     XINPUT_STATE s;
-    int now = -1, b;
+    int now = -1, b, fresh;
     if (!tried++) {
         HMODULE m = LoadLibraryA("xinput1_4.dll");
         get = m ? (get_state)(void *)GetProcAddress(m, "XInputGetState") : NULL;
@@ -2839,7 +2852,13 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         log_line("gamepad found");
     there = g_has_pad = 1;
     shake(1);
-    b = s.Gamepad.wButtons;
+    b = s.Gamepad.wButtons, fresh = b & ~was, was = b;
+    if (g_menu && g_films) {                             /* any button ends the clip; none reaches the menu behind it */
+        if (fresh)
+            film_key();
+        held = b & XINPUT_GAMEPAD_A ? KEY_OK : b & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_START) ? KEY_BACK : -1;
+        return;
+    }
     if (g_live && !g_menu) {
         static const struct { int button, key; } use[] = {{XINPUT_GAMEPAD_A, RACE_HANDBRAKE}, {XINPUT_GAMEPAD_X, RACE_GEAR_UP}, {XINPUT_GAMEPAD_B, RACE_GEAR_DOWN},
             {XINPUT_GAMEPAD_BACK, RACE_RESET}, {XINPUT_GAMEPAD_LEFT_SHOULDER, RACE_HORN},
@@ -2875,6 +2894,8 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         return;
     }
     wait = now == held ? 0.11 : 0.4, held = now;
+    if (g_menu && now >= KEY_OK && film_key())
+        return;
     if (g_menu)
         act(menu_key(now));
     else if (now == KEY_BACK)
@@ -2894,6 +2915,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_down[w] = 1;
         if (g_live && !g_menu && l & 1 << 30)            /* key repeat */
             return 0;
+        if (g_menu && l & 1 << 30 && (g_films || (w != VK_UP && w != VK_DOWN && w != VK_LEFT && w != VK_RIGHT)))
+            return 0;                                    /* held down: only the arrows repeat */
         if (g_menu && w != VK_F11)
             key_menu(w);
         else
@@ -2907,7 +2930,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_w = LOWORD(l), g_h = HIWORD(l), draw_resize(g_w, g_h);
         return 0;
     case WM_LBUTTONDOWN:
-        if (film_skip())
+        if (film_key())
             return 0;
         if (g_menu) {
             act(menu_mouse(GET_X_LPARAM(l), GET_Y_LPARAM(l), g_w, g_h, 1));
