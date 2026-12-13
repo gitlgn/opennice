@@ -671,3 +671,18 @@ References (only read, no code copied):
 * MOX reader: https://github.com/BlackBonjour/mox-file-reader
 * Synetic MBTR modding files on the Wayback Machine (support.synetic.de/Dateien/,
   2001): texture templates and tutorials only, no format specs and no programs.
+
+## The demo of April 1998
+
+"N.I.C.E. 2 DEMO" (volume `NICE2 Demo`, InstallShield 5 cabinet) is an alpha state with the real names of the cars. Same formats (LVL, OIF, TGA),
+but loose files instead of SYN archives. Differences:
+
+* All cars are in one `Autos\autos.txt`: sections like the later `<car>.txt` with quoted fields, `"!CODE","number"`, separated by empty lines. `#LITS`
+  has only the head lamp (3 values instead of 8), `#KLAS` and `#REFU` are missing, `#GRIP` 3 is 16000 or 0. With class, refuelling line, eight `#LITS` values and
+  a `#GRIP` 3 of about 12 x `#GRIP` 2 added, the cars race in the engine (FORD, VW, F40 driven for 12,000 steps); without them even other cars hardly move.
+* 21 car meshes, 20 with data (`lotus` has none). Compared by the share of equal vertices with every final mesh: 2cv = bagu, 300sl = tcoup, 500sl = t73l, cobra = mamba,
+  f50 = mistfx, lambo = tails, pors = sgtt, viper = sptf, viper_gt = sphc, bmw = bave, corv = eagle, db5 = shado, fiat = stalio, jag = panth, lotus = revo, mcla = ninja,
+  must = phant, trabbi = rennpa (0.70 to 1.00 equal). f40 was rebuilt as mistxt (0.10). **ford** (pick-up) and **vw** (the classic beetle; the final kugel
+  is another model) have no counterpart.
+* Tracks: arizona1, austral2, egypt3 and Melbourn (later AustKang), same road points as the final ones, 1 to 3 % fewer faces, fewer objects (egypt3 506 instead of 607).
+* The car table holds 64 types; a game folder with more cars than that breaks the race.
