@@ -38,6 +38,15 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   A variant is added by the code after a race (0x487000 -> 0x496f60) outside multiplayer (0x659028); the list is kept in `strecken.sav` (name stored backwards, 0x496e10). So: what was driven in the career
   becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opeNice2 leaves all tracks free everywhere.
 
+## Fox hunting
+
+Engine mode 5 (n2_arc has it, only n2_std's menus offer it). The car on grid position 1 is the fox (0x4ab88c); the others may start when the race clock passes 15 s (0x41fbe5). While the
+fox is not the first its own clock runs (car +0x48, back to 0 with the lead); at 30 s it is taken out of the race and the race ends (0x4270a5). The fox wins when it finishes as the first
+(0x4237a8). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
+
+opeNice2: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. Own: the opponents' strength setting counts (the engine drives
+at 100 % in this mode); a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; `FHRENNPRAEMIEFKZ9` is not used (meaning not traced).
+
 ## Drivers
 
 `FahrerDB` has 29 drivers: names, nation, age, a saying, a picture (`MSCHAFT\FAHRER_G\portraNN.tga`, 312 x 435) and one of Eddi's clips. The player picks one when signing on
@@ -63,4 +72,4 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 in the parts 11, 7, 5, 4, 3, 2, 1, 1 of 34; no championship points.
-* Missing: knock-out, race series, fox hunting, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: knock-out, race series, transport costs, test drives, hired cars, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.

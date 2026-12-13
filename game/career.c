@@ -164,7 +164,7 @@ int career_load(const char *file, const char *dir)
         } else if (*line == 'P')
             good = sscanf(line, "P;%d", &g.driver) == 1 && in(g.driver, 0, table_rows("FahrerDB") - 1);
         else if (*line == 'S')
-            good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys")) && in(g.where.weather, 0, 7);
+            good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 2) && in(g.where.weather, 0, 7);
         else if (*line == 'E')
             end = d == 8 && r == g.races && cls == 2;
         else
@@ -433,11 +433,19 @@ int career_sign(int n)
 }
 
 /* ---- special races: cars of other classes, lent for the race ---- */
+int career_hunt(void) { int r = g_car_game.special - table_rows("SpecialTrophys"); return r > 0 ? r : 0; }
+
 int career_special(char *name, int size, int *klass)
 {
     int r = g_car_game.special - 1;
     if (r < 0)
         return 0;
+    if (career_hunt()) {                                 /* with the own car */
+        char sv[24];
+        snprintf(sv, sizeof sv, "FHRENNPRAEMIEFKZ%d", *klass = g_class + 1);
+        snprintf(name, (size_t)size, "%s", career_hunt() > 1 ? "SHOOT OUT - FOX HUNTING" : "FOX HUNTING");
+        return (int)constant(sv);
+    }
     *klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
     table_text("SpecialTrophys", r, "Rennmodus", name, size);
     return (int)table_number("SpecialTrophys", r, "RennPraemien");
@@ -449,7 +457,12 @@ static void offer(void)                                  /* own rule: every seco
     int r, i, n = table_rows("SpecialTrophys"), tries, klass, was = g->special;
     g->special = 0;
     for (tries = 0; tries < 50 && n && g_nlevels && !g->special; tries++) {
-        r = rand() % n, klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
+        if ((r = rand() % (n + 2)) >= n) {
+            if (r + 1 != was)
+                g->special = r + 1;
+            continue;
+        }
+        klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
         for (i = 0; i < g_ncars; i++)
             if (g_cars[i].klass == klass && (r + 1 != was || n == 1))
                 g->special = r + 1;
@@ -482,6 +495,22 @@ void career_special_done(int p, int laps, int out)
     snprintf(s, sizeof s, T("%s: place %d, prize money %s $", "%s: Platz %d, Preisgeld %s $"), name, p, career_money(a, won));
     news(s);
     place_clip(p, out);
+    career_save();
+}
+
+void career_hunt_done(int fox, int won, int laps, int out, int km)     /* 0x488ec0: 90 % for the side that wins, 10 % for the other */
+{
+    char s[96], a[24], name[40];
+    int klass, sum = (int)(career_special(name, sizeof name, &klass) * (laps / 3.0) * (out == 2 ? 0 : won ? 0.9 : 0.1) / (fox ? 1 : 7));
+    career_car *m = career_mine();
+    g_car_game.money += sum, g_car_game.special = 0, g_career_nnews = 0;
+    if (m)
+        m->km += km;
+    news(fox ? won ? T("You escaped the hunters", "Du bist den J\xe4gern entkommen") : T("The hunters have caught you", "Die J\xe4ger haben dich erwischt")
+         : won ? T("The fox is caught", "Der Fuchs ist gefangen") : T("The fox has escaped", "Der Fuchs ist entkommen"));
+    snprintf(s, sizeof s, T("Prize money: %s $", "Preisgeld: %s $"), career_money(a, sum));
+    news(s);
+    place_clip(won ? 1 : 8, out);
     career_save();
 }
 

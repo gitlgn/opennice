@@ -464,7 +464,7 @@ static const char *set_up(const char *dir, const race_options *o)
     n2_put_i16(0x4d3e30, (int16_t)o->weather), n2_put_i16(0x4d3e34, (int16_t)o->laps);
     n2_put_u32(0x4d3e3c, word), n2_put_i16(0x4d3e50, (int16_t)o->strength);
     n2_put_i16(0x4d3e58, (int16_t)(o->gravity ? o->gravity : 180)), n2_put_i16(0x4d3e5a, (int16_t)(o->grip ? o->grip : 100));
-    n2_put_i16(0x4d3e2e, (int16_t)(o->reversed != 0)), n2_put_i16(0x4d3e32, (int16_t)(o->endless != 0));
+    n2_put_i16(0x4d3e2e, (int16_t)(o->reversed != 0)), n2_put_i16(0x4d3e32, (int16_t)(o->hunt ? 5 : o->endless != 0));
     for (c = 0; c < o->ncars; c++) {
         uint32_t d = N2_DRIVERS + 372u * (uint32_t)c;
         put_name(d, o->car[c].car);
@@ -473,6 +473,8 @@ static const char *set_up(const char *dir, const race_options *o)
     }
     if (!n2_race_setup(o->ncars, level))
         return "this kind of race is not supported";
+    if (o->hunt)                                         /* that mode would let everybody drive at 100 % */
+        n2_put_u32(0x46d254, (uint32_t)o->strength), n2_put_f32(0x4af528, o->strength * 0.01);
     tune(o->spring, o->gears, o->tyres);
     for (c = 0; c < 4; c++)
         n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
@@ -898,6 +900,13 @@ int race_message(char *out, int size)
     if (a >= IMAGE && a < IMAGE_END - 256 && n2_f32(0x4ab880) > 0.0)
         n2_text(a, out, size);
     return out[0] != 0;
+}
+
+int race_hunt(float *lost, float *wait)                  /* 0x426f..: the engine counts as long as the fox is not the first */
+{
+    int c = n2_base && n2_i32(0x4ab894) == 5 ? n2_i32(0x4ab88c) : -1;
+    *lost = c < 0 ? 0 : (float)n2_f32(car(c) + 0x48), *wait = c < 0 ? 0 : 15 - (float)n2_f32(0x4d4048);
+    return c;
 }
 
 float race_clock_left(void) { return n2_base ? (float)-n2_f32(0x4ab814) : 0; }

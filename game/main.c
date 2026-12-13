@@ -1374,13 +1374,17 @@ static void mirror_picture(const draw_view *v, double frame)     /* 0x4218fb, 0x
 
 static void names(const draw_view *v, double frame)
 {
-    int i, k;
+    char sign[40];
+    float lost, wait;
+    int i, k, fox = g_live && g_hunt ? race_hunt(&lost, &wait) : -1;
     for (i = 0; i < g_rep->ncars; i++) {
         n2d_pose p = pose_at(i, frame);
         float d[3], x = 0, y = 0, z = 0, dist;
         const char *name = g_rep->driver[i].name[0] ? g_rep->driver[i].name : g_set.german ? "Du" : "You";
         if (i == g_follow && with_car())
             continue;
+        if (i == fox)
+            snprintf(sign, sizeof sign, g_set.german ? "%s (Fuchs)" : "%s (fox)", name), name = sign;
         for (k = 0; k < 3; k++)
             d[k] = p.pos[k] + g_car[i].info.radius * p.rot[3 + k] - v->eye[k];
         for (k = 0; k < 3; k++)
@@ -1395,14 +1399,15 @@ static void names(const draw_view *v, double frame)
 static void map(const draw_view *v, double frame)
 {
     menu_dot dot[16];
-    int i, n = 0;
+    float lost, wait;
+    int i, n = 0, fox = g_live && g_hunt ? race_hunt(&lost, &wait) : -1;
     for (i = 0; i < (g_rep ? g_rep->ncars : 1) && i < 16; i++) {
         n2d_pose p;
         const float *at = v->eye;
         if (g_rep)
             p = pose_at(i, frame), at = p.pos;
         dot[n].x = 0.5f + (at[0] - g_map_mid[0]) * g_map_scale, dot[n].y = 0.5f - (at[2] - g_map_mid[1]) * g_map_scale;
-        dot[n].kind = i == g_follow ? 2 : g_live && race_out(i) ? 1 : 0;
+        dot[n].kind = i == g_follow ? 2 : g_live && race_out(i) ? 1 : g_live && i == fox ? 3 : 0;
         n++;
     }
     if (g_rep && n < 16) {
@@ -1800,6 +1805,19 @@ static void count_laps(void)                             /* every lap pays by th
     }
 }
 
+static int g_hunt_end;                                   /* 1 the fox has won, 2 it is caught */
+
+static int hunt_over(void)                               /* has to finish as the first; out of the race = caught */
+{
+    race_standing fox, me;
+    float lost, wait;
+    int c = race_hunt(&lost, &wait);
+    if (c < 0)
+        return 0;
+    race_stand(c, &fox), race_stand(0, &me);
+    return lost >= 30 || fox.wrecked ? 2 : fox.finished ? fox.place == 1 ? 1 : 2 : me.finished ? 2 : 0;
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -1817,7 +1835,12 @@ static int start_race(void)
         if (!career_mine())
             return 0;
     }
-    if (g_event == 5) {                                  /* any car of the class, lent */
+    g_hunt = g_event == 0 ? g_set.hunt : g_event == 5 && career_hunt() ? menu_hunter() : 0;
+    if (g_event == 5 && g_hunt) {                        /* with the own car */
+        menu_career(), menu_special(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
+        if (!career_mine())
+            return 0;
+    } else if (g_event == 5) {                           /* any car of the class, lent */
         klass = menu_special(), l = &g_levels[g_set.track];
         for (i = k = 0; i < g_ncars; i++)
             if (klass && g_cars[i].klass == klass && rand() % ++k == 0)
@@ -1839,6 +1862,8 @@ static int start_race(void)
         o.ncars = 1, o.endless = g_event == 1;
         o.damage = o.items = o.nitro = o.realistic = 0, o.gravity = 180, o.grip = 100;
     }
+    if (g_hunt && o.ncars < 2)
+        o.ncars = 2;
     for (i = 0; i < g_ncars; i++)
         same += g_cars[i].klass == klass;
     for (k = 0; k < o.ncars; k++) {
@@ -1863,7 +1888,7 @@ static int start_race(void)
         o.strength = arcade_strength(g_set.strength);
         log_line("arcade: race %d of %d, level %d, score %d", g_arc.next + 1, g_arc.nplan, g_arc.level, g_arc.score);
     }
-    if (g_event == 4) {
+    if (g_event == 4 || (g_event == 5 && g_hunt)) {
         const career_class *c = &g_car_game.c[g_class];
         const career_car *m = career_mine();
         for (k = 1, o.ncars = 8; k < 8; k++)
@@ -1877,7 +1902,11 @@ static int start_race(void)
         g_lap_points = g_lap_seen = 0;
         log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d", g_class, c->league, c->next + 1, g_car_game.races, g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3]);
     }
-    if (g_event == 5) {
+    if (g_event == 5 && g_hunt) {
+        for (k = 0; k < 8; k++)
+            o.grid[k] = k ? k : 8;
+        o.items = career_hunt() > 1;
+    } else if (g_event == 5) {
         for (k = 0, o.ncars = 8; k < 8; k++) {
             do
                 i = k ? rand() % g_ncars : g_set.car;
@@ -1887,6 +1916,12 @@ static int start_race(void)
         }
         o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         log_line("career: special race of class %d", klass);
+    }
+    if ((o.hunt = g_hunt != 0) != 0) {
+        for (k = 0; k < o.ncars && g_hunt == 1; k++)     /* the fox is in front */
+            o.grid[k] = k + 1;
+        o.alone = 1, g_hunt_end = 0;
+        log_line("fox hunting, the player is %s", g_hunt == 1 ? "the fox" : "a hunter");
     }
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
@@ -1914,7 +1949,7 @@ static int start_race(void)
     r->sky = g_set.weather + 1;
     g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
     g_nitro = o.nitro;
-    g_counts = (!g_demo || g_check) && g_event < 4 && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    g_counts = (!g_demo || g_check) && g_event < 4 && !g_hunt && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
@@ -1949,6 +1984,16 @@ static void arcade_result(race_standing *s)              /* sorted by place; lap
     menu_after(what, fresh, n);
 }
 
+static void keep_wear(void)
+{
+    career_car *m = career_mine();
+    int i;
+    for (i = 0; m && i < 12; i++) {
+        int w = (int)(race_damage(0, i) * 100 + 0.5f);
+        m->wear[i] = w < 0 ? 0 : w > 100 ? 100 : w;
+    }
+}
+
 static void career_result(const race_standing *s)        /* sorted by place; lap: which car */
 {
     int place[8], i, out = 0;
@@ -1961,10 +2006,8 @@ static void career_result(const race_standing *s)        /* sorted by place; lap
             place[i] -= place[i] > place[0];
         place[0] = 8, out = 2;
     }
-    for (i = 0; m && i < 12; i++) {
-        int w = (int)(race_damage(0, i) * 100 + 0.5f);
-        m->wear[i] = w < 0 ? 0 : w > 100 ? 100 : w;
-    }
+    (void)m;
+    keep_wear();
     i = g_car_game.money;
     career_done(place, name, g_lap_points, g_laps, out, (int)(g_laps * g_lap_km + 0.5f));
     menu_after_career();
@@ -1975,9 +2018,10 @@ static void results(void)
 {
     race_boost(0, 1);
     log_line("race ends");
-    race_standing s[RACE_CARS];
+    race_standing s[RACE_CARS], me;
+    char hunt[64] = "";
     menu_result r[RACE_CARS];
-    int i, n = g_rep->ncars;
+    int i, n = g_rep->ncars, fox = -1;
     memset(r, 0, sizeof r);
     for (i = 0; i < n; i++)
         race_stand(i, &s[i]), s[i].lap = i;              /* lap: which car it is */
@@ -1986,7 +2030,28 @@ static void results(void)
         arcade_result(s);
     if (g_event == 4 && n == 8)
         career_result(s);
-    for (i = 0; g_event == 5 && i < n; i++)
+    if (g_hunt) {
+        float lost, wait;
+        int won;
+        fox = race_hunt(&lost, &wait);
+        if (!g_hunt_end) {                               /* the player is out: who is ahead now? */
+            race_stand(fox, &s[0]), g_hunt_end = s[0].place == 1 && fox ? 1 : 2;
+            for (i = 0; i < n; i++)
+                race_stand(i, &s[i]), s[i].lap = i;
+            qsort(s, (size_t)n, sizeof *s, by_place);
+        }
+        won = !g_given_up && (g_hunt == 1) == (g_hunt_end == 1);
+        log_line("hunt: fox is car %d, %s, lost %.1f s, the player %s", fox, g_hunt_end == 1 ? "escaped" : "caught", lost, won ? "wins" : "loses");
+        if (g_event == 5) {
+            race_stand(0, &me), keep_wear();
+            career_hunt_done(g_hunt == 1, won, g_laps, g_given_up ? 2 : me.wrecked, (int)(g_laps * g_lap_km + 0.5f)), menu_after_career();
+        }
+        snprintf(hunt, sizeof hunt, g_set.german ? "%s: %s" : "%s: %s", won ? (g_set.german ? "Gewonnen" : "You win") : (g_set.german ? "Verloren" : "You lose"),
+                 g_hunt_end == 1 ? (g_set.german ? "Der Fuchs ist entkommen" : "The fox has escaped") : (g_set.german ? "Der Fuchs ist gefangen" : "The fox is caught"));
+        if (g_check)
+            printf("%s (player %s), frame %d, lost %.1f, fox wrecked %d\n", hunt, g_hunt == 1 ? "fox" : "hunter", g_rep->nframes, lost, race_out(fox));
+    }
+    for (i = 0; g_event == 5 && !g_hunt && i < n; i++)
         if (s[i].lap == 0) {
             career_special_done(g_given_up ? n : i + 1, g_laps, g_given_up ? 2 : s[i].wrecked), menu_after_career();
             log_line("career: special race, place %d, money %d", i + 1, g_car_game.money);
@@ -1997,15 +2062,19 @@ static void results(void)
         snprintf(r[i].name, sizeof r[i].name, "%s", s[i].name), snprintf(r[i].car, sizeof r[i].car, "%s", c->title);
         r[i].time = s[i].finished && !s[i].wrecked ? s[i].total : 0, r[i].best = s[i].best_lap;
         r[i].mine = s[i].lap == 0, r[i].out = s[i].wrecked;
+        if (g_hunt && g_hunt_end == 2 && s[i].lap == fox)
+            r[i].time = 0, r[i].out = r[i].out ? 1 : 2;
         if (g_check)
             printf("%d. %s%s %.2f s, best lap %.2f%s\n", i + 1, r[i].car, r[i].mine ? " (player)" : "", r[i].time, r[i].best, r[i].out ? ", out" : "");
     }
     menu_results(r, n, NULL);
+    if (hunt[0])
+        menu_note(hunt);
     if (g_new[0])
         menu_note(g_new);
     g_new[0] = 0;
     for (i = 0; i < n; i++)
-        if (g_set.adapt && g_event < 4 && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
+        if (g_set.adapt && !g_hunt && g_event < 4 && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
             char text[80];
             int now = race_adapt(g_set.strength);
             snprintf(text, sizeof text, now == g_set.strength ? (g_set.german ? "Gegnerst\xe4rke bleibt %d %%" : "Opponents stay at %d %%")
@@ -2074,7 +2143,9 @@ static void race_time(double dt)
         lap_news(s.best_lap);
         if (g_event == 2 && s.finished && !s.wrecked)
             keep_ghost(s.total);
-        if (s.finished || s.wrecked || race_over())
+        if (g_hunt)
+            g_hunt_end = hunt_over();
+        if (s.finished || s.wrecked || race_over() || g_hunt_end)
             g_live = 2, g_after = 0;
     } else if ((g_after += dt) > 6)
         going = 0;
@@ -2095,7 +2166,11 @@ static void dashboard(void)
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
-    if (g_live == 2)
+    if (g_hunt && g_live == 1)
+        race_hunt(&d.lost, &d.wait), d.hunt = g_hunt;
+    if (g_live == 2 && g_hunt_end && g_hunt && !s.wrecked)
+        snprintf(text, sizeof text, "%s", g_hunt_end == 1 ? (g_set.german ? "Der Fuchs ist entkommen!" : "The fox has escaped!") : (g_set.german ? "Der Fuchs ist gefangen!" : "The fox is caught!"));
+    else if (g_live == 2)
         snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : ALONE ? (g_set.german ? "Ziel!" : "Finish!") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
     else
         race_message(text, sizeof text);
