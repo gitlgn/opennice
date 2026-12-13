@@ -50,6 +50,7 @@ int  career_sign(int sponsor);
 int  career_may_sign(void);                              /* without a sponsor, or before the first races of the season */
 career_car *career_mine(void);                           /* the car for the class, NULL = none */
 int  career_strength(void);
+double career_prize(int league);                         /* factor of the prize money */
 int  career_standing(int driver);                        /* from 1 */
 /* the race is over: places from 1, names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);

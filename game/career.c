@@ -478,17 +478,19 @@ static void season_end(career_class *c)
         career_clip("KeinLigaAufstieg"), news(T("No promotion this time", "Diesmal kein Aufstieg"));
 }
 
+static const char *const league_factor[4] = {"FAKTORROOKIE", "FAKTORAMATEUR", "FAKTORPROFI", "FAKTORMEISTER"};
+double career_prize(int l) { return constant(league_factor[l]); }
+
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km)
 {
     static const int score[8] = {10, 6, 4, 3, 2, 1, 0, 0};                 /* 0x488de2 */
     static const char *const prize[3] = {"SAISONPRAEMIEFKZ1", "SAISONPRAEMIEFKZ2", "SAISONPRAEMIEFKZ3"};
-    static const char *const factor[4] = {"FAKTORROOKIE", "FAKTORAMATEUR", "FAKTORPROFI", "FAKTORMEISTER"};
     career_game *g = &g_car_game;
     career_class *c = &g->c[g_class];
     career_car *m = career_mine();
     char s[96], a[24];
     int k, p = place[0], won;
-    double pot = constant(prize[g_class]) / (g->races + constant("RENNENPLUS")) * laps / 3 * constant(factor[c->league]);
+    double pot = constant(prize[g_class]) / (g->races + constant("RENNENPLUS")) * laps / 3 * career_prize(c->league);
     g_career_nnews = 0;
     won = out == 2 ? 0 : (int)(pot * lap_points / (laps * 36.0));
     g->money += won;

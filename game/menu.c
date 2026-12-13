@@ -495,6 +495,7 @@ static const char *title_of(int s)
     case SCREEN_SHOP: return T("Workshop", "Werkstatt");
     case SCREEN_DEALER: return T("Car dealer", "Autohaus");
     case SCREEN_SPONSOR: return "Sponsor";
+    case SCREEN_LADDER: return T("Career ladder", "Karriereleiter");
     case SCREEN_SEASON: snprintf(arc, sizeof arc, "%s %s", class_name(g_class), league_name(g_car_game.c[g_class].league)); return arc;
     }
     return "opeNice 2";
@@ -811,17 +812,23 @@ static void career_new_rows(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static int key_count(void)
+{
+    int k, n = 0;
+    for (k = 0; k < 12; k++)
+        n += g_car_game.keys >> k & 1;
+    return n;
+}
+
 static void career_rows(void)
 {
     static char race[40], help[2][120];
     const career_class *c = &g_car_game.c[g_class];
     const career_car *m;
     char a[16], text[64];
-    int k, keys = 0;
+    int k, keys = key_count();
     menu_career();
     m = career_mine();
-    for (k = 0; k < 12; k++)
-        keys += g_car_game.keys >> k & 1;
     money_row();
     snprintf(help[0], sizeof help[0], T("Place %d with %d points. Places 1 to 3 go up a league and win a key; you have %d of 12", "Platz %d mit %d Punkten. Platz 1 bis 3 steigt auf und gewinnt einen Schl\xfcssel; du hast %d von 12"),
              career_standing(0), c->points[0], keys);
@@ -856,6 +863,8 @@ static void career_rows(void)
     } else
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", T("none yet", "noch keiner"));
     go(T("Standings", "Tabelle"), SCREEN_SEASON, T("All eight drivers of this championship", "Alle acht Fahrer dieser Meisterschaft"));
+    go(T("Career ladder", "Karriereleiter"), SCREEN_LADDER, T("All leagues and keys at a glance", "Alle Ligen und Schl\xfcssel auf einen Blick"));
+    snprintf(g_row[g_nrow - 1].shown, 64, T("%d of 12 keys", "%d von 12 Schl\xfcsseln"), key_count());
     go(T("New career", "Neue Karriere"), SCREEN_CARNEW, T("The running one stays until you start the new one", "Die laufende bleibt, bis du die neue startest"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The career is saved by itself", "Die Karriere wird von selbst gespeichert"));
 }
@@ -965,10 +974,22 @@ static void season_rows(void)
                 snprintf(g_row[g_nrow - 1].shown, 64, T("%d points   %.40s", "%d Punkte   %.40s"), c->points[k], k && at >= 0 ? g_cars[at].title : "");
                 g_row[g_nrow - 1].does = !k;
             }
-    if (g_after_career)
+    if (g_after_career && !c->next)                      /* the season is over: show where it leads */
+        go(T("Go on", "Weiter"), SCREEN_LADDER, T("To the career ladder", "Zur Karriereleiter"));
+    else if (g_after_career)
         go(T("Go on", "Weiter"), GO_DO + MENU_CAREER, T("To the next race", "Zum n\xe4" "chsten Rennen"));
     else
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Points for places 1 to 6: 10, 6, 4, 3, 2, 1", "Punkte f\xfcr Platz 1 bis 6: 10, 6, 4, 3, 2, 1"));
+}
+
+static void ladder_rows(void)
+{
+    static char help[120];
+    snprintf(help, sizeof help, T("Places 1 to 3 of a season go up and win the key: %d of 12 so far", "Platz 1 bis 3 einer Saison steigt auf und gewinnt den Schl\xfcssel: bisher %d von 12"), key_count());
+    if (g_after_career)
+        go(T("Go on", "Weiter"), GO_DO + MENU_CAREER, help);
+    else
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, help);
 }
 
 static void career_do(int what)
@@ -1089,6 +1110,7 @@ static void build(void)
     case SCREEN_DEALER: dealer_rows(); break;
     case SCREEN_SPONSOR: sponsor_rows(); break;
     case SCREEN_SEASON: season_rows(); break;
+    case SCREEN_LADDER: ladder_rows(); break;
     case SCREEN_PLACES: place_rows(); break;
     case SCREEN_FAME: fame_rows(); break;
     case SCREEN_RECORDS:
@@ -1452,6 +1474,45 @@ const char *menu_replay(void) { return g_chosen < g_nrec ? g_rec[g_chosen].path 
 /* ---- drawing ---- */
 static void measure(int w, int h) { g_wide = 720.0f * w / h, g_px = h / 720.0f; }
 
+static void key_sign(float x, float y, const float *c, float a)      /* 34 x 16 */
+{
+    box(x, y, 14, 3, -1, c[0], c[1], c[2], a), box(x, y + 13, 14, 3, -1, c[0], c[1], c[2], a);
+    box(x, y + 3, 3, 10, -1, c[0], c[1], c[2], a), box(x + 11, y + 3, 3, 10, -1, c[0], c[1], c[2], a);
+    box(x + 14, y + 6, 20, 4, -1, c[0], c[1], c[2], a);
+    box(x + 25, y + 10, 3, 5, -1, c[0], c[1], c[2], a), box(x + 31, y + 10, 3, 5, -1, c[0], c[1], c[2], a);
+}
+
+static void ladder(void)                                 /* four steps, on each the three classes */
+{
+    const float foot = 628, wide = (g_wide - 96) / 4;
+    char s[40];
+    int l, c, was = g_class;
+    for (l = 0; l < 4; l++) {
+        float x = 48 + l * wide, y = 452 - 62.0f * l, w = wide - 6;
+        box(x, y, w, foot - y, -1, 0.05f, 0.07f, 0.13f, 0.82f);
+        box(x, y, w, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
+        text_at(&g_title, x + 12, y + 8, 32, league_name(l), cyan, 1);
+        snprintf(s, sizeof s, T("Prize money x %.1f", "Preisgeld x %.1f"), career_prize(l));
+        if (g_set.german && strchr(s, '.'))
+            *strchr(s, '.') = ',';
+        text_at(&g_text, x + 12, y + 43, 20, s, grey, 1);
+        for (c = 0; c < 3; c++) {
+            int here = g_car_game.c[c].league == l, key = g_car_game.keys >> (c * 4 + l) & 1;
+            float at = y + 70 + 34 * c, size;
+            box(x + 6, at, w - 12, 31, -1, here ? 0.55f : 0.2f, here ? 0.36f : 0.22f, here ? 0 : 0.28f, 0.85f);
+            if (here)
+                box(x + 6, at, 5, 31, -1, orange[0], orange[1], orange[2], 1);
+            g_class = c, snprintf(s, sizeof s, T("%s   place %d", "%s   Platz %d"), class_name(c), career_standing(0));
+            if (!here)
+                snprintf(s, sizeof s, "%s", class_name(c));
+            size = text_width(&g_text, s, 23) > w - 76 ? 23 * (w - 76) / text_width(&g_text, s, 23) : 23;
+            text_at(&g_text, x + 18, at + (27 - size) / 2, size, s, here ? white : grey, 1);
+            key_sign(x + w - 48, at + 8, key ? orange : grey, key ? 1 : 0.35f);
+        }
+    }
+    g_class = was;
+}
+
 void menu_draw(int w, int h)
 {
     static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
@@ -1484,6 +1545,8 @@ void menu_draw(int w, int h)
             text_at(&g_text, ROW_W - 62, y + 2, 29, ">", i == g_at ? orange : grey, 1);
         }
     }
+    if (g_screen == SCREEN_LADDER)
+        ladder();
     if (g_nrow > VISIBLE) {
         float all = VISIBLE * row_h - 4;
         box(ROW_W + 6, row_y, 5, all, -1, 1, 1, 1, 0.2f);
