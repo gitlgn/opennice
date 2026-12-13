@@ -36,6 +36,29 @@ int nature_rock(const char *t)
 
 float nature_sways(const char *p) { return has(p, "kaktus") || has(p, "rind") ? 0 : has(p, "palm") || has(p, "bush") ? 1.0f : has(p, "tanne") ? 0.45f : 0.7f; }
 
+void nature_spice(n2d_level *l, const char *track)
+{
+    static const struct { const char *track, *from, *to; int every; } swap[] = {
+        {"Hawaii", "zusch1", "zusch2", 4}, {"Hawaii", "zusch1", "zusch6", 3}, {"Hawaii", "zusch1", "zusch7", 2}, {"Hawaii", "zusch5", "zusch4", 3}, {"Hawaii", "zusch5", "zusch3", 2},
+        {"Hawaii", "&bush1", "&bush2", 2}, {"Hawaii", "&bush3", "&bush2", 4}, {"Italien", "&ital_baum5", "&ital_baum6", 2}, {"Italien", "&ital_baum2", "&ital_baum6", 5}, {"Korsika", "tonne", "bake2", 2}};
+    int i, k, j, n, at;
+    for (k = 0; k < (int)(sizeof swap / sizeof *swap); k++) {
+        if (_stricmp(track, swap[k].track) || l->nobi >= 255)
+            continue;
+        for (at = 0; at < l->nobi && _stricmp(l->obi[at].name, swap[k].from); at++)
+            ;
+        for (j = 0; j < l->nobi && _stricmp(l->obi[j].name, swap[k].to); j++)
+            ;
+        if (at == l->nobi)
+            continue;
+        if (j == l->nobi)                                /* the list has room for 256 */
+            strcpy(l->obi[l->nobi++].name, swap[k].to);
+        for (i = n = 0; i < l->nobjects; i++)
+            if (l->object[i].obi == at && ++n % swap[k].every == 0)
+                l->object[i].obi = j;
+    }
+}
+
 static unsigned g_seed;
 static float lot(void)                                   /* 0 .. 1, always the same row */
 {

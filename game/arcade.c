@@ -143,7 +143,7 @@ static void plan(void)                                   /* 0x407310: every plac
     for (i = 0; i < g_arc.nplan; i++) {
         int first[64], count[64], n = 0, at, len, hot = 0;
         arcade_race *r = &g_arc.plan[i];
-        for (k = 0; k < g_nlevels && k < 256; k++) {     /* places are groups of tracks; the races driven there */
+        for (k = 0; k < g_nlevels - g_nhidden && k < 256; k++) {     /* places are groups of tracks; the races driven there */
             if (!k || strcmp(g_levels[k].dir, g_levels[k - 1].dir)) {
                 if (n == 64)
                     break;

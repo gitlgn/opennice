@@ -24,6 +24,7 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 * Start: `STARTKAPITAL`.
 * **Tuning** (0x48ebe0): six parts with levels 0 to 5. A part at level L is worth car price x ((1 + r)^L - 1), r in thousandths (0x5848f8): engine 100, brakes 5,
   suspension 10, tyres 20, body 10, gearbox 10. The change of a level costs the difference.
+  The nitro booster is part 6 with the one level 1 (0x4a30b4): rate 10, so 1 % of the car's price; it counts when the car is sold (0x48f0a9).
 * **Repair** (0x48ecf0): (car price + worth of the part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate (0x584910): engine 35, brakes 5,
   suspension 12, tyres 7, body 25, then 12, 7, 16 for the rest.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
@@ -108,8 +109,15 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 * As read: points, prize pot without the untraced track value (the league factor is applied directly), shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
   and repair, sale. Parts act through the engine's own driver fields: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
   not repaired goes into the next race.
-* Own numbers: price of the nitro (5 % of the car), how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
+* Own numbers: how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
 * Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+
+### Where else Eddi speaks (`films.c`)
+
+Setting `eddi`: 0 never, 1 only where the original has him in the career, 2 everywhere. What a clip says stands in table `GERMAN`; the numbers follow the clips (`allgem` 738, `geld` 716, `spiler` 722,
+`szenen` 728, `tipdtg` 746, `willis` 761, `beend_` 689, `wk_` 680, `m78_` 677, `m456_` 674, `m23_` 671, `m1_` 668, `go_` 686, `spg_` 695), checked by length; for the clips by place (`pl*`) it is unsure.
+30 clips are in no table and in neither program. Added places: start and end of the program, first visit of a menu, country of the next race (`StreckenDB`), no money, purchases and sales, after
+ordinary and arcade races, a minute without input (twice). Tips use the pieces `rein_01`, `tipdtg*`, `reden_01`, `raus_01`. Settings, "Eddi and the clips" lists all 194.

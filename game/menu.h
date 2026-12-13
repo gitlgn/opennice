@@ -22,6 +22,7 @@ typedef struct {
     int demo, old;                                       /* show the imported demo's cars; its look for cars renamed later */
     int air;                                             /* haze, light in the air, light of explosions, lit smoke */
     int nature;                                          /* fine ground, wind and grass: 0 as in 1998, 1, 2 denser and further */
+    int eddi;                                            /* his clips: 0 none, 1 career, 2 everywhere */
     int hdr, gloss;                                      /* light beyond white; paint and windows: 0 as in 1998, 1 mirror, 2 finer */
 } menu_settings;
 extern menu_settings g_set;
@@ -30,7 +31,7 @@ typedef struct { char dir[24], level[24], title[64]; } menu_level;
 typedef struct { char dir[32], title[48]; int paints, klass; char old_title[48]; int old_paints, demo; } menu_car;    /* old: in the demo; demo: only there */
 extern menu_level *g_levels;
 extern menu_car *g_cars;
-extern int g_nlevels, g_ncars;
+extern int g_nlevels, g_ncars, g_nhidden;                /* hidden: the last ones are not in the original's list; never drawn by lot */
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
        MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */,
@@ -48,7 +49,7 @@ extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
        SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
-       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES, SCREEN_LAN /* games in this house */, SCREEN_LOBBY };
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES, SCREEN_LAN /* games in this house */, SCREEN_LOBBY, SCREEN_FILMS };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
@@ -61,6 +62,7 @@ void menu_open(int screen);
 int  menu_key(int key);                                  /* each returns what the program has to do */
 int  menu_mouse(int x, int y, int w, int h, int click);
 void menu_wheel(int lines);
+extern const char *g_film_now;                           /* file of the clip that runs */
 void menu_film(int w, int h, int tex, float u, float v, int fw, int fh);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */

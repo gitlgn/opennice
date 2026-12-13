@@ -37,6 +37,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `arcade.c` | rules, saved game and Hall of Fame of the arcade game |
 | `ghost.c` | ghosts of training and time attack |
 | `nature.c` | grass, the fine surface's picture |
+| `films.c` | Eddi's remarks, list of all clips |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |

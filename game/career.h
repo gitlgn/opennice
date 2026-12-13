@@ -82,6 +82,10 @@ void career_hunt_done(int fox, int won, int laps, int out, int km);     /* fox: 
 double career_pot(int laps);                              /* the prize money of a race of the class */
 void career_series_done(int place, int lap_points, int laps, int out, int km);
 void career_special_done(int place, int lap_points, int laps, int out);
+void career_show(const char *path);                      /* a clip the player asked for, whatever the settings */
+void career_remarks(void);                               /* Eddi, when the career or the workshop is entered */
+void career_shop_remarks(void);
+void career_place_clip(int place, int out);              /* out: 1 wrecked, 2 given up */
 void career_clip(const char *group);                     /* one of EddiDB's group, or a file if it has a dot */
 void career_answer(const char *name);                    /* Eddi's clip of a message (table Requester) */
 int  career_next_clip(char *path, int size);             /* 1 = this one is to be shown now */

@@ -1178,6 +1178,35 @@ void race_boost(int on, double dt)                       /* own addition: the or
     }
 }
 
+static int g_cricket = -1, g_no_cricket;
+static float g_cricket_loud;
+static char g_cricket_track[24];
+void race_crickets(const char *track, float loud, double dt)         /* own addition: zirpen.wav lies in three tracks' folders, but none of their lists has it */
+{
+    if (track && strcmp(track, g_cricket_track))
+        snprintf(g_cricket_track, sizeof g_cricket_track, "%s", track), g_no_cricket = 0;
+    if (track && g_cricket < 0 && !g_no_cricket) {
+        char path[64];
+        int s;
+        size_t n;
+        uint8_t *b;
+        snprintf(path, sizeof path, "%s\\Sounds\\zirpen.wav", track);
+        if ((b = n2d_load(path, &n)) == NULL) {
+            g_no_cricket = 1;
+            return;
+        }
+        free(b);
+        g_cricket = (s = audio_load(path)) < 0 ? -1 : audio_play(s, 1, 0, 0), g_cricket_loud = 0;
+    }
+    if (g_cricket < 0)
+        return;
+    g_cricket_loud += track ? (float)dt * 0.5f : -1, g_cricket_loud = g_cricket_loud > 1 ? 1 : g_cricket_loud;
+    if (track)
+        audio_volume(g_cricket, loud * g_cricket_loud);
+    else
+        audio_stop(g_cricket), g_cricket = -1;
+}
+
 int race_arrow(int c, float *over)                       /* 0x421ed0..0x4220c8 */
 {
     uint32_t a = car(c), r;

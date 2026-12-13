@@ -252,6 +252,12 @@ A list of names in 32-byte NUL-padded slots, terminated by an empty slot
   After the track objects the engine loads fixed objects (SkyBall,
   car shadow, oil stains, rocket, mine, grenade, flame, numbers 1-8, …).
 
+### `austria4` and reversed twins
+
+`Austria.SYN` holds a fourth level that no list names: LVL (1300 road points, 4.36 km), TXI, OBI, an empty SND, no TXT, no racing line, speed or curve hints, no reversed twin. `game/data.c` (`fourth`) supplies
+the rest. A reversed twin has the same road points as the forward one, point 0 first and then backwards, rows 0 and 2 of the frame negated, distances summed anew; the mesh may stay as it is when
+the draw ranges are widened by one point to both sides.
+
 ## `.OIF` objects
 
 Object and car meshes (`tools/oif.py`). IFF-like, but mixed endianness:

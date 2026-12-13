@@ -34,8 +34,15 @@ Wishes and ideas; none is begun, each waits for a decision.
 * "Look" and paint as one row in the car choice; open: what the opponents get then
 * The original's cheats
 * Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
-* The fourth track of Austria: `Austria.SYN` holds a finished looking `austria4` (LVL, TXI, OBI, an almost empty SND; no TXT, no reversed version) that is not in `Strecken.txt`. A race of computer drivers over one lap works; missing are a name, lists of tunnels and petrol station, reversed direction, sounds, and a rail that leads up into the sky has to be looked at
-* More of Eddi's clips: help on request, questions before quitting, the clips of weapons; about 20 clips are in no table of the original
+* The fourth track of Austria: the open slope seen from below (a fence that seems to hang in the sky), racing line and curve hints for the computer drivers
+* What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. By size 58 % is used here or by the tools, 12 % only described, 13 % compiler library, 17 % open (about 180 routines). A named routine is not always ported in every line. None of the open ones seems to hold rules of the race; worth a look only when something feels different:
+  * drawing over Direct3D 6, about 25 KB: polygon drawing for ground and objects (0x413b00, 0x416a90, 0x417400, 0x419cf0, 0x41adf0 to 0x41d650), queue and states (0x409820, 0x40a810, 0x410710, 0x44d000 to 0x44fd40), sky and sprites (0x4262e0, 0x425d80). Replaced by our own renderer
+  * devices, about 10 KB: keyboard, joystick, force feedback (0x448390, 0x449b10), mixer and CD (0x451c90), DirectDraw start (0x450930, 0x450b60), sound streams (0x4513a0). The pull of the steering wheel hides here
+  * the original's own menus of `n2_arc`, 25 KB, only described (0x401050 to 0x409180)
+  * files: saved replays (0x43c0a0, 0x441910, 0x441cb0), pictures of the screen (0x4501c0), rendered pictures (0x454ee0, 0x455030)
+  * texts in the race (0x44b860, 0x44c1c0, 0x44c4e0, 0x44c970)
+  * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
+  * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
 
 ## To be tried by hand
@@ -69,7 +76,7 @@ Collected for the release notes; every package adds its own.
 | Replays | `.rpy` | reads those, writes a format of its own |
 | Career: season | calendar | race by race; special races as an offer after every second race |
 | Career: costs | transport | none |
-| Career: numbers | | own ones where the original's are not traced: price of the nitro, how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
+| Career: numbers | | own ones where the original's are not traced: how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
 | Career: knock-out | | the season ends at once when the player is out |
 | Career: weapons | only for cars of class 9; their weight counts | for every car; no weight; they sell for 60 % |
@@ -79,4 +86,7 @@ Collected for the release notes; every package adds its own.
 | Fox hunt | | a wrecked fox counts as caught |
 | Multiplayer | IPX, TCP/IP, modem or cable; each computer sends the position of its own car | LAN only; one common race for all, only the inputs travel; in a fox hunt somebody else is the fox each time, points also for hunts |
 | Mirrored tracks | sounds of the track stay at their old places | they are mirrored, too, and so is the sky |
+| Tracks of the list | 30 | also `austria4`, unfinished in the original's files: "Alpine Grand Prix IV (Hidden/Buggy)", with reversed twin, tunnels and sounds of our own; never drawn by lot in career and arcade game |
+| Eddi | in the career and its dialogs; 30 of his 145 clips are never called | after ordinary races, too, and a list of all clips to watch; can be limited to the career or switched off |
+| Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
 | Cars | | those of the 1998 demo can be added, with new driving values |

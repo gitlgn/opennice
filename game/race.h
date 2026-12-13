@@ -84,6 +84,7 @@ int race_out(int car);                   /* through or out of the race */
 int race_message(char *out, int size);   /* what the original tells the player now; 0 = nothing */
 void race_stand(int car, race_standing *out);
 
+void race_crickets(const char *track, float loud, double dt);        /* dusk and night; NULL = quiet */
 void race_boost(int on, double dt);       /* the sound of the nitro booster, once a frame while racing */
 /* sound: the race's steps make it themselves; a recording is played with race_hear after race_stage */
 void race_volumes(int own, int others, int track, int speaker);      /* 0 .. 100, announcements on or off */

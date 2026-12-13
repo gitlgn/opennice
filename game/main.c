@@ -33,6 +33,7 @@
 #include "record.h"
 #include "ghost.h"
 #include "nature.h"
+#include "films.h"
 #include "arcade.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -41,10 +42,11 @@
 #include <xinput.h>
 #include <ctype.h>
 #include <math.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 /* ---- textures by name ---- */
 typedef struct { char key[80]; int id; } texent;
@@ -380,6 +382,8 @@ static int load_track(const char *track, const char *level)
     free(ground);
     g_ground = tris_mesh(&t);
     nature_load(l, track);
+    if (g_set.nature)
+        nature_spice(l, track);
     if ((mesh = calloc((size_t)l->nobi + 1, sizeof *mesh)) == NULL)
         return 0;
     for (i = 0; i < l->nobi; i++) {
@@ -2225,7 +2229,7 @@ static int start_race(void)
             return 0;
     }
     if (g_event == 7)                                    /* test drive: the dealer's car on a track by lot, 0x52e0d9 */
-        g_set.track = rand() % g_nlevels, g_set.weather = g_set.reverse = 0, l = &g_levels[g_set.track];
+        g_set.track = rand() % (g_nlevels - g_nhidden), g_set.weather = g_set.reverse = 0, l = &g_levels[g_set.track];
     if (g_event == 3)
         menu_arcade(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
     if (g_set.random && (g_event < 3 || g_event == 6))
@@ -2405,6 +2409,10 @@ static void arcade_result(race_standing *s)              /* sorted by place; lap
     log_line("arcade: place %d, points %d, score %d, standing %d, %s%d new cars", place[0], g_table_after[0].points, g_arc.score, g_table_after[0].standing,
              what & ARCADE_OVER ? "game over, " : what & ARCADE_WON ? "won, " : what & ARCADE_UP ? "next level, " : "", n);
     menu_after(what, fresh, n);
+    if (what & ARCADE_OVER)
+        eddi_say("DivAVIs\\gameover");
+    else
+        eddi_place(place[0], 0);
 }
 
 static void keep_wear(void)
@@ -2452,7 +2460,7 @@ static void lan_points(const race_standing *s, int n, int fox, int points[RACE_C
 static void results(void)
 {
     int together = g_roll != NULL, points[RACE_CARS] = {0};
-    race_boost(0, 1);
+    race_boost(0, 1), race_crickets(NULL, 0, 1);
     log_line("race ends");
     race_standing s[RACE_CARS], me;
     char hunt[64] = "";
@@ -2513,6 +2521,12 @@ static void results(void)
             printf("%d. %s%s %.2f s, best lap %.2f%s\n", i + 1, r[i].car, r[i].mine ? " (player)" : "", r[i].time, r[i].best, r[i].out ? ", out" : "");
     }
     menu_results(r, n, NULL);
+    if (!g_event && !together && !g_hunt && !g_death && n > 1)           /* as in the original after every race */
+        for (i = 0; i < n; i++)
+            if (s[i].lap == 0)
+                eddi_place(n < 8 && i == n - 1 ? 8 : i + 1, s[i].wrecked ? 1 : !s[i].finished ? 2 : 0);
+    if (g_new[0] && !together && strstr(g_new, g_set.german ? "Strecken" : "track"))
+        eddi_once(6, "willis07");
     if (hunt[0])
         menu_note(hunt);
     if (together && g_lan.choice.races > 1) {
@@ -2646,6 +2660,7 @@ static void race_time(double dt)
         boost = g_nitro > 1 && in.pedal > 0 && g_live == 1;
     }
     race_boost(boost, dt);
+    race_crickets(g_set.nature && (g_set.weather == 1 || g_set.weather == 5) ? g_levels[g_set.track].dir : NULL, g_set.track_sounds * 0.001f, dt);
     if (g_event >= 4 && g_event != 7 && g_live == 1)
         count_laps();
     arrow_time(dt);
@@ -2776,11 +2791,13 @@ static int g_stale;
 static char g_film[4][64];
 static int g_films;
 
+const char *g_film_now = "";
 static void film_next(void)
 {
     video_close();
     while (g_films && !video_open(g_film[0]))
         log_line("clip %s cannot be played", g_film[0]), memmove(g_film[0], g_film[1], sizeof g_film - sizeof g_film[0]), g_films--;
+    g_film_now = g_films ? g_film[0] : "";
     if (g_films)
         log_line("clip %s", g_film[0]);
 }
@@ -2794,9 +2811,11 @@ static void film(const char *path)
         film_next();
 }
 
+static double g_untouched;                               /* s without a key or click in the menus */
 static double g_film_gone;                               /* s: a second press that was meant for the clip must not reach the menu behind it */
 static int film_key(void)                                /* a key, button or click: 1 = it was for a clip */
 {
+    eddi_idle(g_untouched = 0);
     if (!film_skip())
         return g_film_gone > 0;
     g_film_gone = 0.4;
@@ -2810,6 +2829,16 @@ static int film_skip(void)                               /* 1 = a clip was runni
     memmove(g_film[0], g_film[1], sizeof g_film - sizeof g_film[0]), g_films--;
     film_next();
     return 1;
+}
+
+static int g_then, g_now;                                /* what is done after a clip; it is being done */
+static int clip_first(int what)                          /* 1 = wait */
+{
+    char next[64];
+    if (g_now || !career_next_clip(next, sizeof next))
+        return 0;
+    film(next), g_then = what;
+    return g_films > 0;
 }
 
 static void act(int what)                                /* what a menu entry asks for */
@@ -2877,7 +2906,10 @@ static void act(int what)                                /* what a menu entry as
     case MENU_CARNEW: menu_new_career(); menu_open(SCREEN_CAREER), menu_scene(); break;
     case MENU_SPECIAL: g_event = 5, start_race(); break;
     case MENU_SERIES: g_event = 6, start_race(); break;
-    case MENU_TEST: g_event = 7, start_race(); break;
+    case MENU_TEST:
+        if (!clip_first(MENU_TEST))
+            g_event = 7, start_race();
+        break;
     case MENU_DEALER: menu_scene(), menu_dealer(), act(MENU_CAR); break;
     case MENU_CARRACE: g_event = 4, start_race(); break;
     case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
@@ -2911,7 +2943,12 @@ static void act(int what)                                /* what a menu entry as
         menu_scene();
         break;
     }
-    case MENU_QUIT: g_quit = 1; break;
+    case MENU_QUIT:
+        if (!g_now)
+            eddi_say("beend_2|beend_3|beend_4|beend_5|beend_6|allgem04|allgem06");
+        if (!clip_first(MENU_QUIT))
+            g_quit = 1;
+        break;
     }
 }
 
@@ -2937,6 +2974,11 @@ static void step(double dt)                              /* time passes */
         char next[64];
         if (career_next_clip(next, sizeof next))
             film(next);
+        else if (g_then) {
+            int what = g_then;
+            g_then = 0, g_now = 1, act(what), g_now = 0;
+        } else if (!g_live && g_lan.phase == LAN_OFF && g_window && GetForegroundWindow() == g_window)
+            eddi_idle(g_untouched += dt);
     }
     if (g_menu && !g_play) {
         g_view = menu_shows_car() ? VIEW_SHOW : VIEW_RIDE;
@@ -3492,6 +3534,8 @@ static int record_sound(draw_view *v, const char *how)   /* for checks: what wou
 
 int main(int argc, char **argv)
 {
+    struct _stat64 before;                               /* when the settings were written last */
+    int away = 0;
     const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL, *clip = NULL;
     char dir[260] = "", ini[300];
     float cam[13];
@@ -3542,6 +3586,8 @@ int main(int argc, char **argv)
         GetModuleFileNameA(NULL, ini, sizeof ini - 4);
         if (strrchr(ini, '.'))
             strcpy(strrchr(ini, '.'), ".ini");
+        if (!_stat64(ini, &before))
+            away = (int)((_time64(NULL) - before.st_mtime) / 86400);
         settings_load(ini);
         strcpy(strrchr(ini, '.') ? strrchr(ini, '.') : ini, ".log");
         log_open(ini);
@@ -3639,6 +3685,7 @@ int main(int argc, char **argv)
     arcade_load(ini, dir);
     snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice2.car" : "");
     career_load(ini, dir);
+    g_films_quiet = g_check && !getenv("N2_EDDI");
     if (direct) {
         double frame = g_frame;
         if (replay ? !open_replay(replay) : !show_track(track, level))
@@ -3653,7 +3700,7 @@ int main(int argc, char **argv)
     } else {
         if (!g_nlevels || !g_ncars || !menu_scene())
             return 1;
-        g_menu = 1, g_ride = 14, menu_open(SCREEN_MAIN), step(0);
+        g_menu = 1, g_ride = 14, menu_open(SCREEN_MAIN), eddi_hello(away), step(0);
     }
     if (arcade)
         return check_arcade(arcade);

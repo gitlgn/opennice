@@ -18,14 +18,15 @@
 #include "record.h"
 #include "ghost.h"
 #include "arcade.h"
+#include "films.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
 menu_level *g_levels;
 menu_car *g_cars;
-int g_nlevels, g_ncars;
+int g_nlevels, g_ncars, g_nhidden;
 char g_game_dir[260];
 
 /* ---- settings file ---- */
@@ -47,7 +48,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -254,6 +255,16 @@ static void find_levels(void)                            /* Strecken.txt: #folde
         }
     }
     free(t);
+    for (n = 0; (int)n < g_nlevels && _stricmp(g_levels[n].level, "Austria4"); n++)
+        ;
+    if ((int)n == g_nlevels && g_nlevels && (t = (char *)n2d_load("Austria\\Austria4.LVL", &n)) != NULL) {        /* see data.c, fourth() */
+        menu_level *l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1));
+        if (l) {
+            g_levels = l, l += g_nlevels++, g_nhidden = 1;
+            strcpy(l->dir, "Austria"), strcpy(l->level, "Austria4"), strcpy(l->title, "Alpine Grand Prix IV (Hidden/Buggy)");
+        }
+        free(t);
+    }
 }
 
 static int add_car(const char *dir)
@@ -494,6 +505,7 @@ static const char *title_of(int s)
     switch (s) {
     case SCREEN_RACE: return T("Quick race", "Einzelrennen");
     case SCREEN_REPLAYS: return "Replays";
+    case SCREEN_FILMS: return T("Eddi and the clips", "Eddi und die Filme");
     case SCREEN_SETTINGS: return T("Settings", "Einstellungen");
     case SCREEN_QUIT: return T("Quit?", "Beenden?");
     case SCREEN_PAUSE: case SCREEN_HALT: return "Pause";
@@ -762,7 +774,7 @@ static void fame_rows(void)
 #define DEATH_HELP T("With weapons from 8 s on; laps do not count, the last one who still drives wins", "Waffen ab 8 s; Runden z\xe4hlen nicht, es gewinnt, wer als Letzter noch f\xe4hrt")
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
+enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
@@ -1496,6 +1508,23 @@ void menu_lan_return(void)
     g_lent_on = 0;
 }
 
+static int g_film_group;
+static void film_rows(void)                              /* all clips of the game, also those that nothing calls */
+{
+    const film_info *f;
+    int i, n = film_list(&f), left = 0;
+    snprintf(value(T("Eddi speaks up", "Eddi meldet sich"), &g_set.eddi, 0, 2, 1, MENU_LIST, T("Clips that come by themselves; any key ends them", "Filme, die von selbst kommen; jede Taste beendet sie"))->shown, 64, "%s",
+             g_set.eddi > 1 ? T("everywhere", "\xfc" "berall") : g_set.eddi ? T("in the career", "in der Karriere") : T("never", "nie"));
+    go(T("A tip from Eddi", "Ein Tipp von Eddi"), DO_TIP, g_film_tip[0] ? g_film_tip : T("What one should know", "Was man wissen sollte"));
+    snprintf(value(T("Clips", "Filme"), &g_film_group, 0, FILM_GROUPS - 1, 1, MENU_LIST, T("Left and right change the group", "Links und rechts wechseln die Gruppe"))->shown, 64, "%s", film_group(g_film_group));
+    for (i = 0; i < n; i++)
+        if (f[i].group == g_film_group && left < 200)
+            go(f[i].title, DO_FILM, strlen(f[i].text) > 52 ? f[i].text : T("Enter: play", "Enter: abspielen")), g_row[g_nrow - 1].min = i, left++;
+    if (!n)
+        add(ROW_OFF, T("The folders with the clips are missing", "Die Ordner mit den Filmen fehlen"), "");
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
+
 static void build(void)
 {
     int i;
@@ -1604,6 +1633,7 @@ static void build(void)
         go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Keys and gamepad in the race", "Tasten und Gamepad im Rennen"));
         go(T("Displays", "Anzeigen"), SCREEN_DISPLAY, T("Map, mirror, names and arrows in the race", "Karte, Spiegel, Namen und Pfeile im Rennen"));
         go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
+        go(T("Eddi and the clips", "Eddi und die Filme"), SCREEN_FILMS, T("When he speaks up, tips, and all clips of the game to watch", "Wann er sich meldet, Tipps und alle Filme des Spiels zum Ansehen"));
         if (n2d_extra()[0])
             onoff(T("Demo cars of 1998", "Demo-Autos 1998"), &g_set.demo, MENU_CARS, T("Two more cars, and the original names and looks of 19 others", "Zwei weitere Autos, dazu Originalnamen und -aussehen von 19 anderen"));
         else
@@ -1630,6 +1660,7 @@ static void build(void)
         snprintf(value(T("Language", "Sprache"), &g_set.german, 0, 1, 1, 0, "Deutsch / English")->shown, 64, "%s", T("English", "Deutsch"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
+    case SCREEN_FILMS: film_rows(); break;
     case SCREEN_SOUND:
         info(T("Output", "Ausgabe"), audio_device()[0] ? audio_device() : T("no device", "kein Ger\xe4t"));
         percent(T("Sound effects", "Ger\xe4usche"), &g_set.effects, T("All sounds of the race", "Alle Ger\xe4usche im Rennen"));
@@ -1785,7 +1816,19 @@ static void enter(int screen, int at)
     for (i = 0; i < 3 && screen == SCREEN_CAREER && g_screen == SCREEN_MAIN && g_car_game.use[g_class] < 0; i++)
         if (g_car_game.use[i] >= 0)                      /* open a class that can be driven */
             g_class = i;
+    if (g_screen == SCREEN_QUIT && screen != SCREEN_QUIT)
+        eddi_once(5, "allgem05");                        /* "You do not know what you want" */
     g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
+    if (screen == SCREEN_RACE)
+        eddi_once(0, "anfang04");
+    if (screen == SCREEN_SIGN)
+        eddi_once(1, "anfang01");
+    if (screen == SCREEN_CARNEW && g_car_game.on)
+        eddi_say("willis11");
+    if (screen == SCREEN_CAREER && g_car_game.on)
+        career_remarks();
+    if (screen == SCREEN_SHOP)
+        career_shop_remarks();
     if (screen == SCREEN_ARCADE || screen == SCREEN_MAIN)
         g_after_race = 0;
     if (screen == SCREEN_MAIN)
@@ -1892,11 +1935,23 @@ static int choose(void)
         return MENU_NOTHING;
     if (r->go == GO_BACK)
         return back();
+    if (r->go == DO_TIP) {
+        eddi_tip(), build();
+        return MENU_NOTHING;
+    }
+    if (r->go == DO_FILM) {
+        const film_info *f;
+        if (r->min < film_list(&f))
+            career_show(f[r->min].path);
+        return MENU_NOTHING;
+    }
     if (r->go == DO_TALK) {
         char clip[64];
         career_about(g_talk[g_at], "EddiAVI", clip, sizeof clip);
         if (clip[0])
-            career_clip(clip);
+            career_show(clip);
+        if (rand() % 4 == 0)
+            eddi_say("willis02|willis06|willis10");
         return MENU_NOTHING;
     }
     if (r->go == DO_TEST)
@@ -2464,5 +2519,7 @@ void menu_film(int w, int h, int tex, float u, float v, int fw, int fh)       /*
     x = (g_wide - fw * size) / 2, y = (690 - fh * size) / 2;
     box(x - 6, y - 6, fw * size + 12, fh * size + 12, -1, 0.45f, 0.45f, 0.5f, 1);
     box4(x, y, fw * size, fh * size, uv, tex, full, full);
+    if (strstr(g_film_now, "reden_01"))
+        box(0, 600, g_wide, 70, -1, 0, 0, 0.02f, 0.8f), centered(&g_text, 648, 24, g_film_tip, white);
     centered(&g_text, 690, 18, T("any key: go on", "beliebige Taste: weiter"), grey);
 }

@@ -63,5 +63,5 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo |
 | Replay archive | yes: play; no editing |
 | Records and statistics | best laps per track, direction and car; no statistics |
-| Eddi's clips | after races, at the end of a season, when tuning, signing, without money; no help on request |
+| Eddi's clips | all 194 films can be watched; he speaks up in the career and, if wanted, everywhere; tips on request |
 | Car and track editor | out of scope |
