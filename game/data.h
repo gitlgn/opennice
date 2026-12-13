@@ -33,12 +33,15 @@ void n2d_mesh_free(n2d_mesh *m);
 
 /* ---- tracks ---- */
 typedef struct { float pos[3], light; } n2d_vert;
+/* The name of a level: R for the first letter = the other way round, -m behind it = mirrored. Cuts the -m off; was it there? */
+int n2d_unmirror(char *level);
 typedef struct { float pos[3], line, dist, mat[9]; } n2d_road;
 typedef struct { float pos[3], scale, rot[9]; int shadow, obi; } n2d_object;
 typedef struct {
     int nverts, nfaces, nroad, nobjects, nshadow, ntex, nobi;
     n2d_vert *vert; n2d_poly *face; n2d_road *road; n2d_object *object; float *shadow;
     n2d_name *tex, *obi;
+    int mirrored, swapped;               /* everything is at -x already; swapped: mirrored or reversed, not both */
 } n2d_level;
 n2d_level *n2d_level_load(const char *track, const char *level);
 void n2d_level_free(n2d_level *l);

@@ -101,6 +101,8 @@ static void ambient(const char *track, const char *level)
         int16_t h[4];
         memcpy(h, s + 12, 8);
         n2_wr(p, s, 12);
+        if (n2_u32(0x4b2d98))                            /* mirrored; the original forgets it and hears them in the wrong places */
+            n2_put_u32(p, n2_u32(p) ^ 0x80000000u);
         n2_put_f32(p + 0xc, (double)h[0] * 0.01), n2_put_f32(p + 0x10, (double)h[1] * 0.1);
         n2_put_i16(p + 0x14, (int16_t)(h[3] >= 0 && h[3] < ntable ? n2_i16(TABLE + 0x2c + 0x30u * (uint32_t)h[3]) : -1));
         n2_put_i16(p + 0x16, h[2]), n2_put_i16(p + 0x18, h[3]), n2_put_i16(p + 0x1a, -1);

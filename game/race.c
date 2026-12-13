@@ -443,7 +443,8 @@ static void tune(int spring, int gears, int tyres)       /* the F12 window, 0x42
 static const char *set_up(const char *dir, const race_options *o)
 {
     const char *bad = load_program(dir);
-    char level[13];
+    char level[24];
+    int mirrored = o->mirrored;
     uint32_t word = 0x83ab98u & ~0x4000u;                /* the original's default options without CD music */
     int c;
     if (bad)
@@ -460,7 +461,11 @@ static const char *set_up(const char *dir, const race_options *o)
     word &= ~((o->alone ? 0x2000u : 0) | (o->pedals ? 0x10000u : 0));
     if (o->autopilot == 2)                               /* the set-up tools/native_check.py compares with */
         word = (uint32_t)o->word;
-    put_name(0x4d3e14, o->track), put_name(0x4d3e20, o->level);
+    snprintf(level, sizeof level, "%s", o->level);
+    if (n2d_unmirror(level))                             /* of a recording */
+        mirrored = 1;
+    put_name(0x4d3e14, o->track), put_name(0x4d3e20, level);
+    n2_put_i16(0x4d3e2c, (int16_t)(mirrored != 0));
     n2_put_i16(0x4d3e30, (int16_t)o->weather), n2_put_i16(0x4d3e34, (int16_t)o->laps);
     n2_put_u32(0x4d3e3c, word), n2_put_i16(0x4d3e50, (int16_t)o->strength);
     n2_put_i16(0x4d3e58, (int16_t)(o->gravity ? o->gravity : 180)), n2_put_i16(0x4d3e5a, (int16_t)(o->grip ? o->grip : 100));
@@ -551,6 +556,8 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     strncpy(rec->track, o->track, sizeof rec->track - 1), strncpy(rec->level, o->level, sizeof rec->level - 1);
     if (o->reversed)
         rec->level[0] = 'R';                             /* every track has such a twin */
+    if (o->mirrored && strlen(rec->level) < sizeof rec->level - 2)
+        strcat(rec->level, "-m");
     rec->ncars = o->ncars, rec->rate = RACE_RATE;
     for (c = 0; c < o->ncars; c++)
     {

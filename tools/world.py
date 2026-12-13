@@ -7,7 +7,7 @@ n2_arc.exe. This module fills a memory image the same way the loader does, so th
 can run without the game: the exe sections give the static data, the track SYN gives
 the level tables. Each function names the engine routine it follows.
 
-Only mirror = 0 is implemented (the mirror flag 0x4b2d98 negates X and flips faces).
+The mirror flag 0x4b2d98 negates X and flips the faces.
 """
 import math
 import struct
@@ -49,10 +49,17 @@ class World:
         return a
 
 
+def _mirror_flags(m):
+    """(mirrored, mirrored xor reversed)"""
+    a, b = m.u32(0x4b2d98) != 0, m.u32(0x4b2dcc) != 0
+    return a, a != b
+
+
 def load_level(w, syn, level):
-    """0x42ec60 (LVL part, mirror off) + 0x430cc0 (vertex road cells, lane lists)."""
+    """0x42ec60 (LVL part) + 0x430cc0 (vertex road cells, lane lists)."""
     L = lvl.parse(syn.get(level + '.LVL'))
     m = w.m
+    mirror, swapped = _mirror_flags(m)
     nv, nf, nr, no = (int(x) for x in L.header[:4])
     for g, v in ((G_NVERTS, nv), (G_NFACES, nf), (G_NROAD, nr), (G_NOBJ, no)):
         m.put_u32(g, v)
@@ -61,6 +68,8 @@ def load_level(w, syn, level):
     va = w.alloc(VERT_SIZE * nv)
     vb = np.zeros(nv, [('pos', '<f4', 3), ('light', '<f4'), ('seg', '<u2'), ('lane', '<u2')])
     vb['pos'] = L.verts['pos']
+    if mirror:
+        vb['pos'][:, 0] = -vb['pos'][:, 0]
     vb['light'] = (L.verts['light'].astype(np.float64) / 256.0).astype(np.float32)
     m.put_u32(G_VERTS, va)
 
@@ -82,6 +91,13 @@ def load_level(w, syn, level):
     fb['corner']['v'] = c['v']
     fb['corner']['u'] = ((c['u'].astype(np.float64) + 8.0) / 4096.0).astype(np.float32)
     fb['corner']['t'] = ((c['t'].astype(np.float64) + 8.0) / 4096.0).astype(np.float32)
+    if mirror:                              # 0x42f126, 0x42f1a0: normal, corners in reverse order
+        fb['normal'][:, 0] = -fb['normal'][:, 0]
+        cs = fb['corner'].copy()
+        four = fb['nverts'] == 4
+        fb['corner'][four] = cs[four][:, ::-1]
+        fb['corner'][~four, :3] = cs[~four][:, 2::-1]
+        fb['corner'][~four, 3] = 0
     w.mem.write(fa, fb.tobytes())
     m.put_u32(G_FACES, fa)
 
@@ -97,6 +113,17 @@ def load_level(w, syn, level):
     rb['mat'][:nr] = R['mat']
     rb['dist'][:nr] = R['dist']
     rb['line'][:nr] = R['line']
+    if mirror:                              # 0x42f303, 0x42eb80: forward is mirrored, right stays right
+        rb['pos'][:nr, 0] = -rb['pos'][:nr, 0]
+        a = np.array(R['mat'], np.float64)
+        t = rb['mat'][:nr]
+        for k in (2, 3, 6):
+            t[:, k] = -t[:, k]
+        t[:, 1] = (a[:, 3] * a[:, 8] - a[:, 5] * a[:, 6]).astype(np.float32)
+        t[:, 4] = (a[:, 0] * a[:, 8] - a[:, 2] * a[:, 6]).astype(np.float32)
+        t[:, 7] = (a[:, 2] * a[:, 3] - a[:, 0] * a[:, 5]).astype(np.float32)
+    if swapped:
+        rb['line'][:nr] = -rb['line'][:nr]
     rb['vis'][:nr] = R['vis']
     sp = R['speed_max'].astype(np.float32)
     rb['speed'][:nr] = np.where(sp == 0.0, np.float32(1000.0), sp)
@@ -118,6 +145,8 @@ def load_level(w, syn, level):
     ob = np.array(L.objects).copy()
     raw = ob.view('<u2').reshape(no, 28)
     raw[:, [26, 27]] = raw[:, [27, 26]]
+    if mirror:                              # only the place, not the rotation (0x42f60d)
+        raw[:, 1] ^= 0x8000
     w.mem.write(oa, ob.tobytes())
     m.put_u32(G_OBJS, oa)
 
@@ -516,7 +545,7 @@ PIT_MARKS = (0x4b2d50, 0x4b2d58, 0x4b2d5c, 0x4b2d60, 0x4b2d64, 0x4b2d68)   # ent
 
 
 def load_pits(w, text):
-    """0x43033b: the level text's #TANK section (pit lane), mirror off. Line 1: the lane's
+    """0x43033b: the level text's #TANK section (pit lane). Line 1: the lane's
     repair area's left edge, the lane computer cars use, the right edge (across the road);
     line 2: six marks along the lap (entry start/end, repair area start/end, exit
     start/end). 0x4b2da0 = 0 (no pit lane) otherwise."""
@@ -527,8 +556,11 @@ def load_pits(w, text):
     i = lines.index('#TANK') + 1
     for addrs in (PIT_EDGES, PIT_MARKS):
         tok = lines[i].split(',')
-        for a, t in zip(addrs, tok):
+        flip = addrs is PIT_EDGES and _mirror_flags(w.m)[0]         # negated and the other way round
+        for a, t in zip(addrs[::-1] if flip else addrs, tok):
             w.m.put_f32(a, parse_float(t))
+            if flip:
+                w.m.put_u32(a, w.m.u32(a) ^ 0x80000000)
         i += 1
 
 
@@ -601,7 +633,7 @@ def build_track(exe, root, track, level, w=None):
     load_textures_8bit(w, synlib.SynFile(os.path.join(root, 'Div', 'Textures', '256col', '256col.SYN')),
                        txi, shared)
     obi = lvl.parse_names(syn.get(level + '.OBI'))
-    load_object_types(w, synlib.SynFile(os.path.join(root, track, 'Objects', 'Objects.SYN')), obi)
+    load_object_types(w, synlib.SynFile(os.path.join(root, track, 'Objects', 'Objects.SYN')), obi, flip=_mirror_flags(w.m)[1])
     load_effect_objects(w, root, track, len(obi))
     return w, L
 

@@ -14,7 +14,7 @@ typedef struct {
     int weather, laps, strength, damage, items, ncars;
     int autopilot;                       /* no player: the computer drives car 0 as well */
     int manual_gears, sound, word;       /* word: option bits for tools/native_check.py (autopilot 2) */
-    int reversed, nitro, trees, realistic, alone, pedals;        /* trees: solid; alone: the opponents do not wait; pedals: no reverse gear with the brake */
+    int reversed, mirrored, nitro, trees, realistic, alone, pedals;        /* trees: solid; alone: the opponents do not wait; pedals: no reverse gear with the brake */
     int endless;                         /* training: laps without end, no damage (the original's mode 1) */
     int spring, gears, tyres;            /* set-up of car 0: -2 soft .. 2 hard, -2 short .. 2 long; tyres 0 for the weather, 1 dry, 2 wet */
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
