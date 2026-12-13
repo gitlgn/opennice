@@ -14,18 +14,21 @@ typedef struct {
     int weather, laps, strength, damage, items, ncars;
     int autopilot;                       /* no player: the computer drives car 0 as well */
     int manual_gears, sound, word;       /* word: option bits for tools/native_check.py (autopilot 2) */
+    int reversed, nitro, trees, realistic, alone, pedals;        /* trees: solid; alone: the opponents do not wait; pedals: no reverse gear with the brake */
+    int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
     int grid[RACE_CARS];                 /* starting place, 1 = front */
 } race_options;
 
 enum { RACE_GEAR_UP = 1, RACE_GEAR_DOWN = 2, RACE_HANDBRAKE = 4, RACE_LAUNCH = 8, RACE_FIRE = 0x10, RACE_NEXT_ITEM = 0x20,
-       RACE_LAST_ITEM = 0x40, RACE_RESET = 0x100, RACE_HORN = 0x200 };
+       RACE_LAST_ITEM = 0x40, RACE_RESET = 0x100, RACE_HORN = 0x200 };       /* LAUNCH: the nitro booster while held */
 typedef struct { int keys; float steer, pedal; } race_input;     /* steer -1 left .. 1 right, pedal -1 brake .. 1 throttle */
 
 typedef struct {
     int place, lap, finished, rank;      /* lap: 0 before the start line; rank: order of finishing, 1 = winner */
     float lap_time, last_lap, best_lap, total, speed, rpm, rpm_max;       /* seconds, km/h */
+    float heat;                          /* of the engine: above 0.8 it suffers */
     int gear, wrecked;                   /* -1 reverse, 0 neutral */
     char name[20];
 } race_standing;
@@ -54,6 +57,7 @@ const char *race_stage(const char *game_dir, const n2d_replay *r);   /* engine, 
 void race_hear(const n2d_replay *r, double frame, int car, int inside, float dt);     /* inside: the camera travels with the car */
 
 float race_clock_left(void);             /* > 0: seconds until the start */
+int race_adapt(int strength);            /* after the race: what the opponents need next time, as in the original */
 int race_over(void);                     /* the player (or everybody) has finished */
 const char *race_error(void);
 int race_dump(const char *file);         /* the engine's memory, for tools/native_check.py */

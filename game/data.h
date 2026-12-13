@@ -71,6 +71,7 @@ typedef struct { char car[15]; int paint; char name[20]; } n2d_driver;
 typedef struct { float time, range, volume, pos[3]; int sound, channel, car; } n2d_noise;
 typedef struct {
     char track[17], level[17];
+    int sky;                             /* conditions + 1 of a race saved by this program, 0 = not known */
     int ncars, nframes, rate;            /* frames per second; 0 = 15, as in the original's files */
     n2d_driver driver[16];
     uint32_t *tick;                      /* [nframes] */
@@ -84,5 +85,8 @@ typedef struct {
     n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */
 } n2d_replay;
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);
+/* the program's own files (.n2r) keep all of a race, with 60 frames a second, weapons and weather */
+int n2d_replay_save(const char *file, const n2d_replay *r);
+int n2d_replay_head(const char *file, char level[17], int *seconds);
 void n2d_replay_free(n2d_replay *r);
 #endif

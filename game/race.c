@@ -436,12 +436,15 @@ static const char *set_up(const char *dir, const race_options *o)
         word &= ~0x820000u;
     if (o->items)
         word |= 0x40;
+    word |= (o->nitro ? 0x4000000u : 0) | (o->trees ? 2u : 0) | (o->realistic ? 0x80000u : 0);
+    word &= ~((o->alone ? 0x2000u : 0) | (o->pedals ? 0x10000u : 0));
     if (o->autopilot == 2)                               /* the set-up tools/native_check.py compares with */
         word = (uint32_t)o->word;
     put_name(0x4d3e14, o->track), put_name(0x4d3e20, o->level);
     n2_put_i16(0x4d3e30, (int16_t)o->weather), n2_put_i16(0x4d3e34, (int16_t)o->laps);
     n2_put_u32(0x4d3e3c, word), n2_put_i16(0x4d3e50, (int16_t)o->strength);
-    n2_put_i16(0x4d3e58, 180), n2_put_i16(0x4d3e5a, 100);
+    n2_put_i16(0x4d3e58, (int16_t)(o->gravity ? o->gravity : 180)), n2_put_i16(0x4d3e5a, (int16_t)(o->grip ? o->grip : 100));
+    n2_put_i16(0x4d3e2e, (int16_t)(o->reversed != 0));
     for (c = 0; c < o->ncars; c++) {
         uint32_t d = N2_DRIVERS + 372u * (uint32_t)c;
         put_name(d, o->car[c].car);
@@ -460,7 +463,7 @@ static const char *set_up(const char *dir, const race_options *o)
     if (!load_cars(dir))
         return "no cars found";
     n2_put_u32(CAR_COUNT, 0);
-    if (o->items)
+    if (o->items || o->nitro)
         for (c = 0; c < o->ncars; c++)
             n2_give_items(c);
     for (c = 0; c < o->ncars; c++)
@@ -517,6 +520,8 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
         return g_error;
     memset(rec, 0, sizeof *rec);
     strncpy(rec->track, o->track, sizeof rec->track - 1), strncpy(rec->level, o->level, sizeof rec->level - 1);
+    if (o->reversed)
+        rec->level[0] = 'R';                             /* every track has such a twin */
     rec->ncars = o->ncars, rec->rate = RACE_RATE;
     for (c = 0; c < o->ncars; c++)
     {
@@ -688,6 +693,21 @@ void race_hear(const n2d_replay *r, double frame, int follow, int inside, float 
     }
 }
 
+int race_adapt(int strength)                             /* 0x423be6..0x423d12: time far behind as the last, time in front */
+{
+    uint32_t a = car(0), d = N2_DRIVERS;
+    double total, behind, ahead;
+    int p = strength;
+    if (!n2_base || !((total = n2_f32(d + 0x15c)) > 0))
+        return strength;
+    behind = n2_f32(a + 0x54) / total, ahead = n2_f32(a + 0x58) / total;
+    if (behind > 0 && ahead < 0.1 && (int)(behind * 100) > 30 && p > 50)
+        p -= ((int)(behind * 100) - 30) / 3, p = p < 50 ? 50 : p;
+    if (ahead > 0.05 && p < 100)
+        p += ((int)(ahead * 100) - 5) / 3, p = p > 100 ? 100 : p;
+    return p;
+}
+
 void race_stand(int c, race_standing *o)
 {
     uint32_t a = car(c), d = N2_DRIVERS + 372u * (uint32_t)c, fl;
@@ -701,7 +721,7 @@ void race_stand(int c, race_standing *o)
     o->lap_time = (float)n2_f32(a + 0x20), o->last_lap = (float)n2_f32(a + 0x24), o->best_lap = (float)n2_f32(d + 0x158);
     o->total = (float)n2_f32(d + 0x15c);
     o->speed = (float)(n2_f32(a + 0x238) * 3.6), o->rpm = (float)n2_f32(a + 0x224), o->rpm_max = (float)n2_f32(a + 0x23c);
-    o->gear = n2_i16(a + 0x220);
+    o->gear = n2_i16(a + 0x220), o->heat = (float)n2_f32(a + 0x280);
     n2_text(d + 0x38, o->name, sizeof o->name);
 }
 

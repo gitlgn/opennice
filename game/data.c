@@ -565,7 +565,112 @@ static int replay_sparks(n2d_replay *r, const uint8_t *s, const uint8_t *end)
     return 1;
 }
 
-n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
+/* ---- own replay files: this header, then the blocks in the order of the table below ---- */
+typedef struct {
+    char mark[4]; uint32_t version, pose_size, shot_size;
+    char track[20], level[20];
+    int32_t sky, ncars, nframes, rate, nskids, nclouds, nsparks, nnoises, nshots;
+    struct { char car[16], name[20]; int32_t paint; } driver[16];
+} own_head;
+enum { OWN_VERSION = 1, OWN_BLOCKS = 9 };
+typedef struct { void **at; size_t size; } own_block;
+
+static void own_blocks(n2d_replay *r, own_block *b)
+{
+    size_t f = (size_t)r->nframes;
+    const own_block all[OWN_BLOCKS] = {
+        {(void **)&r->tick, f * sizeof *r->tick}, {(void **)&r->pose, f * (size_t)r->ncars * sizeof *r->pose},
+        {(void **)&r->skid, (size_t)r->nskids * sizeof *r->skid}, {(void **)&r->cloud, (size_t)r->nclouds * sizeof *r->cloud},
+        {(void **)&r->spark, (size_t)r->nsparks * sizeof *r->spark}, {(void **)&r->spark_at, (f + 1) * sizeof *r->spark_at},
+        {(void **)&r->noise, (size_t)r->nnoises * sizeof *r->noise},
+        {(void **)&r->shot, (size_t)r->nshots * sizeof *r->shot}, {(void **)&r->shot_at, r->shot_at || r->nshots < 0 ? (f + 1) * sizeof *r->shot_at : 0}};
+    memcpy(b, all, sizeof all);
+}
+
+int n2d_replay_save(const char *file, const n2d_replay *from)
+{
+    n2d_replay r = *from;
+    own_head h = {{'N', '2', 'R', 'P'}, OWN_VERSION, sizeof(n2d_pose), sizeof(n2d_shot)};
+    own_block b[OWN_BLOCKS];
+    FILE *f;
+    int i, ok;
+    if (!r.shot_at || (f = fopen(file, "wb")) == NULL)
+        return 0;
+    strncpy(h.track, r.track, 16), strncpy(h.level, r.level, 16);
+    h.sky = r.sky, h.ncars = r.ncars, h.nframes = r.nframes, h.rate = r.rate, h.nskids = r.nskids, h.nclouds = r.nclouds;
+    h.nsparks = r.nsparks, h.nnoises = r.nnoises, h.nshots = r.nshots;
+    for (i = 0; i < r.ncars; i++)
+        strncpy(h.driver[i].car, r.driver[i].car, 14), strncpy(h.driver[i].name, r.driver[i].name, 19), h.driver[i].paint = r.driver[i].paint;
+    ok = fwrite(&h, sizeof h, 1, f) == 1;
+    own_blocks(&r, b);
+    for (i = 0; i < OWN_BLOCKS; i++)
+        ok &= !b[i].size || fwrite(*b[i].at, 1, b[i].size, f) == b[i].size;
+    ok &= !fclose(f);
+    if (!ok)
+        remove(file);
+    return ok;
+}
+
+static int own_sound(const own_head *h)
+{
+    return !memcmp(h->mark, "N2RP", 4) && h->version == OWN_VERSION && h->pose_size == sizeof(n2d_pose) && h->shot_size == sizeof(n2d_shot)
+           && h->ncars > 0 && h->ncars <= 16 && h->nframes > 0 && h->rate > 0 && h->rate <= 1000 && h->sky >= 0 && h->sky <= 8
+           && (h->nframes | h->nskids | h->nclouds | h->nsparks | h->nnoises | h->nshots) >= 0
+           && !h->track[16] && !h->level[16];
+}
+
+int n2d_replay_head(const char *file, char level[17], int *seconds)
+{
+    own_head h;
+    FILE *f = fopen(file, "rb");
+    int ok = f && fread(&h, sizeof h, 1, f) == 1 && own_sound(&h);
+    if (f)
+        fclose(f);
+    if (ok)
+        memcpy(level, h.level, 17), *seconds = h.nframes / h.rate;
+    return ok;
+}
+
+static n2d_replay *own_load(const uint8_t *b, size_t n)  /* may come from somebody else: every index is checked */
+{
+    own_head h;
+    own_block k[OWN_BLOCKS];
+    size_t at = sizeof h;
+    n2d_replay *r;
+    int i;
+    if (n < sizeof h || (memcpy(&h, b, sizeof h), !own_sound(&h)) || (r = calloc(1, sizeof *r)) == NULL)
+        return NULL;
+    memcpy(r->track, h.track, 16), memcpy(r->level, h.level, 16);
+    r->sky = h.sky, r->ncars = h.ncars, r->nframes = h.nframes, r->rate = h.rate, r->nskids = h.nskids, r->nclouds = h.nclouds;
+    r->nsparks = h.nsparks, r->nnoises = h.nnoises;
+    for (i = 0; i < r->ncars; i++) {
+        h.driver[i].car[14] = h.driver[i].name[19] = 0;
+        memcpy(r->driver[i].car, h.driver[i].car, 15), memcpy(r->driver[i].name, h.driver[i].name, 20);
+        r->driver[i].paint = h.driver[i].paint < 0 ? 0 : h.driver[i].paint;
+    }
+    r->nshots = h.nshots;
+    own_blocks(r, k);
+    k[OWN_BLOCKS - 1].size = ((size_t)r->nframes + 1) * sizeof *r->shot_at;
+    for (i = 0; i < OWN_BLOCKS; at += k[i++].size) {
+        if (k[i].size > n - at || (*k[i].at = malloc(k[i].size + 1)) == NULL)
+            goto bad;
+        memcpy(*k[i].at, b + at, k[i].size);
+    }
+    if (r->spark_at[0] || r->shot_at[0] || r->spark_at[r->nframes] != r->nsparks || r->shot_at[r->nframes] != r->nshots)
+        goto bad;
+    for (i = 0; i < r->nframes; i++)
+        if (r->spark_at[i + 1] < r->spark_at[i] || r->shot_at[i + 1] < r->shot_at[i] || r->tick[i] != (uint32_t)i)
+            goto bad;
+    for (i = 0; i < r->nshots; i++)
+        if (r->shot[i].kind < 0 || r->shot[i].kind >= SHOTS || !(r->shot[i].size > -100 && r->shot[i].size < 1000))
+            goto bad;
+    return r;
+bad:
+    n2d_replay_free(r);
+    return NULL;
+}
+
+static n2d_replay *original_load(const uint8_t *b, size_t n)
 {
     n2d_replay *r = calloc(1, sizeof *r);
     size_t o, end;
@@ -625,6 +730,13 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
 bad:
     n2d_replay_free(r);
     return NULL;
+}
+
+n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
+{
+    if (n > 4 && !memcmp(b, "N2RP", 4))
+        return own_load(b, n);
+    return original_load(b, n);
 }
 
 void n2d_replay_free(n2d_replay *r)

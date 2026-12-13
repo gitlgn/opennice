@@ -31,6 +31,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
 | `menu.c` | menus, settings file |
 | `demo.c` | import of the 1998 demo's cars |
+| `record.c` | best laps |
 | `race.c` | the live race: the engine's memory, the original's tables, input in, recording out |
 | `audio.h`, `audio.c` | sound mixer and music; the only file that knows the sound API |
 | `main.c` | scene, cars, cameras, window, input |
@@ -62,6 +63,21 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 * The 19 others keep the final game's values. The menu shows both names; "Look" changes mesh, wheels and paints for all of them in the race. In a replay
   such a driver's paint is 16 or more (the original would take the last paint).
 * `--import-demo file folder` does the import without a window, `--demo folder` (before all other options) uses it in checks.
+
+## Race options, best laps, own replays
+
+* The options set the original's word 0x4d3e3c (nitro 0x4000000, trees 2, realistic power 0x80000, opponents wait 0x2000, reverse with the brake 0x10000), gravity
+  0x4d3e58, grip 0x4d3e5a and the reversed track 0x4d3e2e. A reversed track is a level of its own: R for the first letter of the name.
+* Nitro is the "launch control" key of the controls (bit 8): torque x 3 while held. It heats the engine (car +0x280); above 0.8 the engine takes damage. The blue
+  line below the revs shows the heat.
+* Distance: kilometres / length of the track, rounded (0x47eb10), here 1 to 24 laps. The length is the way along the road points, ten units a metre.
+* Adapting strength (0x423be6..0x423d12): b = time as the last and more than 200 behind, a = time in front, both as a share of the race.
+  b over 30 % with a under 10 %: strength minus (b - 30) / 3; a over 5 %: plus (a - 5) / 3; limits 50 and 100. The engine counts both times itself (car +0x54, +0x58).
+* `record.c`: `opennice2.rec` beside the program, one line for each track, direction and car: `level;reversed;car;milliseconds;conditions;date`. A lap counts in races
+  without weapons and nitro, with the default power, gravity and grip.
+* `replays\*.n2r`: header `own_head`, then the arrays of `n2d_replay` as they are (`data.c`), 60 frames a second with weapons, sounds and weather, about 1 MB for a car
+  and minute. Files can come from others, so sizes and indices are checked when reading.
+* For checks: `--home folder` (best laps and replays of that folder, results as text; laps of the computer driver count), `--set name=number` (as in `opennice2.ini`).
 
 ## Live race
 

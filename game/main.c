@@ -26,15 +26,18 @@
 #include "race.h"
 #include "log.h"
 #include "demo.h"
+#include "record.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
 #include <commdlg.h>
 #include <xinput.h>
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* ---- textures by name ---- */
 typedef struct { char key[80]; int id; } texent;
@@ -1462,6 +1465,17 @@ static int show_track(const char *track, const char *level)
     g_level = NULL;
     snprintf(g_now_track, sizeof g_now_track, "%s", track), snprintf(g_now_level, sizeof g_now_level, "%s", level);
     if (load_track(track, level) && g_level->nroad > 0) {
+        int i, k, n = g_level->nroad;
+        double way = 0;
+        for (i = 0; i < n; i++) {
+            double d = 0;
+            for (k = 0; k < 3; k++) {
+                double e = g_level->road[(i + 1) % n].pos[k] - g_level->road[i].pos[k];
+                d += e * e;
+            }
+            way += sqrt(d);
+        }
+        g_lap_km = (float)(way / 10000);                 /* ten units are a metre */
         make_map();
         return 1;
     }
@@ -1494,8 +1508,19 @@ static int open_replay(const char *file)
     printf("replay: %s, %d cars, %d frames, %d sounds\n", r->level, r->ncars, r->nframes, r->nnoises);
     if (!show_replay(r))
         return 0;
+    if (r->sky)
+        g_set.weather = r->sky - 1;
     g_stage = r->ncars <= RACE_CARS && !race_stage(g_game_dir, r);       /* without it the replay is silent */
     return 1;
+}
+
+static const char *chosen_level(void)                   /* driven the other way round it is a level of its own: R for the first letter */
+{
+    static char name[24];
+    snprintf(name, sizeof name, "%s", g_levels[g_set.track].level);
+    if (g_set.reverse)
+        name[0] = 'R';
+    return name;
 }
 
 /* behind the menus: the chosen track with the chosen car standing on it */
@@ -1505,12 +1530,13 @@ static int menu_scene(void)
     g_play = 0, g_pause = 0;
     audio_silence(), audio_music(NULL);
     leave_replay();
-    return show_track(l->dir, l->level) && show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point));
+    return show_track(l->dir, chosen_level()) && show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point));
 }
 
 /* ---- the live race ---- */
 static uint8_t g_down[256];                              /* keys held, from the window's messages */
 static double g_pulse;                                   /* > 0: the menu shows the strength just chosen */
+static int g_nitro;                                      /* 0 no such race, 1 ready, 2 at work */
 static race_input g_pad;                                 /* what the gamepad adds */
 static double g_left;                                    /* time not simulated yet, in steps */
 static double g_after;                                   /* seconds since the player is through */
@@ -1530,6 +1556,25 @@ static void volumes(void)
     race_volumes(100, g_set.others, g_set.track_sounds, g_set.speaker);
 }
 
+static int g_laps, g_race_sky, g_back, g_counts, g_check;              /* of the race that runs; counts: its laps can be records */
+static float g_best;                                     /* the player's best lap of this race */
+static char g_raced_level[24], g_new[80];
+static double g_news;                                    /* seconds that the news of a record stays */
+
+static void lap_news(float best)
+{
+    int was = record_best(g_raced_level, g_back), how;
+    if (best <= 0 || (g_best > 0 && best >= g_best))
+        return;
+    g_best = best;
+    if (!g_counts || (how = record_add(g_raced_level, g_back, g_rep->driver[0].car, (int)(best * 1000 + 0.5f), g_race_sky)) == 0)
+        return;
+    log_line("best lap %.3f s, %s", best, how > 1 ? "record of the track" : "record of this car");
+    snprintf(g_new, sizeof g_new, "%s", how > 1 ? (g_set.german ? "Neuer Streckenrekord!" : "New track record!")
+                                                : (g_set.german ? "Neue Bestzeit mit diesem Auto!" : "New best time with this car!"));
+    g_news = was || how == 1 ? 4 : 0;                    /* the very first time is no news */
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -1537,31 +1582,45 @@ static int start_race(void)
     race_options o = {0};
     n2d_replay *r;
     const char *bad;
-    int i, k, klass = g_cars[g_set.car].klass, same = 0;
+    int i, k, klass = g_cars[g_set.car].klass, same = 0, tries;
     LARGE_INTEGER t;
     QueryPerformanceCounter(&t);
     srand((unsigned)t.QuadPart);
     leave_replay();
+    if (g_set.random)
+        g_set.weather = rand() % WEATHERS;
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
-    o.weather = weather[g_set.weather], o.laps = g_set.laps, o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
+    o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
+    o.reversed = g_set.reverse, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
+    o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
     for (i = 0; i < g_ncars; i++)
         same += g_cars[i].klass == klass;
     for (k = 0; k < o.ncars; k++) {
         i = g_set.car;
-        while (k && (i == g_set.car || g_cars[i].klass != klass) && (same > 1 || g_ncars > 1) && !(same < 2 && i != g_set.car))
+        for (tries = 0; k && g_set.field < 2 && tries < 10000; tries++) {
             i = rand() % g_ncars;
+            if (g_ncars < 2 || (i != g_set.car && (g_set.field == 1 || same < 2 || g_cars[i].klass == klass)))
+                break;
+        }
         snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
         o.car[k].paint = menu_paint(i, k ? rand() % menu_paints(i) : g_set.paint);
         o.grid[k] = k ? k : o.ncars;
     }
     if ((r = calloc(1, sizeof *r)) == NULL)
         return 0;
+    if (!show_track(l->dir, chosen_level()))
+        bad = "the track cannot be loaded";
+    else {
+        o.laps = g_laps = menu_laps();
+        bad = race_start(g_game_dir, &o, r);
+    }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, g_set.opponents, o.strength, o.damage, o.items, o.seed);
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, vsync %d, vibration %d %%", g_set.full,
              g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.vsync, g_set.rumble);
-    bad = show_track(l->dir, l->level) ? race_start(g_game_dir, &o, r) : "the track cannot be loaded";
+    log_line("options: reversed %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.nitro, o.trees,
+             o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
     if (bad || !show_replay(r)) {
         log_line("race did not start: %s", bad ? bad : "not enough memory");
         if (bad)
@@ -1570,6 +1629,11 @@ static int start_race(void)
         menu_scene(), g_menu = 1, menu_open(SCREEN_FAILED);
         return 0;
     }
+    r->sky = g_set.weather + 1;
+    g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
+    g_nitro = o.nitro;
+    g_counts = (!g_demo || g_check) && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     memset(g_down, 0, sizeof g_down);
     audio_music(music_folder());
     g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0, g_arrow_shown = 0;
@@ -1595,8 +1659,23 @@ static void results(void)
         snprintf(r[i].name, sizeof r[i].name, "%s", s[i].name), snprintf(r[i].car, sizeof r[i].car, "%s", c->title);
         r[i].time = s[i].finished && !s[i].wrecked ? s[i].total : 0, r[i].best = s[i].best_lap;
         r[i].mine = s[i].lap == 0, r[i].out = s[i].wrecked;
+        if (g_check)
+            printf("%d. %s%s %.2f s, best lap %.2f%s\n", i + 1, r[i].car, r[i].mine ? " (player)" : "", r[i].time, r[i].best, r[i].out ? ", out" : "");
     }
     menu_results(r, n, NULL);
+    if (g_new[0])
+        menu_note(g_new);
+    g_new[0] = 0;
+    for (i = 0; i < n; i++)
+        if (g_set.adapt && n > 1 && s[i].lap == 0 && s[i].finished && !s[i].wrecked) {
+            char text[80];
+            int now = race_adapt(g_set.strength);
+            snprintf(text, sizeof text, now == g_set.strength ? (g_set.german ? "Gegnerst\xe4rke bleibt %d %%" : "Opponents stay at %d %%")
+                     : (g_set.german ? "Gegnerst\xe4rke jetzt %d %%" : "Opponents now at %d %%"), now);
+            log_line("strength of the opponents %d -> %d %%", g_set.strength, now);
+            g_set.strength = now < 20 ? 20 : now;
+            menu_note(text);
+        }
     g_live = 0, g_frame = 0, g_view = VIEW_CHASE;
     memset(g_behind, 0, sizeof g_behind);
     g_menu = 1, menu_open(SCREEN_RESULT);
@@ -1616,7 +1695,7 @@ static race_input driver_input(double dt)                /* keys move the steeri
         in.pedal = -1;
     in.keys |= (g_down['E'] ? RACE_GEAR_UP : 0) | (g_down['Q'] ? RACE_GEAR_DOWN : 0) | (g_down[VK_SPACE] ? RACE_HANDBRAKE : 0)
                | (g_down['R'] ? RACE_RESET : 0) | (g_down['H'] ? RACE_HORN : 0) | (g_down[VK_CONTROL] || g_down['F'] ? RACE_FIRE : 0)
-               | (g_down['X'] ? RACE_NEXT_ITEM : 0) | (g_down['C'] ? RACE_LAST_ITEM : 0);
+               | (g_down['N'] || g_down[VK_SHIFT] ? RACE_LAUNCH : 0) | (g_down['X'] ? RACE_NEXT_ITEM : 0) | (g_down['C'] ? RACE_LAST_ITEM : 0);
     return in;
 }
 
@@ -1630,6 +1709,7 @@ static void race_time(double dt)
     for (; n > 0 && going; n--) {
         race_input in = driver_input(1.0 / RACE_RATE);
         going = race_step(&in);
+        g_nitro = g_nitro ? 1 + ((in.keys & RACE_LAUNCH) != 0) : 0;
     }
     arrow_time(dt);
     g_frame = max(g_rep->nframes - 2 + g_left, 0);
@@ -1645,6 +1725,8 @@ static void race_time(double dt)
     if (g_live == 1) {
         race_standing s;
         race_stand(0, &s);
+        g_news = max(g_news - dt, 0);
+        lap_news(s.best_lap);
         if (s.finished || s.wrecked || race_over())
             g_live = 2, g_after = 0;
     } else if ((g_after += dt) > 6)
@@ -1659,13 +1741,17 @@ static void dashboard(void)
     race_standing s;
     menu_dash d = {0};
     race_stand(0, &s);
-    d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_set.laps;
+    d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
+    d.record = record_best(g_raced_level, g_back) / 1000.0f;
+    d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
     if (g_live == 2)
         snprintf(text, sizeof text, s.wrecked ? (g_set.german ? "Ausgefallen" : "Out of the race") : (g_set.german ? "Ziel!  Platz %d" : "Finish!  Place %d"), s.place);
     else
         race_message(text, sizeof text);
+    if (g_news > 0)
+        snprintf(text, sizeof text, "%s", g_new);
     d.message = text;
     menu_race(g_w, g_h, &d);
 }
@@ -1701,6 +1787,22 @@ static int ask_demo(void)                                /* lets the player choo
     return 1;
 }
 
+static int save_replay(void)
+{
+    char path[300], level[24] = "";
+    SYSTEMTIME t;
+    int i, ok;
+    GetLocalTime(&t);
+    for (i = 0; i < 23 && isalnum((unsigned char)g_rep->level[i]); i++)
+        level[i] = g_rep->level[i], level[i + 1] = 0;
+    snprintf(path, sizeof path, "%s\\replays", g_home);
+    CreateDirectoryA(path, NULL);
+    snprintf(path, sizeof path, "%s\\replays\\%04d-%02d-%02d %02d.%02d.%02d.n2r", g_home, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    ok = n2d_replay_save(path, g_rep);
+    log_line("replay of %s %s: %s", level, ok ? "saved" : "not saved", path);
+    return ok;
+}
+
 static double g_reload;                                  /* seconds until a newly chosen track is loaded */
 static int g_stale;
 
@@ -1711,6 +1813,7 @@ static void act(int what)                                /* what a menu entry as
     switch (what) {
     case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
     case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point)); break;
+    case MENU_SAVE: menu_saved(save_replay() ? 1 : -1); break;
     case MENU_IMPORT:
         if (!ask_demo())
             break;                                       /* else as if switched on */
@@ -1869,7 +1972,8 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     if (g_live && !g_menu) {
         static const struct { int button, key; } use[] = {{XINPUT_GAMEPAD_A, RACE_HANDBRAKE}, {XINPUT_GAMEPAD_X, RACE_GEAR_UP}, {XINPUT_GAMEPAD_B, RACE_GEAR_DOWN},
             {XINPUT_GAMEPAD_BACK, RACE_RESET}, {XINPUT_GAMEPAD_LEFT_SHOULDER, RACE_HORN},
-            {XINPUT_GAMEPAD_RIGHT_SHOULDER, RACE_FIRE}, {XINPUT_GAMEPAD_DPAD_RIGHT, RACE_NEXT_ITEM}, {XINPUT_GAMEPAD_DPAD_LEFT, RACE_LAST_ITEM}};
+            {XINPUT_GAMEPAD_RIGHT_SHOULDER, RACE_FIRE}, {XINPUT_GAMEPAD_DPAD_RIGHT, RACE_NEXT_ITEM}, {XINPUT_GAMEPAD_DPAD_LEFT, RACE_LAST_ITEM},
+            {XINPUT_GAMEPAD_DPAD_DOWN, RACE_LAUNCH}};
         static int before;
         float x = s.Gamepad.sThumbLX / 32767.0f, dead = 0.15f;
         int i;
@@ -2221,8 +2325,8 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--help")) {
         printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
-               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
-               "       --import-demo file folder    --demo folder, before all others\n"
+               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--set name=number (as in opennice2.ini)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
+               "       --import-demo file folder    --demo folder, --home folder, in this order before all others\n"
                "       <game dir> --check-race track level car,car,... steps file [options word]\n");
         return 0;
     }
@@ -2233,6 +2337,8 @@ int main(int argc, char **argv)
     }
     if (argc > 3 && !strcmp(argv[1], "--demo"))          /* for checks: an imported demo */
         n2d_set_extra(argv[2]), argv += 2, argc -= 2;
+    if (argc > 3 && !strcmp(argv[1], "--home"))          /* for checks: best laps and replays of this folder */
+        snprintf(g_home, sizeof g_home, "%s", argv[2]), g_check = 1, argv += 2, argc -= 2;
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
         return check_race(argv[1], argv[3], argv[4], argv[5], atoi(argv[6]), argv[7], argc > 8 ? _strtoi64(argv[8], NULL, 16) : 0);
@@ -2251,8 +2357,8 @@ int main(int argc, char **argv)
         aa = 1 << g_set.aa;
         if (!dir[0])
             snprintf(dir, sizeof dir, "%s", g_game_dir);
-        snprintf(g_demo_dir, sizeof g_demo_dir, "%s", ini);
-        strcpy(strrchr(g_demo_dir, '\\') ? strrchr(g_demo_dir, '\\') + 1 : g_demo_dir, "demo1998");
+        snprintf(g_home, sizeof g_home, "%.*s", (int)(strrchr(ini, '\\') ? strrchr(ini, '\\') - ini : 0), ini);
+        snprintf(g_demo_dir, sizeof g_demo_dir, "%s\\demo1998", g_home);
         if (demo_there(g_demo_dir))
             n2d_set_extra(g_demo_dir);
         OleInitialize(NULL);
@@ -2261,6 +2367,10 @@ int main(int argc, char **argv)
             return 1;
     }
     n2d_set_root(dir);
+    if (g_home[0]) {
+        snprintf(ini, sizeof ini, "%s\\opennice2.rec", g_home);
+        record_load(ini);
+    }
     for (i = first; i + 1 < argc; i += 2) {
         const char *o = argv[i], *a = argv[i + 1];
         if (!strcmp(o, "--track")) track = a, direct = 1;
@@ -2283,7 +2393,12 @@ int main(int argc, char **argv)
                 return 2;
             }
         } else if (!strcmp(o, "--view")) g_view = atoi(a);
-        else if (!strcmp(o, "--shot")) shot = a;
+        else if (!strcmp(o, "--set")) {                  /* name=number as in the settings file */
+            char name[40];
+            int n;
+            if (sscanf(a, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
+                return 2;
+        } else if (!strcmp(o, "--shot")) shot = a;
         else if (!strcmp(o, "--car")) car = a;
         else if (!strcmp(o, "--paint")) paint = atoi(a);
         else if (!strcmp(o, "--bench")) bench = atoi(a);
