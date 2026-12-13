@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-13 (knock-out championship). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars and race series in the career). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -17,7 +17,7 @@ Updated after every package; last: 2026-12-13 (knock-out championship). The comp
 
 | Area | There | Missing |
 |---|---|---|
-| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder | weapons to buy, test drives, hired cars, race series |
+| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them), account list, statistics |
 | Arcade game | everything else | mirrored tracks |
 | Statistics | best laps | the rest |
 
@@ -38,7 +38,7 @@ Wishes and ideas; none is begun, each waits for a decision.
 
 ## To be tried by hand
 
-Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races. Not tried at all: a whole season in one go.
+Only driven by the computer so far: fox hunting (the line with the 30 s clock was never seen in a picture), knock-out, the special races, championships with weapons, test drives, hired cars, race series. Not tried at all: a whole season in one go.
 
 ## Left out on purpose
 
@@ -68,7 +68,10 @@ Collected for the release notes; every package adds its own.
 | Career: costs | transport | none |
 | Career: numbers | | own ones where the original's are not traced: price of the nitro, how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
-| Career: knock-out | also a kind where one leaves after every third race | after every race; the season ends at once when the player is out |
-| Career: weapons | bought one by one | not there yet |
+| Career: knock-out | | the season ends at once when the player is out |
+| Career: weapons | their weight counts | it does not; they sell for 60 % |
+| Career: hired cars | only some cars | every car at the dealer's; the firm repairs them, no tuning |
+| Career: test drive | | alone, as long as you like, without damage |
+| Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
 | Fox hunt | | a wrecked fox counts as caught |
 | Cars | | those of the 1998 demo can be added, with new driving values |

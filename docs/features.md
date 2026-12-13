@@ -30,7 +30,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Horn | | yes |
 | Pit stop: tyres, fuel, repair | | engine; nothing to set |
 | Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents are not drawn |
-| Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; not chosen one by one |
+| Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; bought one by one in the career |
 | Force feedback | | gamepads shake (strength in the menu); no wheels, no pull on the steering |
 
 ## Race options
@@ -53,7 +53,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Original | Status |
 |---|---|
 | Single race | yes |
-| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | part: classes, leagues, prize money, sponsors, tuning, repairs, buying and selling, keys, clips, special races, knock-out, fox hunting (also as a quick race), ladder of the leagues as a picture, 29 drivers with their pictures; no calendar, transport, test drive, hired cars or weapons for the car (docs/career.md) |
+| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | part: classes, leagues, prize money, sponsors, tuning, repairs, buying and selling, keys, clips, special races, knock-out, fox hunting (also as a quick race), ladder of the leagues as a picture, 29 drivers with their pictures, weapons to buy, test drives, hired cars, race series; no calendar or transport (docs/career.md) |
 | Training, time attack with ghost | yes: best lap (endless training) and best race, ghosts of the own car or the best of all cars; a saved original ghost cannot be loaded |
 | Arcade game: 4 levels, points, cars to win, weapons in class 9, Hall of Fame | yes, without mirrored tracks |
 | Death match | no |
