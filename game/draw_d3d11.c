@@ -137,7 +137,7 @@ static const char hlsl[] =
     "  if (flags.x > 0.5) c = tex.Sample(smp, i.uv);\n"
     "  if (holes) {\n"
     "    c.a = saturate((c.a - 0.5) / max(fwidth(c.a), 0.0001) + 0.5); clip(c.a - 0.02); }\n"
-    "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(i.w)); return c; }\n"
+    "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(eye.xyz + normalize(i.w - eye.xyz) * 3000)); return c; }\n"
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
     "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
     /* in a shadow the sky still gives light: the part `fill` of the stored light, from above more than from below */

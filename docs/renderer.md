@@ -290,6 +290,9 @@ formula with 3000 random inputs, largest difference 2.6e-6.
   and the tyres touch the road.
 * Black texels are transparent only in faces with flag 0x2000 (colour key state, 0x409d4f).
 * Sky: `<Track>\Objects\SkyBall.OIF` around the eye, scale 30.
+  Its picture reaches only from 6 degrees (Kanada, Italien: 14) below the horizon up to the clouds. The plain faces above and below get their colour at loading (0x4312e0):
+  above the picture's pixel (0, 0), below the pixel (0, 119), the lower edge, so that the sea seems to go on; with snow and fog the whole ball is grey.
+  Here each corner of the lower faces takes the mean colour of the edge beside it: no visible border.
 * Projection: eye 5 units behind the camera position; field of view value 80 = 90° wide at 4:3.
   Wider windows keep the height and show more at the sides.
 

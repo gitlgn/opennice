@@ -1198,6 +1198,7 @@ static void centered(const face *f, float y, float size, const char *s, const fl
 
 void menu_race(int w, int h, const menu_dash *d)
 {
+    static const float hot_red[3] = {1, 0.3f, 0.2f};
     char a[24], s[64];
     float y = 12, part = d->rpm < 0 ? 0 : d->rpm > 1 ? 1 : d->rpm;
     measure(w, h);
@@ -1233,9 +1234,12 @@ void menu_race(int w, int h, const menu_dash *d)
     box(g_wide - 240, 688, 216 * part, 10, -1, part > 0.9f ? 1.0f : 0.2f, part > 0.9f ? 0.2f : 0.9f, 0.1f, 1);
     if (d->heat >= 0) {                                  /* the booster heats the engine */
         float hot = d->heat > 1 ? 1 : d->heat;
-        box(g_wide - 240, 701, 216, 5, -1, 0.3f, 0.3f, 0.3f, 0.8f);
-        box(g_wide - 240, 701, 216 * hot, 5, -1, hot > 0.8f ? 1.0f : 0.2f + hot, hot > 0.8f ? 0.1f : 0.6f, hot > 0.8f ? 0.1f : 1 - hot, 1);
-        text_at(&g_text, g_wide - 240, 618, 20, "Nitro", d->nitro ? orange : grey, 1);
+        int much = hot > 0.8f;                           /* from here on it damages the engine */
+        box(g_wide - 252, 560, 240, 48, -1, d->nitro ? 0.5f : 0, d->nitro ? 0.2f : 0, 0.03f, 0.45f);
+        text_at(&g_text, g_wide - 240, 562, 26, "Nitro", much ? hot_red : d->nitro ? orange : white, 1);
+        text_at(&g_text, g_wide - 150, 566, 20, much ? T("engine too hot!", "Motor zu hei\xdf!") : d->pad ? T("D-pad down", "Steuerkreuz unten") : T("N or Shift", "N oder Umschalt"), much ? hot_red : grey, 1);
+        box(g_wide - 240, 594, 216, 8, -1, 0.3f, 0.3f, 0.3f, 0.8f);
+        box(g_wide - 240, 594, 216 * hot, 8, -1, much ? 1.0f : 0.2f + hot, much ? 0.1f : 0.6f, much ? 0.1f : 1 - hot, 1);
     }
     if (d->left > 0 && d->left <= 3) {
         snprintf(s, sizeof s, "%d", (int)ceilf(d->left));

@@ -225,6 +225,67 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
     }
 }
 
+/* The sky ball has a picture only around the horizon. Above and below it the original paints plain faces when it loads a
+ * track (0x4312e0): above like the picture's first pixel, below like its lower edge, so that sea and land seem to go on. One
+ * colour for all below there; here each corner takes the edge's colour beside it, and the middle their mean. */
+static void add_sky(tris *l, n2d_mesh *m, const char *track)
+{
+    float (*edge)[4] = calloc((size_t)m->nverts + 1, sizeof *edge), top[3] = {0}, mean[4] = {0};
+    int *cap = calloc((size_t)m->npolys + 1, sizeof *cap), i, k, j, x, first = 1;
+    for (i = 0; edge && cap && i < m->npolys; i++) {
+        n2d_poly *p = &m->poly[i];
+        char path[160];
+        n2d_image im;
+        size_t n;
+        uint8_t *b;
+        if (!(p->flags & 0x30) || p->tex < 0) {
+            cap[i] = p->n, p->n = 0;                     /* not for add_mesh */
+            continue;
+        }
+        snprintf(path, sizeof path, "%s\\Textures\\%s.TGA", track, m->tex[p->tex].name);
+        if ((b = n2d_load(path, &n)) != NULL && n2d_tga(b, n, &im)) {
+            for (j = 0; j < 3 && first; j++)
+                top[j] = im.rgba[j] / 255.0f;
+            first = 0;
+            for (k = 0; k < p->n; k++) {
+                const n2d_corner *c = &p->c[k];
+                int row = (int)(c->v * im.h) - 1, at = (int)(c->u * im.w);
+                if (m->pos[c->vert][1] > 0)              /* the upper edge */
+                    continue;
+                row = row < 0 ? 0 : row >= im.h ? im.h - 1 : row;
+                for (x = max(at - im.w / 16, 0); x < min(at + im.w / 16, im.w); x++, edge[c->vert][3]++)
+                    for (j = 0; j < 3; j++)
+                        edge[c->vert][j] += im.rgba[4 * (row * im.w + x) + j] / 255.0f;
+            }
+            free(im.rgba);
+        }
+        free(b);
+    }
+    add_mesh(l, m, track, NULL, NULL, MESH_OBJECT, -1, NULL);
+    for (i = 0; edge && i < m->nverts; i++)
+        for (j = 0; j < 4; j++)
+            mean[j] += edge[i][j];
+    for (i = 0; edge && cap && i < m->npolys; i++) {
+        tri t = {0};
+        for (k = 2; k < cap[i]; k++) {
+            const int corner[3] = {0, k - 1, k};
+            int below = 0;
+            for (j = 0; j < 3; j++)
+                below += m->pos[m->poly[i].c[corner[j]].vert][1] <= 0;
+            for (j = 0; j < 3; j++) {
+                int v = m->poly[i].c[corner[j]].vert;
+                const float *c = edge[v][3] > 0 ? edge[v] : mean;
+                memcpy(t.v[j].pos, m->pos[v], 12);
+                for (x = 0; x < 3; x++)
+                    t.v[j].color[x] = below == 3 && c[3] > 0 ? c[x] / c[3] : top[x];
+            }
+            t.tex = -1;
+            tri_add(l, &t);
+        }
+    }
+    free(edge), free(cap);
+}
+
 /* hard ground by the track's table of surfaces (lines name,value,...; the first value is above 0 for asphalt and concrete),
  * and paving stones, which some tracks list with 0 */
 static int paved(const char *table, const char *name)
@@ -310,7 +371,7 @@ static int load_track(const char *track, const char *level)
     free(mesh);
     snprintf(path, sizeof path, "%s\\Objects\\SkyBall.OIF", track);
     if ((sky = n2d_mesh_load(path)) != NULL) {
-        add_mesh(&t, sky, track, NULL, NULL, MESH_OBJECT, -1, NULL);
+        add_sky(&t, sky, track);
         g_sky = tris_mesh(&t);
         n2d_mesh_free(sky);
     }
@@ -1587,6 +1648,7 @@ static int menu_scene(void)
 /* ---- the live race ---- */
 static uint8_t g_down[256];                              /* keys held, from the window's messages */
 static double g_pulse;                                   /* > 0: the menu shows the strength just chosen */
+static int g_has_pad;                                    /* a gamepad was used: its buttons are named */
 static int g_nitro;                                      /* 0 no such race, 1 ready, 2 at work */
 static race_input g_pad;                                 /* what the gamepad adds */
 static double g_left;                                    /* time not simulated yet, in steps */
@@ -1938,7 +2000,7 @@ static void dashboard(void)
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
     d.event = ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
-    d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1;
+    d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
     if (g_live == 2)
@@ -2182,7 +2244,7 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     }
     if (!there)
         log_line("gamepad found");
-    there = 1;
+    there = g_has_pad = 1;
     shake(1);
     b = s.Gamepad.wButtons;
     if (g_live && !g_menu) {
