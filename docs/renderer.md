@@ -301,6 +301,11 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   times |1 - sharp / depth|, at most 1.6 %; a look counts as far as its own blur reaches, so sharp things keep their edges.
   Then a colour by the weather (day a little warm, evening warmer, night and rain cooler) and corners darker by 35 %.
   Cost about 0.16 ms (5.48 / 5.64 ms).
+* Relief (setting `relief`, own): textured faces of the world (not cars, not billboards and figures, not at night) take
+  the brightness of their picture as height. The slope from four looks one texel (of the mip level in use) apart tilts the
+  normal along the picture's own directions (taken from the screen derivatives of place and uv), weaker on smaller mip
+  levels; the light changes by 1.5 x (tilted - flat) x sun in the sun only, at least 0.3 of it. A bright spot of mere colour
+  reads as a bump. Cost about 0.04 ms (5.77 / 5.81 ms).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

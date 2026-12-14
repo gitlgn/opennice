@@ -69,6 +69,7 @@ void draw_paint(int hdr, int gloss);
 void draw_motion(int blur, int calm);
 enum { DRAW_HOT = 8 };
 void draw_cinema(float sharp, float blur, const float tint[3], float vignette);   /* this picture: film look; sharp distance, blur 0 .. 1, darker corners 0 .. 1 */
+void draw_relief(float strength);                       /* light tilted by the pictures' brightness, 0 = off */
 void draw_heat_set(int on);                              /* hot air shimmers */
 void draw_heat(float ground, float time);                  /* this picture: strength over the far ground (0 .. 1), seconds */
 void draw_hot(const float pos[3], float size, float strength);         /* main picture: hot air there (exhausts) */

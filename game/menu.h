@@ -31,6 +31,7 @@ typedef struct {
     int spray;                                           /* water thrown up behind the wheels in the rain */
     int heat;                                            /* hot air shimmers over the road and behind the cars */
     int film;                                            /* film look of the TV cameras and the car in the menus */
+    int relief;                                          /* rock, walls and road get a relief out of their pictures */
 } menu_settings;
 extern menu_settings g_set;
 

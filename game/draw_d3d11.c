@@ -50,7 +50,7 @@ typedef struct {
     float grime_col[4];
     float heat[4];               /* shimmer: x over the far ground, y time, z hot places, w width / height */
     float heatz[4];              /* depth of the main picture, as `depth` */
-    float heatcam[4];            /* the height part (world y) of the eye's right, up, ahead */
+    float heatcam[4];            /* the height part (world y) of the eye's right, up, ahead; w: relief out of the pictures */
     float hot[2 * DRAW_HOT][4];  /* per place: on the picture x, y (0 .. 1), size (part of the height), depth; strength */
     float cine[4];               /* film look: x sharp distance, y how much blur, z vignette */
     float cine_tint[4];
@@ -248,6 +248,15 @@ static const char hlsl[] =
     "    float2 side = an.y > 0.6 ? sun.xz : an.x > an.z ? sun.zy : sun.xy; float k = road ? 0.15 : rock ? 0.26 : 0.22;\n"
     "    float bump = dot(g.xy + (rock ? h.xy : 0), side) * (road ? 0.22 : rock ? 0.42 : 0.28) * sh * (flags.w > 0.5 ? 0 : 1);\n"
     "    c.rgb *= max(1 + k * g.z + k * 0.6 * h.z + (road ? 0.10 : 0.16) * far.z - bump, 0.25); }\n"
+    /* relief out of the picture: its brightness taken as height, the slope tilts the light of the sun (rock, walls, road) */
+    "  if (heatcam.w > 0 && flags.x > 0.5 && i.s < 0.5 && i.m.w < 3.5 && flags.w < 0.5) { float2 ts; tex.GetDimensions(ts.x, ts.y);\n"
+    "    float lod = max(tex.CalculateLevelOfDetail(smp, i.uv), 0); float2 st = exp2(lod) / ts; const float3 Y = float3(0.3, 0.59, 0.11);\n"
+    "    float2 g = float2(dot(tex.SampleLevel(smp, i.uv + float2(st.x, 0), lod).rgb - tex.SampleLevel(smp, i.uv - float2(st.x, 0), lod).rgb, Y),\n"
+    "                      dot(tex.SampleLevel(smp, i.uv + float2(0, st.y), lod).rgb - tex.SampleLevel(smp, i.uv - float2(0, st.y), lod).rgb, Y));\n"
+    "    float3 p1 = ddx(i.w), p2 = ddy(i.w); float2 u1 = ddx(i.uv), u2 = ddy(i.uv); float3 a = cross(p2, n), b = cross(n, p1);\n"
+    "    float3 T = a * u1.x + b * u2.x, B = a * u1.y + b * u2.y; float m = rsqrt(max(max(dot(T, T), dot(B, B)), 1e-12));\n"
+    "    float3 nb = normalize(n - (g.x * T + g.y * B) * m * heatcam.w * 3 / (1 + lod * 0.5));\n"
+    "    L *= max(1 + 1.5 * (dot(nb, sun.xyz) - dot(n, sun.xyz)) * sh * sun.w, 0.3); }\n"
     "  L += lamps(i.w);\n"
     "  float3 e = normalize(i.w - eye.xyz), r = reflect(e, n), coat = 0; float bend = max(length(ddx(r)), length(ddy(r))); bool lacquer = look.y > 0.5 && i.s > 0.5 && i.s < 2.5 && mud < 0.7;\n"
     "  if (i.s > 0.5 && i.s < 2.5 && flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0);\n"
@@ -1790,6 +1799,7 @@ static int make_glow(ID3D11ShaderResourceView *src)      /* into glows[0] */
 }
 
 void draw_heat_set(int on) { want_heat = on; }
+void draw_relief(float strength) { cbv.heatcam[3] = strength; }
 
 void draw_heat(float ground, float time)
 {

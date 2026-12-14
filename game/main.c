@@ -3136,7 +3136,7 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_PICTURE:
-        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat);
+        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat), draw_relief(g_set.relief ? 1.0f : 0.0f);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -4012,7 +4012,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     draw_paint(g_set.hdr, g_set.gloss);
     draw_light(g_set.shadows, g_set.corners, g_set.glow);
-    draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat);
+    draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat), draw_relief(g_set.relief ? 1.0f : 0.0f);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
     load_weapons();
