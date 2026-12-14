@@ -218,15 +218,15 @@ static void shout(void)                                  /* "who has a game?" in
 static void put_choice(block *m, const lan_choice *c)
 {
     ws(m, c->dir, 12), ws(m, c->level, 12), w(m, c->reverse, 1), w(m, c->weather, 1), w(m, c->laps, 1), w(m, c->opponents, 1), w(m, c->strength, 2);
-    w(m, c->items | c->damage << 1 | c->nitro << 2 | c->trees << 3 | c->wait << 4, 1), w(m, c->gravity, 2), w(m, c->grip, 2), w(m, c->field, 1);
+    w(m, c->items | c->damage << 1 | c->nitro << 2 | c->trees << 3 | c->wait << 4 | c->funny << 5, 1), w(m, c->gravity, 2), w(m, c->grip, 2), w(m, c->field, 1);
     w(m, c->kind, 1), w(m, c->fox, 1), w(m, c->races, 1);
 }
 static void get_choice(block *m, lan_choice *c)
 {
     int bits;
     rs(m, c->dir, 12, 1), rs(m, c->level, 12, 1), c->reverse = within(m, 1, 0, 3), c->weather = within(m, 1, 0, 7), c->laps = within(m, 1, 1, 99);
-    c->opponents = within(m, 1, 0, 7), c->strength = within(m, 2, 0, 120), bits = within(m, 1, 0, 31);
-    c->items = bits & 1, c->damage = bits >> 1 & 1, c->nitro = bits >> 2 & 1, c->trees = bits >> 3 & 1, c->wait = bits >> 4;
+    c->opponents = within(m, 1, 0, 7), c->strength = within(m, 2, 0, 120), bits = within(m, 1, 0, 63);
+    c->items = bits & 1, c->damage = bits >> 1 & 1, c->nitro = bits >> 2 & 1, c->trees = bits >> 3 & 1, c->wait = bits >> 4 & 1, c->funny = bits >> 5;
     c->gravity = none_or(m, 2, 100, 300), c->grip = none_or(m, 2, 20, 100), c->field = within(m, 1, 0, 2);
     c->kind = within(m, 1, 0, 2), c->fox = within(m, 1, 0, RACE_CARS), c->races = within(m, 1, 0, 20);
 }

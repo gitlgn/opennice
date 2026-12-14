@@ -87,6 +87,7 @@ void cheat_begin(int together)
 }
 
 int cheat_used(void) { return g_used; }
+int cheat_is_car(const char *dir) { return dir && !_stricmp(dir, "cheat"); }
 
 int cheat_race_key(int vk)
 {

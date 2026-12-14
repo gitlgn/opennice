@@ -90,3 +90,4 @@ Collected for the release notes; every package adds its own.
 | Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
 | Cars | | those of the 1998 demo can be added, with new driving values; their looks are further paints of the car, and opponents get either look by lot |
 | Cheats | a typed word only switches on, ALLOFF all off; they also work in network games; BUGGYBOY has 19 keys | typed again = off; only in races on one computer, ignored in a LAN; such a race sets no best lap and no ghost; of BUGGYBOY's keys W, A, 9 and 6 |
+| Funny Car (`Autos\cheat`) | loaded like every car; no exception found in the car lists | never an opponent, never drawn by lot; in a LAN only if the host allows it ("Funny Car allowed", off at first) |

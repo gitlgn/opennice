@@ -4,6 +4,7 @@
 #include "arcade.h"
 #include "menu.h"
 #include "race.h"
+#include "cheat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -169,7 +170,7 @@ static void win_cars(void)                               /* 0x406e70: which car 
     int count[16] = {0}, taken[16] = {0}, n = 0, all = 0, i, k, at = 0;
     for (i = 0; i < g_ncars; i++) {
         int c = g_cars[i].klass, power = 0;
-        if (c < 0 || c > 15 || count[c] == 64 || all == 64 || !race_power(g_game, g_cars[i].dir, &power) || g_cars[i].demo)
+        if (c < 0 || c > 15 || count[c] == 64 || all == 64 || !race_power(g_game, g_cars[i].dir, &power) || g_cars[i].demo || cheat_is_car(g_cars[i].dir))
             continue;
         list[c][count[c]].key = -power, list[c][count[c]++].id = i, all++;       /* the weakest first */
     }

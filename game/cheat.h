@@ -13,4 +13,5 @@ const char *cheat_note(void);            /* what the last word did, for three se
 int  cheat_race_key(int vk);             /* BUGGYBOY's keys while racing; 1 = it was one */
 void cheat_begin(int together);          /* at the start of a race; together: of several computers */
 int  cheat_used(void);                   /* this race was changed by a cheat: no records, no ghosts */
+int  cheat_is_car(const char *dir);      /* the Funny Car of MACHTHREE: never an opponent, never drawn by lot */
 #endif

@@ -9,6 +9,7 @@
 #include "menu.h"
 #include "films.h"
 #include "tables.h"
+#include "cheat.h"
 
 #define T(en, de) (g_set.german ? (de) : (en))
 enum { CLIPS = 8 };
@@ -302,7 +303,7 @@ static void season(int cls)
         table_text("FahrerDB", list[k - 1], "Vorname", c->name[k], sizeof c->name[k]);
     }
     for (n = i = 0; i < g_ncars && n < 64; i++)
-        if (g_cars[i].klass == cls + 1 && !g_cars[i].demo)
+        if (g_cars[i].klass == cls + 1 && !g_cars[i].demo && !cheat_is_car(g_cars[i].dir))
             list[n++] = i;
     for (i = n - 1; i > 0; i--) {
         int t = list[i];
@@ -677,7 +678,7 @@ static void offer(void)                                  /* own rule: every seco
         }
         klass = (int)table_number("SpecialTrophys", r, "Klassenzugeh\xf6rigkeit");
         for (i = 0; i < g_ncars; i++)
-            if (g_cars[i].klass == klass && (r + 1 != was || n == 1))
+            if (g_cars[i].klass == klass && !cheat_is_car(g_cars[i].dir) && (r + 1 != was || n == 1))
                 g->special = r + 1;
     }
     i = rand() % (g_nlevels ? g_nlevels - g_nhidden : 1);

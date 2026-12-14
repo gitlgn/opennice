@@ -99,3 +99,8 @@ opeNice2 (`game/cheat.c`): the same buffer and words, but a word typed again swi
 the top right says what happened; the log names every word. Cheats only work in races on one computer: in a LAN game they are ignored, so the race
 stays the same on every computer. A race changed by a cheat sets no best lap and leaves no ghost; the arcade game and the career take their result
 as the original does.
+
+The Funny Car itself is in every car list of opeNice2, since all folders of `Autos` are. By the owner's decision it is only for people: it is never an
+opponent or drawn by lot (quick race, arcade game, career and its special races, computer drivers in a LAN; with "the same car" and the Funny
+Car the opponents come from its class), and in a LAN only when the host allows it. In `n2_arc` it is loaded like every other car folder (0x42e1bd)
+and the car list (0x406e70) has no exception for it; whether the original ever draws it as an opponent was not tried.

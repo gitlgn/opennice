@@ -21,6 +21,7 @@
 #include "films.h"
 #include "keymap.h"
 #include "tables.h"
+#include "cheat.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1};
 int g_event, g_hunt, g_death;
@@ -1335,7 +1336,7 @@ static void lan_screen(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
-static int g_lan_kind, g_lan_fox, g_lan_races = 1, g_lan_fox_seat;       /* for this evening only; fox: place in the list of those who are here */
+static int g_lan_kind, g_lan_fox, g_lan_races = 1, g_lan_fox_seat, g_lan_funny;       /* for this evening only; fox: place in the list of those who are here */
 void menu_lan_rules(int *kind, int *fox, int *races) { *kind = g_lan_kind, *fox = g_lan_kind == 1 ? g_lan_fox_seat : 0, *races = g_lan_races; }
 void menu_lan_set_rules(int kind, int races) { g_lan_kind = kind, g_lan_races = races; }
 static const char *kind_name(int kind) { return kind == 1 ? T("fox hunting", "Fuchsjagd") : kind == 2 ? T("death match", "Death Match") : T("ordinary race", "normales Rennen"); }
@@ -1352,6 +1353,7 @@ static void rule_rows(void)                              /* host */
         snprintf(value(T("The fox", "Der Fuchs"), &g_lan_fox, 0, k, 1, 0, T("In turn: somebody else in each race", "Reihum: in jedem Rennen jemand anderes"))->shown, 64, "%s", g_lan_fox ? g_lan.seat[seat[g_lan_fox] - 1].name : T("in turn", "reihum"));
         g_lan_fox_seat = seat[g_lan_fox];
     }
+    onoff(T("Funny Car allowed", "Funny Car erlaubt"), &g_lan_funny, 0, T("The car of the cheat MACHTHREE may be chosen", "Das Auto des Cheats MACHTHREE darf gewählt werden"));
     snprintf(value(T("Number of races", "Anzahl Rennen"), &g_lan_races, 1, 20, 1, 0, T("The points of all races are added up: 10, 6, 4, 3, 2, 1", "Die Punkte aller Rennen z\xe4hlen zusammen: 10, 6, 4, 3, 2, 1"))->shown, 64, g_lan_races > 1 ? "%d" : T("one, without points", "eines, ohne Punkte"), g_lan_races);
 }
 
@@ -1472,8 +1474,12 @@ void menu_lan_step(void)
 {
     lan_seat *s = &g_lan.seat[g_lan.me];
     int c, miss = 0;
+    static int was;
     if (g_lan.phase == LAN_LOADING || g_lan.phase == LAN_RACING)
         return;                                          /* what was agreed stays */
+    if (g_ncars && cheat_is_car(g_cars[g_set.car].dir) && !g_lan.choice.funny && !(g_lan.host && g_lan_funny))
+        g_set.car = (g_set.car + (g_set.car == (was + g_ncars - 1) % g_ncars ? g_ncars - 1 : 1)) % g_ncars, g_set.paint = 0;     /* passed over, the way it was going */
+    was = g_set.car;
     if (g_ncars)
         snprintf(s->car, sizeof s->car, "%s", g_cars[g_set.car].dir), s->paint = menu_paint(g_set.car, g_set.paint);
     snprintf(s->name, sizeof s->name, "%.15s", menu_lan_name());
@@ -1484,6 +1490,7 @@ void menu_lan_step(void)
         o->reverse = g_set.reverse, o->weather = g_set.weather, o->laps = menu_laps(), o->opponents = g_set.opponents, o->strength = g_set.strength;
         o->items = g_set.items, o->damage = g_set.damage, o->nitro = g_set.nitro, o->trees = g_set.trees, o->wait = g_set.wait, o->gravity = g_set.gravity, o->grip = g_set.grip, o->field = g_set.field;
         menu_lan_rules(&o->kind, &o->fox, &o->races);
+        o->funny = g_lan_funny;
         if (o->kind == 2)
             o->items = 1;
     }
@@ -1505,7 +1512,7 @@ int menu_lan_borrow(void)
             g_set.track = i;
     g_set.reverse = o->reverse, g_set.weather = o->weather, g_set.laps = o->laps, g_set.opponents = o->opponents, g_set.strength = o->strength;
     g_set.items = o->items, g_set.damage = o->damage, g_set.nitro = o->nitro, g_set.trees = o->trees, g_set.wait = o->wait, g_set.gravity = o->gravity, g_set.grip = o->grip;
-    g_lan_kind = o->kind, g_lan_fox = 0, g_lan_fox_seat = o->fox, g_lan_races = max(o->races, 1);        /* should this computer become the host */
+    g_lan_kind = o->kind, g_lan_fox = 0, g_lan_fox_seat = o->fox, g_lan_races = max(o->races, 1), g_lan_funny = o->funny;        /* should this computer become the host */
     g_set.field = o->field, g_set.bykm = g_set.random = g_set.hunt = 0;
     return g_set.track != was || (g_set.reverse ^ back) & 2;
 }
