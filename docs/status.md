@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -64,6 +64,10 @@ Multiplayer: two real computers, WLAN, the sounds during such a race. Only drive
 * Pull on the steering for wheels with force feedback
 
 ## Before the first official release
+
+* Version 1.0.0 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998 (`game/opennice2.ico`)
+* `tools/release.ps1` builds and packs `local/release/opeNice2-<version>.zip`: exe, map, `LIESMICH.txt` / `README.txt` (from `release/`), licence
+* Start check with a window instead of a silent end: game folder, `n2_arc.exe` of 1.0.4 (German or English), `d3dcompiler_47.dll`, a graphics card of Direct3D 11. Media Foundation is loaded only when there (missing on the N editions of Windows): then own music only as WAV
 
 * The list below, complete, in the release notes
 * Nothing is published before the owner of the project says so

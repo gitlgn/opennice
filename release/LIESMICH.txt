@@ -1,0 +1,76 @@
+opeNice2 1.0.0
+==============
+
+opeNice2 ist ein offener Nachbau des Rennspiels N.I.C.E. 2 (Synetic 1998, englisch BreakNeck)
+fuer heutiges Windows. Physik und Computerfahrer sind die des Originals, Grafik, Ton, Menues
+und LAN-Spiel sind neu.
+
+Das Spiel selbst ist NICHT enthalten. Du brauchst deine eigene Installation von N.I.C.E. 2
+oder BreakNeck, Version 1.0.4 (die Fassung von GOG.com, deutsch oder englisch).
+
+
+Voraussetzungen
+---------------
+* Windows 10 oder 11, 64 Bit
+* eine Grafikkarte mit Direct3D 11 und einem aktuellen Treiber
+* die eigene Installation des Originals (siehe oben)
+
+Mehr ist nicht noetig: Kein DirectX-Setup, keine Laufzeitbibliothek. Was opeNice2 braucht,
+gehoert zu Windows.
+
+Auf den N-Ausgaben von Windows (ohne Media Player) fehlt "Media Foundation". Dann spielt
+opeNice2 eigene Musik nur als WAV. Nachruesten: Einstellungen > Apps > Optionale Features >
+"Media Feature Pack".
+
+
+Installation
+------------
+1. Den Ordner aus dem ZIP an eine Stelle entpacken, an der du schreiben darfst,
+   zum Beispiel "Dokumente\opeNice2". Nicht nach "C:\Programme": opeNice2 legt
+   Einstellungen, Spielstaende, Bestzeiten und Wiederholungen neben die Exe.
+2. opennice2.exe starten.
+3. Beim ersten Start nach dem Ordner des Originals gefragt: den Ordner waehlen, in dem
+   n2_arc.exe, Strecken.txt und der Ordner Autos liegen.
+
+Windows warnt beim ersten Start eventuell ("Der Computer wurde durch Windows geschuetzt"),
+weil die Exe nicht signiert ist. "Weitere Informationen" > "Trotzdem ausfuehren".
+
+Das Original wird nur gelesen, nie veraendert.
+
+
+Bedienung
+---------
+Menues: Pfeiltasten, Enter = weiter, Esc = zurueck; Gamepad und Maus gehen auch.
+Tasten und Gamepad im Rennen: Einstellungen > Steuerung (frei belegbar).
+Im Rennen wie im Original: F1 Kamera, F2 Karte, F3 Spiegel, F4 Namen, F7 Kurvenpfeile,
+F8 Anzeigen, F12 Abstimmung (Training), Esc Pause.
+F6 im Rennen setzt eine Marke ins Log, wenn dir etwas seltsam vorkommt.
+
+
+Dateien neben der Exe
+---------------------
+opennice2.ini       Einstellungen
+opennice2.car       Karriere
+opennice2.rec       Bestzeiten
+opennice2.log       Log des letzten Starts
+ghosts\, replays\   Geister und gespeicherte Wiederholungen
+demo1998\           Autos aus der Demo von 1998, wenn du sie eingelesen hast
+
+Fuer ein Update einfach die neue opennice2.exe und opennice2.map darueber kopieren.
+
+
+Fehler melden
+-------------
+Bitte mitschicken:
+* was du gemacht hast und was passiert ist
+* opennice2.log (bei einem Absturz steht dort die Stelle)
+* Version (steht oben im Hauptmenue) und ob deutsches oder englisches Original
+Die Datei opennice2.map gehoert zur Exe: Sie macht Absturzstellen lesbar und muss zur
+selben Version gehoeren.
+
+
+Lizenz
+------
+opeNice2 steht unter der GNU General Public License, Version 3 oder spaeter (LICENSE).
+N.I.C.E. 2 und BreakNeck sind Marken ihrer Inhaber. opeNice2 enthaelt keine Daten des
+Originals.

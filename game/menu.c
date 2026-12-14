@@ -20,6 +20,7 @@
 #include "arcade.h"
 #include "films.h"
 #include "keymap.h"
+#include "version.h"
 #include "tables.h"
 #include "music.h"
 #include "cheat.h"
@@ -561,7 +562,7 @@ static const char *title_of(int s)
     case SCREEN_LADDER: return T("Career ladder", "Karriereleiter");
     case SCREEN_SEASON: snprintf(arc, sizeof arc, "%s %s", class_name(g_class), league_name(g_car_game.c[g_class].league)); return arc;
     }
-    return "opeNice 2";
+    return "opeNice 2  " N2_VERSION;
 }
 
 static int g_fresh;                                      /* a screen was opened: look for ghosts again */

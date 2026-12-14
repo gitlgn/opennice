@@ -251,6 +251,14 @@ static char g_list[64][260];
 static int g_nlist, g_last = -1, g_bad;                  /* bad: so many tries in a row failed */
 static char g_decode[260];
 
+int audio_media(void)                                    /* Media Foundation: missing on the N editions of Windows */
+{
+    static int there = -1;
+    if (there < 0)
+        there = LoadLibraryA("mfplat.dll") != NULL && LoadLibraryA("mfreadwrite.dll") != NULL;
+    return there;
+}
+
 static DWORD WINAPI decoder(void *unused)                /* g_song.d grows; n frames are ready */
 {
     WCHAR w[260];
@@ -260,6 +268,10 @@ static DWORD WINAPI decoder(void *unused)                /* g_song.d grows; n fr
     UINT32 rate = 0, ch = 0;
     size_t most = 0;
     (void)unused;
+    if (!audio_media()) {                                /* its imports are loaded late: never touch them without it */
+        g_song.done = 1;
+        return 0;
+    }
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     MFStartup(MF_VERSION, MFSTARTUP_LITE);
     MultiByteToWideChar(CP_ACP, 0, g_decode, -1, w, 260);

@@ -95,6 +95,26 @@ static int english_moves(const uint8_t *b, size_t n, uint32_t data)
     return 1;
 }
 
+const char *race_check_program(const char *dir)          /* at the start: n2_arc.exe there and of a known build? */
+{
+    char path[300];
+    uint8_t b[0x400];
+    uint32_t pe, at;
+    size_t n = 0;
+    FILE *f;
+    snprintf(path, sizeof path, "%s\\n2_arc.exe", dir);
+    if ((f = fopen(path, "rb")) == NULL)
+        return "n2_arc.exe is missing in the game folder|n2_arc.exe fehlt im Spielordner";
+    n = fread(b, 1, sizeof b, f), fclose(f);
+    memcpy(&pe, b + 0x3c, 4);
+    if (n < 0x200 || pe > n - 0x10 || memcmp(b + pe, "PE\0\0", 4))
+        return "n2_arc.exe is damaged|n2_arc.exe ist besch\xe4" "digt";
+    memcpy(&at, b + pe + 8, 4);
+    return at == 0x3b137b62u || at == 0x3b1f8318u ? NULL
+        : "this n2_arc.exe is not version 1.0.4 (the GOG version, German or English); please update the game to 1.0.4"
+          "|diese n2_arc.exe ist nicht Version 1.0.4 (die GOG-Fassung, deutsch oder englisch); bitte das Spiel auf 1.0.4 bringen";
+}
+
 static const char *load_program(const char *dir)         /* the original's constant tables: from the player's own n2_arc.exe */
 {
     char path[300];

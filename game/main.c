@@ -39,6 +39,7 @@
 #include "arcade.h"
 #include "keymap.h"
 #include "music.h"
+#include "version.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -3278,6 +3279,7 @@ static HWND make_window(void)
     WNDCLASSA c = {0};
     RECT r = {0, 0, g_w, g_h};
     c.lpfnWndProc = wndproc, c.hInstance = GetModuleHandleA(NULL), c.lpszClassName = "opeNice2", c.hCursor = LoadCursor(NULL, IDC_ARROW);
+    c.hIcon = LoadIconA(c.hInstance, MAKEINTRESOURCEA(1));
     RegisterClassA(&c);
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     return CreateWindowA("opeNice2", "opeNice2", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
@@ -3420,6 +3422,21 @@ static int is_game(const char *dir)
         return 0;
     snprintf(p, sizeof p, "%s\\Autos", dir);
     return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
+}
+
+static int start_fails(const char *both)                 /* "English|Deutsch": a window, as nobody sees the console */
+{
+    char text[700];
+    const char *cut = strchr(both, '|');
+    log_line("start: %s", both);
+    if (!cut)
+        snprintf(text, sizeof text, "%s", both);
+    else if (g_set.german)
+        snprintf(text, sizeof text, "opeNice2 kann nicht starten: %s.", cut + 1);
+    else
+        snprintf(text, sizeof text, "opeNice2 cannot start: %.*s.", (int)(cut - both), both);
+    MessageBoxA(NULL, text, "opeNice2", MB_ICONERROR);
+    return 1;
 }
 
 static int ask_game(char *dir)                           /* first start: where is the original game? */
@@ -3662,6 +3679,7 @@ int main(int argc, char **argv)
         settings_load(ini);
         strcpy(strrchr(ini, '.') ? strrchr(ini, '.') : ini, ".log");
         log_open(ini);
+        log_line("opeNice2 " N2_VERSION);
         aa = 1 << g_set.aa;
         if (!dir[0])
             snprintf(dir, sizeof dir, "%s", g_game_dir);
@@ -3673,6 +3691,12 @@ int main(int argc, char **argv)
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         if (!ask_game(dir))
             return 1;
+        if (!LoadLibraryA("d3dcompiler_47.dll"))
+            return start_fails("d3dcompiler_47.dll is missing; it belongs to Windows 10 and 11 (on older Windows: install the Windows update for it)"
+                               "|d3dcompiler_47.dll fehlt; sie geh\xf6rt zu Windows 10 und 11 (auf \xe4lterem Windows: das Windows-Update daf\xfcr installieren)");
+        if (race_check_program(dir))
+            return start_fails(race_check_program(dir));
+        log_line("media foundation: %s", audio_media() ? "there" : "missing (N edition of Windows): music only as WAV");
     }
     n2d_set_root(dir);
     if (g_home[0]) {
@@ -3739,8 +3763,14 @@ int main(int argc, char **argv)
     if (!shot && (g_window = h = make_window()) == NULL)
         return 1;
     if (!draw_init(h, g_w, g_h, aa)) {
+        char t[600];
         fprintf(stderr, "%s\n", draw_error());
-        return 1;
+        if (shot)
+            return 1;
+        snprintf(t, sizeof t, "the graphics did not start (%s). opeNice2 needs a graphics card with Direct3D 11; often a new driver "
+                 "from the maker of the card helps|die Grafik startete nicht (%s). opeNice2 braucht eine Grafikkarte mit Direct3D 11; oft hilft ein "
+                 "neuer Treiber vom Hersteller der Karte", draw_error(), draw_error());
+        return start_fails(t);
     }
     if (g_set.scale != 4)
         draw_scale(g_set.scale / 4.0f);

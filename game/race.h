@@ -108,5 +108,6 @@ int race_over(void);                     /* the player (or everybody) has finish
 enum { RACE_CHEAT_REPAIR, RACE_CHEAT_PILOT, RACE_CHEAT_HARDER, RACE_CHEAT_EASIER };
 int race_cheat(int what);
 const char *race_error(void);
+const char *race_check_program(const char *dir);         /* NULL or "English|Deutsch": why the game cannot race */
 int race_dump(const char *file);         /* the engine's memory, for tools/native_check.py */
 #endif

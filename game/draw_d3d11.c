@@ -816,6 +816,8 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
         hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, 0, NULL, 0, D3D11_SDK_VERSION, &dev, NULL, &ctx);
     if (FAILED(hr))
         return fail("Direct3D 11 start", hr);
+    if (ID3D11Device_GetFeatureLevel(dev) < D3D_FEATURE_LEVEL_11_0)
+        return fail("a graphics card of Direct3D 11 (feature level 11.0)", ID3D11Device_GetFeatureLevel(dev));
     pick_samples(want_samples);
     {
         IDXGIDevice *d = NULL;

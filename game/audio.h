@@ -35,4 +35,5 @@ void audio_clip(const void *pcm, size_t n, int channels, int rate, int bits);   
 void audio_format(int channels, int rate);               /* without a device, for checks */
 void audio_render(float *out, int frames);               /* interleaved */
 const char *audio_device(void);                          /* "stereo", "5.1", "7.1" or "" */
+int  audio_media(void);                                  /* Media Foundation there: music other than WAV can be played */
 #endif
