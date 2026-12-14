@@ -78,7 +78,7 @@ Collected for the release notes; every package adds its own.
 | Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
-| Career: statistics | screens SAISONSTATISTIK, SAISONVERLAUF (with a chart), KONTOAUSZUG, REKORDTABELLE, profiles of the opponents | one screen "Statistics" (whole career, best place per class, races of this season and the one before as lines) and an account of the last 64 bookings; no chart |
+| Career: statistics | screens SAISONSTATISTIK, SAISONVERLAUF (with a chart), KONTOAUSZUG, REKORDTABELLE, profiles of the opponents | one screen "Statistics" (whole career, best place per class, races of this season and the one before as lines, the standing after each race as a chart beside it on wide screens) and an account of the last 64 bookings |
 | Fox hunt | | a wrecked fox counts as caught |
 | Controls | one device at a time (F5), one key or input per action | keyboard and gamepad together, each assigned on its own; two per action; Esc, F2 to F12 (but F5, F9), Start and the right stick pressed stay fixed |
 | Car choice | | a score card with bars beside every car choice, from the original's table `AutoDB` |

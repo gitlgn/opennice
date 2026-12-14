@@ -1184,7 +1184,7 @@ static void stats_rows(void)                             /* own form of the orig
     info(T("Retired", "Ausgefallen"), text[3]);
     snprintf(text[4], 64, "%s $", career_money(a, t[TALLY_PRIZE]));
     info(T("Prize money", "Preisgeld"), text[4]);
-    snprintf(text[5], 64, T("%d, champion %d times", "%d, davon %d Mal Meister"), t[TALLY_SEASONS], t[TALLY_TITLES]);
+    snprintf(text[5], 64, T("%d, titles: %d", "%d, davon %d Mal Meister"), t[TALLY_SEASONS], t[TALLY_TITLES]);
     info(T("Seasons ended", "Beendete Saisons"), text[5]);
     for (i = 0; i < 3; i++) {
         snprintf(label[n], 48, T("Best in %s", "Bestes in %s"), class_name(i));
@@ -2403,6 +2403,41 @@ static void card(void)                                   /* the car's values of 
     text_at(&g_text, x + 12, y + 254, text_width(&g_text, t, 19) > W - 24 ? 19 * (W - 24) / text_width(&g_text, t, 19) : 19, t, grey, 1);
 }
 
+static void course(void)                                 /* the standing after each race of the season, as the original's SAISONVERLAUF */
+{
+    const career_class *c = &g_car_game.c[g_class];
+    const career_race_done *r = c->nnow ? c->now : c->before;
+    int n = c->nnow ? c->nnow : c->nbefore, races = career_races(c), i, k;
+    float W = g_wide - 24 - (ROW_W + 20), x, y = 62, gx, gy, gw, gh = 196;
+    char t[64];
+    if (W < 290 || !n)
+        return;
+    W = W > 440 ? 440 : W, x = g_wide - 24 - W, gx = x + 44, gy = y + 56, gw = W - 44 - 20;
+    races = races > n ? races : n;
+    box(x, y, W, 310, -1, 0.03f, 0.05f, 0.1f, 0.82f);
+    box(x, y, W, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
+    snprintf(t, sizeof t, "%s  %s", c->nnow ? T("This season", "Diese Saison") : T("Season before", "Saison davor"), class_name(g_class));
+    text_at(&g_text, x + 12, y + 14, 24, t, white, 1);
+    for (k = 1; k <= 8; k++) {                           /* a line for each place, 1 on top */
+        float ly = gy + gh * (k - 1) / 7.0f;
+        box(gx, ly, gw, 1, -1, 1, 1, 1, k == 3 ? 0.35f : 0.12f);           /* places 1 to 3 go up */
+        snprintf(t, sizeof t, "%d", k);
+        text_at(&g_text, x + 14, ly - 10, 18, t, grey, 1);
+    }
+    for (i = 0; i < n; i++) {
+        float px = gx + (races > 1 ? gw * i / (races - 1.0f) : gw / 2), py = gy + gh * (r[i].standing - 1) / 7.0f;
+        if (i) {                                         /* the line from the race before, in small steps */
+            float qx = gx + gw * (i - 1) / (races - 1.0f), qy = gy + gh * (r[i - 1].standing - 1) / 7.0f;
+            for (k = 0; k <= 24; k++)
+                box(qx + (px - qx) * k / 24 - 2, qy + (py - qy) * k / 24 - 2, 4, 4, -1, orange[0], orange[1], orange[2], 0.8f);
+        }
+        box(px - 6, py - 6, 12, 12, -1, r[i].place == 1 ? 1.0f : r[i].place < 0 ? 0.8f : cyan[0], r[i].place == 1 ? 0.85f : r[i].place < 0 ? 0.2f : cyan[1],
+            r[i].place == 1 ? 0.2f : r[i].place < 0 ? 0.2f : cyan[2], 1);
+    }
+    snprintf(t, sizeof t, T("race 1 to %d;  yellow: won, red: out", "Rennen 1 bis %d;  gelb: gewonnen, rot: raus"), races);
+    text_at(&g_text, x + 12, y + 284, 17, t, grey, 1);
+}
+
 void menu_draw(int w, int h)
 {
     static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
@@ -2453,6 +2488,8 @@ void menu_draw(int w, int h)
     }
     if (g_screen == SCREEN_LADDER)
         ladder();
+    if (g_screen == SCREEN_STATS)
+        course();
     if (menu_shows_car() && g_screen != SCREEN_SHOP && g_ncars)
         card();
     if (g_screen == SCREEN_CARNEW)
