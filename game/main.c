@@ -35,6 +35,7 @@
 #include "nature.h"
 #include "films.h"
 #include "arcade.h"
+#include "keymap.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -1656,7 +1657,7 @@ static void key(HWND h, WPARAM k)
             g_menu = 1, menu_open(SCREEN_HALT);
         else if (display_key(k))
             return;
-        else if (k == 'V' || k == VK_F1)
+        else if (bind_has(BIND_KEYS, CTL_VIEW, (int)k))
             g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
         else if (k == VK_F12 && g_live == 1) {
             if (ALONE || race_in_pit())
@@ -1805,6 +1806,7 @@ static double g_pulse;                                   /* > 0: the menu shows 
 static int g_has_pad;                                    /* a gamepad was used: its buttons are named */
 static int g_nitro;                                      /* 0 no such race, 1 ready, 2 at work */
 static race_input g_pad;                                 /* what the gamepad adds */
+static int g_pad_turn;                                   /* -1, 0, 1: buttons of the gamepad that steer, as gradual as keys */
 static double g_left;                                    /* time not simulated yet, in steps */
 static float g_wheel;
 static int g_demo;                                       /* the computer drives the player's car too (--race) */
@@ -2571,21 +2573,22 @@ static void results(void)
     g_menu = 1, menu_open(SCREEN_RESULT);
 }
 
+#define HELD(what) (g_down[g_bind[BIND_KEYS][what][0]] || g_down[g_bind[BIND_KEYS][what][1]])     /* g_down[0] stays 0 */
 static race_input driver_input(double dt)                /* keys move the steering wheel gradually */
 {
+    static const int flag[CTLS] = {0, 0, 0, 0, RACE_HANDBRAKE, RACE_GEAR_UP, RACE_GEAR_DOWN, RACE_LAUNCH, RACE_FIRE, RACE_NEXT_ITEM, RACE_LAST_ITEM, RACE_RESET, RACE_HORN, 0};
     race_input in = g_pad;
-    int left = g_down[VK_LEFT] || g_down['A'], right = g_down[VK_RIGHT] || g_down['D'];
+    int i, left = HELD(CTL_LEFT) || g_pad_turn < 0, right = HELD(CTL_RIGHT) || g_pad_turn > 0;
     float want = (float)(right - left), way = want - g_wheel, most = (float)dt * (want == 0 || want * g_wheel < 0 ? 6.0f : 3.0f);
     g_wheel += way > most ? most : way < -most ? -most : way;
     if (g_wheel != 0)
         in.steer = g_wheel;
-    if (g_down[VK_UP] || g_down['W'])
+    if (HELD(CTL_GAS))
         in.pedal = 1;
-    if (g_down[VK_DOWN] || g_down['S'])
+    if (HELD(CTL_BRAKE))
         in.pedal = -1;
-    in.keys |= (g_down['E'] ? RACE_GEAR_UP : 0) | (g_down['Q'] ? RACE_GEAR_DOWN : 0) | (g_down[VK_SPACE] ? RACE_HANDBRAKE : 0)
-               | (g_down['R'] ? RACE_RESET : 0) | (g_down['H'] ? RACE_HORN : 0) | (g_down[VK_CONTROL] || g_down['F'] ? RACE_FIRE : 0)
-               | (g_down['N'] || g_down[VK_SHIFT] ? RACE_LAUNCH : 0) | (g_down['X'] ? RACE_NEXT_ITEM : 0) | (g_down['C'] ? RACE_LAST_ITEM : 0);
+    for (i = 0; i < CTLS; i++)
+        in.keys |= HELD(i) ? flag[i] : 0;
     return in;
 }
 
@@ -3036,6 +3039,11 @@ static void key_menu(WPARAM k)
     static const struct { WPARAM vk; int key; } map[] = {{VK_UP, KEY_UP}, {VK_DOWN, KEY_DOWN}, {VK_LEFT, KEY_LEFT}, {VK_RIGHT, KEY_RIGHT},
         {VK_RETURN, KEY_OK}, {VK_SPACE, KEY_OK}, {VK_ESCAPE, KEY_BACK}, {VK_BACK, KEY_BACK}};
     int i;
+    if (menu_catching()) {                               /* the key for an action */
+        if (k == VK_ESCAPE || menu_catching() == 1)
+            menu_caught(k == VK_ESCAPE ? 0 : (int)k);
+        return;
+    }
     if (menu_typing() && (k == VK_SPACE || k == VK_BACK))
         return;                                          /* WM_CHAR brings it */
     for (i = 0; i < 8; i++)
@@ -3083,7 +3091,8 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         HMODULE m = LoadLibraryA("xinput1_4.dll");
         get = m ? (get_state)(void *)GetProcAddress(m, "XInputGetState") : NULL;
     }
-    memset(&g_pad, 0, sizeof g_pad);
+    static XINPUT_GAMEPAD last;
+    memset(&g_pad, 0, sizeof g_pad), g_pad_turn = 0;
     g_pulse -= dt;
     if (!get || GetForegroundWindow() != h || (look_again -= dt) > 0) {
         shake(0);
@@ -3102,6 +3111,16 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     there = g_has_pad = 1;
     shake(1);
     b = s.Gamepad.wButtons, fresh = b & ~was, was = b;
+    if (g_menu && menu_catching() == 2) {                /* the first input pressed now and not before */
+        int code, found = 0;
+        for (code = 1; code < PAD_INPUTS && !found; code++)
+            found = bind_pad(&s.Gamepad, code) > 0.5f && bind_pad(&last, code) <= 0.5f ? code : 0;
+        last = s.Gamepad, held = -1;
+        if (found)
+            menu_caught(found == 5 ? 0 : found);         /* Start cancels */
+        return;
+    }
+    last = s.Gamepad;
     if (g_menu && g_films) {                             /* any button ends the clip; none reaches the menu behind it */
         if (fresh)
             film_key();
@@ -3109,19 +3128,27 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         return;
     }
     if (g_live && !g_menu) {
-        static const struct { int button, key; } use[] = {{XINPUT_GAMEPAD_A, RACE_HANDBRAKE}, {XINPUT_GAMEPAD_X, RACE_GEAR_UP}, {XINPUT_GAMEPAD_B, RACE_GEAR_DOWN},
-            {XINPUT_GAMEPAD_BACK, RACE_RESET}, {XINPUT_GAMEPAD_LEFT_SHOULDER, RACE_HORN},
-            {XINPUT_GAMEPAD_RIGHT_SHOULDER, RACE_FIRE}, {XINPUT_GAMEPAD_DPAD_RIGHT, RACE_NEXT_ITEM}, {XINPUT_GAMEPAD_DPAD_LEFT, RACE_LAST_ITEM},
-            {XINPUT_GAMEPAD_DPAD_DOWN, RACE_LAUNCH}};
-        static int before;
-        float x = s.Gamepad.sThumbLX / 32767.0f, dead = 0.15f;
-        int i;
-        g_pad.steer = fabsf(x) < dead ? 0 : (x - (x > 0 ? dead : -dead)) / (1 - dead);
-        g_pad.pedal = (s.Gamepad.bRightTrigger - s.Gamepad.bLeftTrigger) / 255.0f;
-        for (i = 0; i < (int)(sizeof use / sizeof *use); i++)
-            g_pad.keys |= b & use[i].button ? use[i].key : 0;
-        if (b & ~before & XINPUT_GAMEPAD_Y)
-            key(h, 'V');
+        static const int flag[CTLS] = {0, 0, 0, 0, RACE_HANDBRAKE, RACE_GEAR_UP, RACE_GEAR_DOWN, RACE_LAUNCH, RACE_FIRE, RACE_NEXT_ITEM, RACE_LAST_ITEM, RACE_RESET, RACE_HORN, 0};
+        static int before, view_was;
+        float v[CTLS], turn[2] = {0, 0};
+        int i, j, view;
+        for (i = 0; i < CTLS; i++)
+            for (v[i] = 0, j = 0; j < 2; j++) {
+                int code = g_bind[BIND_PAD][i][j];
+                float x = bind_pad(&s.Gamepad, code);
+                v[i] = x > v[i] ? x : v[i];
+                if (i <= CTL_RIGHT && code && !bind_analog(code) && x > 0)
+                    turn[i] = 1;                         /* a button steers like a key */
+            }
+        g_pad_turn = (int)(turn[1] - turn[0]);
+        g_pad.steer = (turn[1] ? 0 : v[CTL_RIGHT]) - (turn[0] ? 0 : v[CTL_LEFT]);
+        g_pad.pedal = v[CTL_GAS] - v[CTL_BRAKE];
+        for (i = 0; i < CTLS; i++)
+            g_pad.keys |= v[i] > 0.5f ? flag[i] : 0;
+        view = v[CTL_VIEW] > 0.5f;
+        if (view && !view_was)
+            g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
+        view_was = view;
         if (b & ~before & XINPUT_GAMEPAD_A && g_live == 2)
             key(h, VK_RETURN);
         if (b & ~before & XINPUT_GAMEPAD_X && g_live == 2)

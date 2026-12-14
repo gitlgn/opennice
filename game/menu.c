@@ -19,6 +19,7 @@
 #include "ghost.h"
 #include "arcade.h"
 #include "films.h"
+#include "keymap.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1};
 int g_event, g_hunt, g_death;
@@ -60,7 +61,7 @@ int settings_put(const char *name, int n)
             *setting[i].value = n < setting[i].min ? setting[i].min : n > setting[i].max ? setting[i].max : n;
             return 1;
         }
-    return 0;
+    return bind_put(name, n);
 }
 
 void settings_load(const char *file)
@@ -98,6 +99,7 @@ void settings_save(void)
         fprintf(f, "game=%s\n", g_game_dir);
     for (i = 0; i < NSETTING; i++)
         fprintf(f, "%s=%d\n", setting[i].name, *setting[i].value);
+    bind_save(f);
     fclose(f);
     if (lent)
         g_set = now, g_lent_on = 1;
@@ -512,6 +514,8 @@ static const char *title_of(int s)
     case SCREEN_RESULT: return T("Result", "Ergebnis");
     case SCREEN_FAILED: return T("No race", "Kein Rennen");
     case SCREEN_KEYS: return T("Controls", "Steuerung");
+    case SCREEN_KEYBOARD: return T("Keyboard", "Tastatur");
+    case SCREEN_PAD: return "Gamepad";
     case SCREEN_SOUND: return T("Sound", "Ton");
     case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
     case SCREEN_OPTIONS: return T("Race options", "Rennoptionen");
@@ -774,7 +778,7 @@ static void fame_rows(void)
 #define DEATH_HELP T("With weapons from 8 s on; laps do not count, the last one who still drives wins", "Waffen ab 8 s; Runden z\xe4hlen nicht, es gewinnt, wer als Letzter noch f\xe4hrt")
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
+enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
@@ -1525,6 +1529,51 @@ static void film_rows(void)                              /* all clips of the gam
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static int g_catch, g_catch_what;                        /* waiting for a key (1) or a gamepad input (2) for this action */
+static char g_catch_help[160];
+static void build(void);
+static void noise(const char *name);
+static void bind_rows(int pad)
+{
+    int i;
+    for (i = 0; i < CTLS; i++) {
+        row *r;
+        go(bind_action(i, g_set.german), DO_BIND, g_catch_help[0] ? g_catch_help
+           : pad ? T("A, then the new button or stick; the old one stays as the second. The same one twice: only that one", "A, dann der neue Knopf oder Stick; der alte bleibt als zweiter. Derselbe zweimal: nur dieser")
+                 : T("Enter, then the new key; the old one stays as the second. The same one twice: only that one", "Enter, dann die neue Taste; die alte bleibt als zweite. Dieselbe zweimal: nur diese"));
+        r = &g_row[g_nrow - 1], r->min = i;
+        snprintf(r->shown, sizeof r->shown, "%s", g_catch && g_catch_what == i ? (pad ? T("press ...   Start: cancel", "dr\xfc" "cken ...   Start: abbrechen") : T("press a key ...   Esc: cancel", "Taste dr\xfc" "cken ...   Esc: abbrechen"))
+                 : bind_text(pad, i, g_set.german));
+    }
+    go(T("As at the start", "Wie am Anfang"), DO_BIND_DEFAULT, pad ? T("All buttons and sticks as they were first", "Alle Kn\xf6pfe und Sticks wie zu Beginn") : T("All keys as they were first", "Alle Tasten wie zu Beginn"));
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
+
+int menu_catching(void) { return g_catch; }
+
+void menu_caught(int code)
+{
+    int dev = g_catch - 1, lost;
+    if (!g_catch)
+        return;
+    g_catch_help[0] = 0;
+    if (code && !bind_allowed(dev, code)) {
+        snprintf(g_catch_help, sizeof g_catch_help, T("%s is kept for something else; try another one", "%s ist schon fest vergeben; bitte eine andere"), bind_input(dev, code, g_set.german));
+        build();
+        return;
+    }
+    g_catch = 0;
+    if (code) {
+        lost = bind_set(dev, g_catch_what, code);
+        if (lost >= 0)
+            snprintf(g_catch_help, sizeof g_catch_help, T("%s no longer does: %s", "%s gilt nicht mehr f\xfcr: %s"), bind_input(dev, code, g_set.german), bind_action(lost, g_set.german));
+        noise("Klick");
+        settings_save();
+    } else
+        noise("Cancel");
+    build();
+}
+
 static void build(void)
 {
     int i;
@@ -1691,19 +1740,14 @@ static void build(void)
         snprintf(value(T("Gamepad shakes", "Gamepad-Vibration"), &g_set.rumble, 0, 100, 10, MENU_RUMBLE, T("Blows, rough ground and sliding, as strong as they are", "St\xf6\xdf" "e, holpriger Boden und Rutschen, je st\xe4rker, desto mehr"))->shown,
                  64, g_set.rumble ? "%d %%" : T("off", "aus"), g_set.rumble);
         onoff(T("Reverse with the brake", "R\xfc" "ckw\xe4rts per Bremse"), &g_set.brakeback, 0, T("Off: the reverse gear is put in by hand; from the next race on", "Aus: Der R\xfc" "ckw\xe4rtsgang wird von Hand eingelegt; ab dem n\xe4" "chsten Rennen"));
-        info(T("Steer", "Lenken"), T("Left, Right or A, D    /  left stick", "Links, Rechts oder A, D    /  linker Stick"));
-        info(T("Throttle", "Gas"), T("Up or W    /  right trigger", "Hoch oder W    /  rechter Trigger"));
-        info(T("Brake, reverse", "Bremse, r\xfc" "ckw\xe4rts"), T("Down or S    /  left trigger", "Runter oder S    /  linker Trigger"));
-        info(T("Handbrake", "Handbremse"), T("Space    /  A", "Leertaste    /  A"));
-        info(T("Gear up, down", "Gang hoch, runter"), T("E, Q    /  X, B", "E, Q    /  X, B"));
-        info("Nitro", T("N or Shift    /  cross down", "N oder Umschalt    /  Steuerkreuz runter"));
-        info(T("Weapon: fire, choose", "Waffe: feuern, w\xe4hlen"), T("Ctrl or F, X, C    /  RB, cross", "Strg oder F, X, C    /  RB, Steuerkreuz"));
-        info(T("Back onto the road", "Zur\xfc" "ck zur Stra\xdf" "e"), T("R    /  Back", "R    /  Back"));
-        info(T("Camera", "Kamera"), T("F1 or V    /  Y", "F1 oder V    /  Y"));
+        go(T("Keyboard", "Tastatur belegen"), SCREEN_KEYBOARD, T("Which keys drive; the gamepad stays as it is", "Welche Tasten fahren; das Gamepad bleibt, wie es ist"));
+        go(T("Gamepad", "Gamepad belegen"), SCREEN_PAD, T("Which buttons and sticks drive; the keyboard stays as it is", "Welche Kn\xf6pfe und Sticks fahren; die Tastatur bleibt, wie sie ist"));
+        info(T("Displays", "Anzeigen"), T("F2 map, F3 mirror, F4 names, F7 arrows, F8 all", "F2 Karte, F3 Spiegel, F4 Namen, F7 Pfeile, F8 alle"));
         info(T("Mark for the log", "Stelle merken"), T("F6    /  right stick pressed", "F6    /  rechter Stick gedr\xfc" "ckt"));
         info("Pause", T("Esc    /  Start", "Esc    /  Start"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
+    case SCREEN_KEYBOARD: case SCREEN_PAD: bind_rows(g_screen == SCREEN_PAD); break;
     case SCREEN_HALT:
         go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
         if (g_event == 7)
@@ -1819,6 +1863,7 @@ static void enter(int screen, int at)
     if (g_screen == SCREEN_QUIT && screen != SCREEN_QUIT)
         eddi_once(5, "allgem05");                        /* "You do not know what you want" */
     g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
+    g_catch = 0, g_catch_help[0] = 0;
     if (screen == SCREEN_RACE)
         eddi_once(0, "anfang04");
     if (screen == SCREEN_SIGN)
@@ -1935,6 +1980,16 @@ static int choose(void)
         return MENU_NOTHING;
     if (r->go == GO_BACK)
         return back();
+    if (r->go == DO_BIND) {
+        g_catch = 1 + (g_screen == SCREEN_PAD), g_catch_what = r->min, g_catch_help[0] = 0;
+        build();
+        return MENU_NOTHING;
+    }
+    if (r->go == DO_BIND_DEFAULT) {
+        bind_default(g_screen == SCREEN_PAD), g_catch_help[0] = 0;
+        settings_save(), build();
+        return MENU_NOTHING;
+    }
     if (r->go == DO_TIP) {
         eddi_tip(), build();
         return MENU_NOTHING;
@@ -1993,6 +2048,11 @@ static int choose(void)
 int menu_key(int key)
 {
     int n = g_at;
+    if (g_catch) {                                       /* only a way out */
+        if (key == KEY_BACK)
+            menu_caught(0);
+        return MENU_NOTHING;
+    }
     switch (key) {
     case KEY_UP: case KEY_DOWN:
         do
@@ -2024,6 +2084,11 @@ int menu_mouse(int mx, int my, int w, int h, int click)
     float x = mx * 720.0f / h, y = my * 720.0f / h;
     int i = (int)floorf((y - LIST_Y) / row_h);
     (void)w;
+    if (g_catch) {
+        if (click)
+            menu_caught(0);
+        return MENU_NOTHING;
+    }
     if (g_pin && y >= row_y && y < row_y + row_h + 6)
         i = 0;
     else if (i < 0 || i >= ROWS)

@@ -49,7 +49,7 @@ extern int g_arc_race;                                   /* which one */
 enum { KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_OK, KEY_BACK };
 enum { SCREEN_MAIN, SCREEN_RACE, SCREEN_REPLAYS, SCREEN_SETTINGS, SCREEN_QUIT, SCREEN_PAUSE, SCREEN_HALT /* pause in a race */, SCREEN_RESULT, SCREEN_FAILED, SCREEN_KEYS, SCREEN_SOUND, SCREEN_DISPLAY, SCREEN_OPTIONS, SCREEN_RECORDS, SCREEN_TRIAL, SCREEN_TUNE,
        SCREEN_SIGN /* a new arcade game */, SCREEN_ARCADE, SCREEN_PLACES, SCREEN_FAME,
-       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES, SCREEN_LAN /* games in this house */, SCREEN_LOBBY, SCREEN_FILMS };
+       SCREEN_CARNEW, SCREEN_CAREER, SCREEN_SHOP, SCREEN_DEALER, SCREEN_SPONSOR, SCREEN_SEASON, SCREEN_LADDER, SCREEN_HUNT, SCREEN_ARMS, SCREEN_SERIES, SCREEN_LAN /* games in this house */, SCREEN_LOBBY, SCREEN_FILMS, SCREEN_KEYBOARD, SCREEN_PAD };
 extern char g_home[260];                                  /* the program's folder; "" = keeps no files */
 extern float g_lap_km;                                   /* length of the track that is loaded */
 int  menu_laps(void);
@@ -79,6 +79,8 @@ void menu_damage(int w, int h, int body, int parts, const float *damage, int fla
 void menu_arrow(int w, int h, int tex, int sign, float over, float a);              /* see race_arrow; tex: pfeile.tga */
 typedef struct { char name[24], car[48]; float time, best; int mine, out; } menu_result;     /* time 0: not finished; out 2: the fox, caught; 3: not out of a death match */
 void menu_results(const menu_result *r, int n, const char *problem);     /* for SCREEN_RESULT and SCREEN_FAILED */
+int  menu_catching(void);                                /* 1: the next key is for SCREEN_KEYBOARD, 2: the next gamepad input for SCREEN_PAD */
+void menu_caught(int code);                              /* that key or input; 0 = cancel */
 int  menu_typing(void);                                  /* letters go into a name: menu_char */
 void menu_char(int c);
 void menu_arcade(void);                                  /* track, car and conditions as the arcade game allows them */

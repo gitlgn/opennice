@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars and race series in the career; mirrored tracks; death match). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -9,7 +9,7 @@ Updated after every package; last: 2026-12-13 (weapons, test drives, hired cars 
 | Engine | car physics, computer drivers, race rules, items and weapons of `n2_arc.exe` in C; checked against the original byte by byte on recordings and random states ([hook.md](hook.md), [porting.md](porting.md)) |
 | Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, grass, wind, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
 | Sound | cars, track, music, stereo to 7.1 |
-| In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration |
+| In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
 | Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo |
 
@@ -29,7 +29,6 @@ Everything of the original that is wanted is at least begun.
 
 Wishes and ideas; none is begun, each waits for a decision.
 
-* Keys that can be changed
 * A score card with a picture (bars or spider) beside the car choice
 * "Look" and paint as one row in the car choice; open: what the opponents get then
 * The original's cheats
@@ -83,6 +82,7 @@ Collected for the release notes; every package adds its own.
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
 | Fox hunt | | a wrecked fox counts as caught |
+| Controls | one device at a time (F5), one key or input per action | keyboard and gamepad together, each assigned on its own; two per action; Esc, F2 to F12 (but F5, F9), Start and the right stick pressed stay fixed |
 | Multiplayer | IPX, TCP/IP, modem or cable; each computer sends the position of its own car | LAN only; one common race for all, only the inputs travel; in a fox hunt somebody else is the fox each time, points also for hunts |
 | Mirrored tracks | sounds of the track stay at their old places | they are mirrored, too, and so is the sky |
 | Tracks of the list | 30 | also `austria4`, unfinished in the original's files: "Alpine Grand Prix IV (Hidden)", finished by `alps4.c` (reversed twin, racing line, curve hints, trees, rails, pit lane, the mountain below the road, sounds); never drawn by lot in career and arcade game |

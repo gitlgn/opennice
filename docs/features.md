@@ -16,7 +16,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Original | Key | Status |
 |---|---|---|
 | Change camera | F1 | yes: chase, car in sight (`#VCAM` 4, 5), free road (`#VCAM` 2, 3); also key V. No dashboards, neither has the original |
-| (wish) Change the key assignment | | later |
+| Change the key assignment | Controls menu: 14 actions, `Key:` and `Joy:` | yes: Settings, Controls, keyboard and gamepad each on a page of their own; two keys or inputs per action, triggers and stick directions too; kept in `opennice2.ini` as `keys_*` and `pad_*` |
 | Map of the track | F2 | yes |
 | Rear-view mirror | F3 | yes |
 | Names above the drivers | F4 | yes |
