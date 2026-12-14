@@ -29,7 +29,13 @@ Everything of the original that is wanted is at least begun.
 
 Wishes and ideas; none is begun, each waits for a decision.
 
-* What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. By size 58 % is used here or by the tools, 12 % only described, 13 % compiler library, 17 % open (about 180 routines). A named routine is not always ported in every line. None of the open ones seems to hold rules of the race; worth a look only when something feels different:
+* What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. Counted again 2026-12-14 (617 routines found as call targets; an address named in `engine/`, `game/`, `tools/` or `hook/` = used, only in `docs/` = described, from 0x45a000 = compiler library): by size 60 % used, 15 % described, 10 % library, 15 % open (142 routines). A named routine is not always ported in every line. The 16 open ones among race, AI and physics (0x41e000 to 0x448000) hold no rule of the race:
+  * 0x422f40: the HUD message counts down and is drawn (the message itself is 0x422f20, ported); 0x422fb0: a table of drawing routines is filled
+  * 0x431840 / 0x4319b0: `TestMeters`, `TestMeters1`, `TestMeters2` under `HKLM\Software\SYNETIC\HAND\V2`: every metre the player drives is added up (0x437d1b) and kept in the registry, hidden by xor; nothing reads it for the game
+  * 0x41e140: the `Source` folder from the registry; 0x41e620 / 0x41e640: moving in a file or a file in memory; 0x42cf50, 0x42cf80, 0x42cfa0: bytes turned round (big-endian numbers of a loader); 0x42dd50: a buffer freed
+  * 0x4317a0: every sound buffer is locked and read once (to have it in memory); 0x4386b0: an angle taken between two (wrapped), only for the network (0x438700)
+  * 0x425fc0: a turn for the sky (0x4262e0), drawn by our own renderer; 0x42abf1 and 0x446c04 are no routines (bytes inside others that look like calls)
+  Elsewhere open:
   * drawing over Direct3D 6, about 25 KB: polygon drawing for ground and objects (0x413b00, 0x416a90, 0x417400, 0x419cf0, 0x41adf0 to 0x41d650), queue and states (0x409820, 0x40a810, 0x410710, 0x44d000 to 0x44fd40), sky and sprites (0x4262e0, 0x425d80). Replaced by our own renderer
   * devices, about 10 KB: keyboard, joystick, force feedback (0x448390, 0x449b10), mixer and CD (0x451c90), DirectDraw start (0x450930, 0x450b60), sound streams (0x4513a0). The pull of the steering wheel hides here
   * the original's own menus of `n2_arc`, 25 KB, only described (0x401050 to 0x409180)
