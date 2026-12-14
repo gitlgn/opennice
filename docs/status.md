@@ -39,6 +39,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   * texts in the race (0x44b860, 0x44c1c0, 0x44c4e0, 0x44c970)
   * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
+* Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
 * Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
 
 ## To be tried by hand
