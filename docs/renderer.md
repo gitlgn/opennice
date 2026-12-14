@@ -276,6 +276,12 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   colour comes from the blurred surroundings. The sun is a small spot with a soft ring. Where a round edge shows much of the world in a few pixels a smaller copy is taken (it glittered).
 * Windows are the faces marked `chrome`, paint the car's own texture; other smooth faces shine less. With `paintwork` 0 the original's `chrome2` picture is used.
 * Cost at 2560x1440 with four cars: 0.4 ms for both together, fine hardly more.
+* Mud and rain on the cars (setting `grime`, own, picture only): every cloud of dust in the recording that is not white
+  smoke goes to the car nearest to it at that moment (within twice its radius + 30) and adds 0.0002 mud, up to 1; the first
+  cloud gives the colour (0.8 times the cloud's), later ones shift it by 3 %. An Arizona race ends at about 0.5 to 0.7.
+  Winding back gathers it again from the start. In the shader the mud sits low on the car (car height / radius, more at
+  front and back) in spots of a value noise of 1/7 radius, takes the coat away and stops the mirroring where it is thick.
+  Rain darkens paint and mud a little and makes the coat 1.8 times brighter. No measurable cost.
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

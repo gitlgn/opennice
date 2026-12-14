@@ -83,6 +83,7 @@ typedef struct draw_field draw_field;
 draw_field *draw_field_new(const draw_tuft *t, int n);
 void draw_field_free(draw_field *f);
 void draw_field_draw(const draw_field *f, int first, int count, int tex, float far_off);       /* they get smaller towards far_off */
+void draw_grime(float mud, float wet, float radius, const float col[3]);  /* the next cars; 0, 0: clean and dry */
 void draw_grain(int tex);                                /* picture for draw_view.grain: slope in red and green, height in blue */
 void draw_corners(void);                                 /* after everything solid, before the sky */
 /* the scene up to the next draw_finish becomes the picture DRAW_MIRROR for draw_ui (size in window pixels); 0 = failed */

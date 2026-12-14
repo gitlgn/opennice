@@ -629,9 +629,67 @@ static void draw_ghost(double frame)                     /* after the sky, so th
     draw_fade(1);
 }
 
+/* mud: the clouds a car throws up off the road stick to it (own addition, only for the picture) */
+static float g_mud[64], g_mud_col[64][3];
+static double g_mud_at = -1;
+static int g_mud_next;
+static const n2d_replay *g_mud_rep;
+static double replay_time(double frame);
+static int raining(void);
+
+static double frame_at(double t)                         /* the frame of a moment of the recording's clock */
+{
+    int lo = 0, hi = g_rep->nframes - 1;
+    if (hi < 1)
+        return 0;
+    while (lo < hi) {
+        int mid = (lo + hi + 1) / 2;
+        if (replay_time(mid) <= t)
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    return lo;
+}
+
+static void gather_mud(double frame)
+{
+    double now = replay_time(frame);
+    int i, k, n = g_rep->ncars < 64 ? g_rep->ncars : 64;
+    if (g_mud_rep != g_rep || now < g_mud_at - 0.5)      /* another recording, or wound back: from the start again */
+        memset(g_mud, 0, sizeof g_mud), g_mud_rep = g_rep, g_mud_next = 0;
+    g_mud_at = now;
+    for (; g_mud_next < g_rep->nclouds && g_rep->cloud[g_mud_next].time <= now; g_mud_next++) {
+        const n2d_cloud *c = &g_rep->cloud[g_mud_next];
+        float col[3], best = 1e30f, hi, lo;
+        int who = -1;
+        color565(c->color, col);
+        hi = col[0] > col[1] ? col[0] : col[1], hi = hi > col[2] ? hi : col[2];
+        lo = col[0] < col[1] ? col[0] : col[1], lo = lo < col[2] ? lo : col[2];
+        if (hi - lo < 0.06f && hi > 0.5f)                /* white smoke of the tyres on the road, spray of snow: no mud */
+            continue;
+        for (i = 0; i < n; i++) {
+            n2d_pose p = pose_at(i, now - c->time < 1 ? frame : frame_at(c->time));
+            float d = 0;
+            for (k = 0; k < 3; k++)
+                d += (p.pos[k] - c->pos[k]) * (p.pos[k] - c->pos[k]);
+            if (d < best)
+                best = d, who = i;
+        }
+        if (who < 0 || best > 4 * g_car[who].info.radius * g_car[who].info.radius + 900)
+            continue;
+        for (k = 0; k < 3; k++)                          /* the first mud gives the colour, later mud shifts it slowly */
+            g_mud_col[who][k] = g_mud[who] > 0 ? g_mud_col[who][k] + (col[k] * 0.8f - g_mud_col[who][k]) * 0.03f : col[k] * 0.8f;
+        g_mud[who] = g_mud[who] + 0.0002f < 1 ? g_mud[who] + 0.0002f : 1;
+    }
+}
+
 static void draw_cars(const draw_view *v, double frame)
 {
     int i, j;
+    float wet = g_set.grime && raining() ? 1.0f : 0.0f;
+    if (g_rep && g_set.grime)
+        gather_mud(frame);
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
         const car_model *c = &g_car[i];
         int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
@@ -643,9 +701,12 @@ static void draw_cars(const draw_view *v, double frame)
             ahead += (p.pos[j] - v->eye[j]) * v->fwd[j];
         if (!g_cast && !g_around && ahead > -150 && ahead < 4000 && !(g_mirror && i == g_follow))
             draw_car_shadow(c, &p);
-        if (!inside)
+        if (!inside) {
+            draw_grime(g_set.grime && i < 64 ? g_mud[i] : 0, wet, c->info.radius, g_mud_col[i < 64 ? i : 0]);
             draw_car(c, &p);
+        }
     }
+    draw_grime(0, 0, 1, NULL);
 }
 
 /* ---- race conditions and effects (docs/renderer.md) ---- */

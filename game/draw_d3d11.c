@@ -46,6 +46,8 @@ typedef struct {
     float world_before[16];      /* of the mesh in the picture before */
     float calm[4];               /* xy: shift of this picture (-1 .. 1 units); z: motion -> blur; w: keyed pictures keep their leaves far away */
     float calm2[4];              /* x: start again (nothing before), y: longest smear (part of the picture height) */
+    float grime[4];              /* cars: x mud (0 .. 1), y wet, z the car's radius */
+    float grime_col[4];
     float eyes[4];               /* the eye: x, y how far it follows into the dark / the light this picture, z: start again, w: light of the open air (0 = off) */
 } cbuf;
 
@@ -131,7 +133,7 @@ static const char hlsl[] =
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
     "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from;\n"
-    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 eyes; };\n"
+    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 grime; float4 grime_col; float4 eyes; };\n"
     "Texture2D<float> eye_level : register(t12);\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
@@ -207,6 +209,16 @@ static const char hlsl[] =
     "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(eye.xyz + normalize(i.w - eye.xyz) * 3000));\n"
     "    if (look.x > 0.5 && flags.w < 0.5) { float m = saturate((max(c.r, max(c.g, c.b)) - 0.6) * 2.5); c.rgb *= 1 + 0.5 * m * m; } return c; }\n"
     "  if (flags.x > 1.5) c.rgb *= i.col * 1.35;\n"
+    /* mud from the ground, low on the car and in spots; rain makes paint darker and the coat brighter */
+    "  float mud = 0; if (grime.x + grime.y > 0 && i.s > -0.5 && !(flags.x < 0.5 && i.s > 1.5)) {\n"
+    "    float3 lp = float3(dot(i.w - world[3].xyz, world[0].xyz), dot(i.w - world[3].xyz, world[1].xyz), dot(i.w - world[3].xyz, world[2].xyz)) / grime.z;\n"
+    "    float3 q = lp * 7, f = frac(q); q = floor(q); f = f * f * (3 - 2 * f);\n"
+    "    float4 h = frac(sin(dot(q, float3(1, 57, 113)) + float4(0, 57, 113, 170)) * 43758.5);\n"
+    "    float4 h2 = frac(sin(dot(q, float3(1, 57, 113)) + 1 + float4(0, 57, 113, 170)) * 43758.5);\n"
+    "    float spots = lerp(lerp(lerp(h.x, h2.x, f.x), lerp(h.y, h2.y, f.x), f.y), lerp(lerp(h.z, h2.z, f.x), lerp(h.w, h2.w, f.x), f.y), f.z);\n"
+    "    float low = saturate(0.45 - lp.y * 1.2 + 0.25 * abs(lp.z));\n"
+    "    mud = saturate(grime.x * (low * 1.6 + 0.15) * (0.55 + 0.9 * spots) - 0.12) * 0.85;\n"
+    "    c.rgb = lerp(c.rgb * (1 - 0.18 * grime.y), grime_col.rgb * (1 - 0.35 * grime.y), mud); }\n"
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
     "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
     /* in a shadow the sky still gives light: the part `fill` of the stored light, from above more than from below */
@@ -227,7 +239,7 @@ static const char hlsl[] =
     "    float bump = dot(g.xy + (rock ? h.xy : 0), side) * (road ? 0.22 : rock ? 0.42 : 0.28) * sh * (flags.w > 0.5 ? 0 : 1);\n"
     "    c.rgb *= max(1 + k * g.z + k * 0.6 * h.z + (road ? 0.10 : 0.16) * far.z - bump, 0.25); }\n"
     "  L += lamps(i.w);\n"
-    "  float3 e = normalize(i.w - eye.xyz), r = reflect(e, n), coat = 0; float bend = max(length(ddx(r)), length(ddy(r))); bool lacquer = look.y > 0.5 && i.s > 0.5 && i.s < 2.5;\n"
+    "  float3 e = normalize(i.w - eye.xyz), r = reflect(e, n), coat = 0; float bend = max(length(ddx(r)), length(ddy(r))); bool lacquer = look.y > 0.5 && i.s > 0.5 && i.s < 2.5 && mud < 0.7;\n"
     "  if (i.s > 0.5 && i.s < 2.5 && flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0);\n"
     "    L = min(0.4 * L + 0.6 * (h * h * sun.w * i.m.z * sh + 0.5 * eye.w), 1); add = pow(max(h - 0.75, 0) * 4, 3) * sh * sh; }\n"
     /* beyond white: what the sun or several lamps light fully */
@@ -239,7 +251,7 @@ static const char hlsl[] =
     "  if (lacquer) { bool window = flags.x < 0.5 && i.s > 1.5, paint = i.s > 1.5 && !window; float f0 = window ? 0.09 : paint ? 0.05 : 0.02;\n"
     "    float front = -dot(e, n), F = min(f0 + (1 - f0) * pow(1 - saturate(front), 5), 0.6) * (paint || window ? 1 : 0.4) * saturate(1 + 5 * front);\n"
     /* round edges show the whole world in a few pixels: smaller pictures there, or they would glitter */
-    "    float fine = log2(max(bend, 0.0001) * exp2(look.z - 1)); coat = around_car.SampleLevel(smp, r, max(fine, window ? 0 : paint ? 0.5 : 2.5)); coat *= coat * F;\n"
+    "    float fine = log2(max(bend, 0.0001) * exp2(look.z - 1)); coat = around_car.SampleLevel(smp, r, max(fine, window ? 0 : paint ? 0.5 : 2.5)); coat *= coat * F * (1 - mud) * (1 + 0.8 * grime.y);\n"
     "    if (paint) { float3 d = around_car.SampleLevel(smp, normalize(r + n), look.z - 3); c.rgb = c.rgb * 0.85 + c.rgb * d * 0.45 / max(L, 0.2); }\n"
     "    if (flags.w < 0.5 && fog.w == 0) { float h = max(dot(r, sun.xyz), 0); coat += (pow(h, 900) * 40 * saturate(1 - bend * 2) + pow(h, 60) * (paint ? 0.35 : 0.08)) * sh * sh * tint.rgb * tint.rgb; }\n"
     "  }\n"
@@ -1403,6 +1415,13 @@ void draw_mesh_draw(const draw_mesh *m, const float world[12])
         nmove_now++;
     }
     draw_parts(m, world, 0);
+}
+
+void draw_grime(float mud, float wet, float radius, const float col[3])
+{
+    cbv.grime[0] = mud, cbv.grime[1] = wet, cbv.grime[2] = radius > 1 ? radius : 1;
+    if (col)
+        memcpy(cbv.grime_col, col, 12);
 }
 
 void draw_fade(float a)
