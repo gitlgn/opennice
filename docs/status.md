@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -11,7 +11,7 @@ Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned;
 | Sound | cars, track, music, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
-| Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car |
+| Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats ([features.md](features.md#cheats)) |
 
 ## Begun
 
@@ -29,7 +29,6 @@ Everything of the original that is wanted is at least begun.
 
 Wishes and ideas; none is begun, each waits for a decision.
 
-* The original's cheats
 * Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
 * What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. By size 58 % is used here or by the tools, 12 % only described, 13 % compiler library, 17 % open (about 180 routines). A named routine is not always ported in every line. None of the open ones seems to hold rules of the race; worth a look only when something feels different:
   * drawing over Direct3D 6, about 25 KB: polygon drawing for ground and objects (0x413b00, 0x416a90, 0x417400, 0x419cf0, 0x41adf0 to 0x41d650), queue and states (0x409820, 0x40a810, 0x410710, 0x44d000 to 0x44fd40), sky and sprites (0x4262e0, 0x425d80). Replaced by our own renderer
@@ -90,3 +89,4 @@ Collected for the release notes; every package adds its own.
 | Eddi | in the career and its dialogs; 30 of his 145 clips are never called | after ordinary races, too, and a list of all clips to watch; can be limited to the career or switched off |
 | Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
 | Cars | | those of the 1998 demo can be added, with new driving values; their looks are further paints of the car, and opponents get either look by lot |
+| Cheats | a typed word only switches on, ALLOFF all off; they also work in network games; BUGGYBOY has 19 keys | typed again = off; only in races on one computer, ignored in a LAN; such a race sets no best lap and no ghost; of BUGGYBOY's keys W, A, 9 and 6 |

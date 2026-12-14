@@ -110,6 +110,8 @@ static void item_slots(void)                             /* 0x444b80 */
     }
 }
 
+void n2_item_slots(void) { item_slots(); }
+
 static double side_offset(uint32_t a)
 {
     return n2_road_offset(n2_f32(a + 0xac), n2_f32(a + 0xb0), n2_f32(a + 0xb4), n2_i32(a + 0xec));

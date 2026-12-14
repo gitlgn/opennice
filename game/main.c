@@ -28,6 +28,7 @@
 #include "video.h"
 #include "audio.h"
 #include "race.h"
+#include "cheat.h"
 #include "log.h"
 #include "demo.h"
 #include "record.h"
@@ -1653,6 +1654,8 @@ static void key(HWND h, WPARAM k)
         return;
     }
     if (g_live && k != VK_F11 && k != VK_OEM_PLUS && k != VK_ADD && k != VK_OEM_MINUS && k != VK_SUBTRACT) {
+        if (g_live == 1 && !g_roll && cheat_race_key((int)k))
+            return;
         if (k == VK_ESCAPE)
             g_menu = 1, menu_open(SCREEN_HALT);
         else if (display_key(k))
@@ -1835,7 +1838,7 @@ static void lap_news(float best)
     if (best <= 0 || (g_best > 0 && best >= g_best))
         return;
     g_best = best;
-    if (!g_counts || (how = record_add(g_raced_level, g_back, g_rep->driver[0].car, (int)(best * 1000 + 0.5f), g_race_sky)) == 0)
+    if (!g_counts || cheat_used() || (how = record_add(g_raced_level, g_back, g_rep->driver[0].car, (int)(best * 1000 + 0.5f), g_race_sky)) == 0)
         return;
     log_line("best lap %.3f s, %s", best, how > 1 ? "record of the track" : "record of this car");
     snprintf(g_new, sizeof g_new, "%s", how > 1 ? (g_set.german ? "Neuer Streckenrekord!" : "New track record!")
@@ -1888,7 +1891,7 @@ static void keep_ghost(float time)                       /* the drive from g_lap
     int ms = (int)(time * 1000 + 0.5f), laps = g_event == 2 ? g_laps : 0;
     int old = ghost_find(g_home, g_rep->level, laps, g_rep->driver[0].car, NULL), first;
     n2d_replay *g;
-    if (g_lap_from < 0 || ms <= 0 || (old && ms >= old) || (g = ghost_cut(g_rep, g_lap_from, g_rep->nframes - 1, ms)) == NULL)
+    if (g_lap_from < 0 || ms <= 0 || cheat_used() || (old && ms >= old) || (g = ghost_cut(g_rep, g_lap_from, g_rep->nframes - 1, ms)) == NULL)
         return;
     log_line("new ghost %s: %s", g->driver[0].name, ghost_save(g_home, laps, g) ? "saved" : "not saved");
     first = !g_ghost;
@@ -3196,6 +3199,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_KEYUP: if (w < 256) g_down[w] = 0; return 0;
     case WM_KILLFOCUS: memset(g_down, 0, sizeof g_down); return 0;
     case WM_KEYDOWN:
+        if (!(l & 1 << 30) && !(g_menu && (menu_typing() || menu_catching())))
+            cheat_key((int)w);                           /* the original's cheats: words typed anywhere */
         if (g_live && !g_menu && w < 256)
             g_down[w] = 1;
         if (g_live && !g_menu && l & 1 << 30)            /* key repeat */
@@ -3363,7 +3368,7 @@ static void run(HWND h, draw_view *view)
             Sleep(20);
             continue;
         }
-        picture(view, g_set.fps && note[0] ? note : NULL);
+        picture(view, cheat_note() ? cheat_note() : g_set.fps && note[0] ? note : NULL);
         if (g_mark)
             mark();
         draw_present(g_set.vsync);

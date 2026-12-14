@@ -66,3 +66,36 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Records and statistics | best laps per track, direction and car; no statistics |
 | Eddi's clips | all 194 films can be watched; he speaks up in the career and, if wanted, everywhere; tips on request |
 | Car and track editor | out of scope |
+
+## Cheats
+
+Found in the code of the German 1.0.4 build; the same five words stand in `n2_arc`, `n2_std`, `n2_lite` and both network programs. The window
+procedure (0x455330 in `n2_arc`) adds the virtual key of every key pressed to a buffer and compares it with the words of the table 0x46f688;
+a key that is the beginning of no word empties the buffer, so a word has to be typed in one go (Shift or a function key in between spoil it).
+It works in the menus and in the race. The words set bits of 0x4d4658, which only lives in memory: after a restart all are off.
+
+| Word | Bit | What it does in the original | opeNice2 |
+|---|---|---|---|
+| IMPACT | 1 | endless ammunition for every car that has weapons: an item that runs out is ready again (0x4448ad, 0x444ac6; ported long ago in `engine/items_ai.c`) | yes, at once, also in the race that runs |
+| MACHTHREE | 2 | at every race start the player's driver gets the car code `CHEAT` (0x4231e5): the car of the folder `Autos\cheat`, "FUNNY CAR", a dragster under the body of a coupé, 4100 hp in `AutoDB`. This is the only way to it: no menu and no table offers it | yes; the paint chosen stays if the car has it |
+| OVERKILL | 8 | once, at the start of the next race (right after the session start, 0x41edc1): weapons on (option 0x40) and the full load for the player alone (0x44a1d0), then the bit is cleared | yes |
+| ALLOFF | | all bits off | yes |
+| BUGGYBOY | 4 | the developers' keys, below | the useful ones |
+
+BUGGYBOY in the race (0x41f4e1, keys as characters, upper or lower case): **W** repairs the car in view (damage and the flags 0x38000; not in a death
+match), **A** the computer drives (0x4ab8c0 = -1) or the car in view is driven by hand again, **G** the next car in view, so that A takes over
+another car, **9** / **6** opponents' strength +1 / -1 %, **I** a line of numbers, with it **7** / **4** and **8** / **5** change two values of
+the car type and compute it again, **P** a picture of the screen, **K**, **O**, **D**, **/**, **\***, **+**, **-** small switches and timers of the
+developers, **V** stops the race (not in a network game). In replays **P** and the space bar; in the menus it writes `Autos.log` and `strecken.log`,
+and in a network game it lets the host choose the starting places ("Select Pos..."). opeNice2 has W, A and 9 / 6; the camera, pictures and pause are
+there anyway.
+
+Also found, without a way to it: the table `SV` of `nice_2.dat` has a column `WertbeiCheat` (starting money 800 000 instead of 200 000, sponsors'
+factors 50 and 100 instead of 8 and 16), but neither `n2_std.exe` nor `nice_2.dat` names that column anywhere else; `n2_std` only shows the line
+"CHEATS: NOT HERE MY FRIEND". Other words that are told about this game (NALICE, LIKEPAMELA, LISELOTTE, CLEMENTINE, MCCOY) are in none of these
+files, neither as text nor backwards, nor in the readmes or the archived Synetic site; they may belong to another version and are not built.
+
+opeNice2 (`game/cheat.c`): the same buffer and words, but a word typed again switches its cheat off, and keys held down do not count twice. A note at
+the top right says what happened; the log names every word. Cheats only work in races on one computer: in a LAN game they are ignored, so the race
+stays the same on every computer. A race changed by a cheat sets no best lap and leaves no ghost; the arcade game and the career take their result
+as the original does.

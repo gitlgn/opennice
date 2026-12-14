@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "race.h"
+#include "cheat.h"
 #include "log.h"
 #include "audio.h"
 #include "../engine/world.h"
@@ -796,9 +797,70 @@ unsigned race_sum(int all)                               /* pages in any order: 
     return (unsigned)(sum ^ sum >> 32);
 }
 
+/* the cheats at the start of a race on one computer (cheat.h): MACHTHREE gives the player the car of the folder CHEAT
+ * (0x4231e5), IMPACT the endless ammunition of 0x4d4658 bit 0, OVERKILL weapons for the player alone (0x41edc1) */
+static const race_options *funny_car(const race_options *o, race_options *t)
+{
+    n2d_car info;
+    if (o->people || !(cheat_bits() & CHEAT_MACHTHREE) || !n2d_car_load("cheat", &info) || !info.npaints)
+        return o;
+    *t = *o;
+    snprintf(t->car[0].car, sizeof t->car[0].car, "%s", "cheat");
+    if (t->car[0].paint < 0 || t->car[0].paint >= info.npaints)
+        t->car[0].paint = 0;
+    return t;
+}
+
+static void cheats_at_start(const race_options *o)
+{
+    if (o->people)
+        return;
+    if (cheat_bits())
+        log_line("cheats: %d (car %s)", cheat_bits(), o->car[0].car);
+    n2_put_u8(0x4d4658, (uint8_t)(cheat_bits() & CHEAT_IMPACT));
+    if (cheat_bits() & CHEAT_OVERKILL) {                 /* once, as the original's bit 8 */
+        cheat_clear(CHEAT_OVERKILL);
+        n2_put_u32(0x4d3e3c, n2_u32(0x4d3e3c) | 0x40);
+        n2_give_items(n2_i16(0x4d3e40));
+        n2_item_slots();
+    }
+}
+
+int race_cheat(int what)
+{
+    int32_t c, v;
+    uint32_t a;
+    if (g_error || !n2_base || n2_people())
+        return -1;
+    c = n2_i32(0x4af498);                                /* the car in view */
+    if (c < 0 || c >= n2_i32(CAR_COUNT))
+        c = 0;
+    a = CARS + CAR_SIZE * (uint32_t)c;
+    switch (what) {
+    case RACE_CHEAT_REPAIR:
+        if (n2_i32(0x4ab894) == 4)                       /* death match */
+            return -1;
+        n2_put_u32(a + 0xa8, n2_u32(a + 0xa8) & 0xfffc7fffu);
+        for (v = 0; v < 12; v++)
+            n2_put_u32(a + 0x514 + 4u * (uint32_t)v, 0);
+        return 1;
+    case RACE_CHEAT_PILOT:
+        n2_put_u32(N2_PLAYER, n2_i32(N2_PLAYER) < 0 ? (uint32_t)c : 0xffffffffu);
+        return n2_i32(N2_PLAYER) < 0;
+    case RACE_CHEAT_HARDER: case RACE_CHEAT_EASIER:
+        v = n2_i32(0x46d254) + (what == RACE_CHEAT_HARDER ? 1 : -1);
+        n2_put_u32(0x46d254, (uint32_t)v), n2_put_f32(0x4af528, (float)v * 0.01);
+        return v;
+    }
+    return -1;
+}
+
 const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
 {
+    race_options t;
     int c;
+    cheat_begin(o->people != 0);
+    o = funny_car(o, &t);
     g_rec = NULL, g_error = NULL, g_into = NULL, g_nplayed = g_nended = g_newest = g_listening = g_last_heard = 0, g_seat = o->people ? o->seat : 0;
     g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_before = 0;
     audio_silence();
@@ -814,7 +876,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     __try {
         g_error = set_up(dir, o);
         if (!g_error)
-            n2_race_frame(0.0);                          /* the first frame only looks around */
+            cheats_at_start(o), n2_race_frame(0.0);                          /* the first frame only looks around */
     } __except (guard(GetExceptionInformation())) {
         g_error = "the race broke off while loading";
     }
@@ -887,6 +949,8 @@ int race_step(const race_input *in)
         g_in = *in;
         n2_put_f32(0x4ab880, left > 0 ? left : 0);
     }
+    if (!n2_people())                                    /* IMPACT works at once, as in the original */
+        n2_put_u8(0x4d4658, (uint8_t)(cheat_bits() & CHEAT_IMPACT));
     __try {
         n2_race_frame(1.0f / RACE_RATE);
         feel();

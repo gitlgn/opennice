@@ -113,7 +113,7 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
-* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list, cheats.
+* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list. The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 
