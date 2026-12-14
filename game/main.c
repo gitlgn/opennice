@@ -21,6 +21,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include "data.h"
+#include "hdmake.h"
 #include "draw.h"
 #include "menu.h"
 #include "career.h"
@@ -3188,6 +3189,7 @@ static void act(int what)                                /* what a menu entry as
         if (g_window && g_set.full != g_full)
             fullscreen(g_window);
         break;
+    case MENU_HDMAKE: hd_toggle(); break;
     case MENU_RUMBLE: g_pulse = 0.35; break;
     case MENU_SOUND: volumes(); break;
     case MENU_RIDE: g_view = VIEW_RIDE, g_ride = 0, g_play = 1, g_menu = g_pause = 0; break;
@@ -3693,6 +3695,7 @@ static void run(HWND h, draw_view *view)
     }
     lan_leave(), menu_lan_return();
     settings_save();
+    hd_stop();
     audio_quit();
 }
 
@@ -3981,6 +3984,22 @@ int main(int argc, char **argv)
         log_line("media foundation: %s", audio_media() ? "there" : "missing (N edition of Windows): music only as WAV");
     }
     n2d_set_root(dir);
+    for (i = first; i + 1 < argc; i += 2)
+        if (!strcmp(argv[i], "--hdmake")) {             /* the HD add-on without a window: makes what is missing, then ends */
+            hd_state h;
+            int last = -1;
+            if (!hd_tool_there())
+                return fprintf(stderr, "no HD add-on (folder hdtool beside the program)\n"), 1;
+            hd_toggle();
+            do {
+                Sleep(500);
+                hd_progress(&h);
+                if (h.done + h.failed != last && (h.done + h.failed) % 20 == 0)
+                    printf("%d / %d, %d failed\n", h.done + h.failed, h.total, h.failed), fflush(stdout), last = h.done + h.failed;
+            } while (h.running);
+            printf("%s %d / %d, %d failed %s\n", h.finished ? "finished" : "stopped", h.done, h.total, h.failed, h.why);
+            return h.finished && !h.failed ? 0 : 1;
+        }
     if (g_home[0]) {
         snprintf(ini, sizeof ini, "%s\\opennice2.rec", g_home);
         record_load(ini);

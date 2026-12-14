@@ -44,7 +44,7 @@ extern int g_nlevels, g_ncars, g_nhidden;                /* hidden: the last one
 
 enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or paint */, MENU_LOOK /* conditions */,
        MENU_PICTURE /* graphics settings */, MENU_SOUND /* volumes */, MENU_RUMBLE, MENU_RIDE, MENU_REPLAY, MENU_RESUME, MENU_LEAVE, MENU_QUIT, MENU_START, MENU_WATCH /* the race just driven */,
-       MENU_CARS /* demo cars on or off */, MENU_IMPORT,
+       MENU_CARS /* demo cars on or off */, MENU_IMPORT, MENU_HDMAKE,
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,

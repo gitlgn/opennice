@@ -8,6 +8,7 @@
 #include "draw.h"
 #include "audio.h"
 #include "data.h"
+#include "hdmake.h"
 #include <windows.h>
 #include <mmsystem.h>
 #include <io.h>
@@ -1870,6 +1871,21 @@ static void build(void)
         onoff(T("Film look", "Kino-Look"), &g_set.film, MENU_PICTURE, T("TV cameras of replays and the car in the menus: lens blur, colour, darker corners", "TV-Kameras der Wiederholungen und das Auto im Men\xfc: Tiefensch\xe4rfe, Farbe, dunklere Ecken"));
         onoff(T("Relief", "Relief"), &g_set.relief, MENU_PICTURE, T("Rock, walls and road get depth in the sunlight", "Fels, Mauern und Stra\xdf" "e bekommen Tiefe im Sonnenlicht"));
         onoff(T("HD textures", "HD-Texturen"), &g_set.hdtex, MENU_PICTURE, T("Pictures made larger by the HD add-on (folder hd); from the next track on", "Vom HD-Zusatz vergr\xf6\xdf" "erte Bilder (Ordner hd); ab der n\xe4" "chsten Strecke"));
+        if (hd_tool_there()) {                           /* the HD add-on lies beside the program */
+            static char label[96], help[160];
+            hd_state h;
+            hd_progress(&h);
+            if (h.running)
+                snprintf(label, sizeof label, T("Making HD textures: %d / %d", "HD-Texturen entstehen: %d / %d"), h.done + h.failed, h.total),
+                snprintf(help, sizeof help, "%s", T("Enter: stop; what is done stays. Takes long; also runs while you drive", "Enter: anhalten; Fertiges bleibt. Dauert lange; l\xe4uft auch beim Fahren weiter"));
+            else
+                snprintf(label, sizeof label, "%s", T("Make HD textures", "HD-Texturen erstellen")),
+                snprintf(help, sizeof help, "%.*s", h.why[0] ? (g_set.german && strchr(h.why, '|') ? 120 : strchr(h.why, '|') ? (int)(strchr(h.why, '|') - h.why) : 120) : 160,
+                         h.why[0] ? (g_set.german && strchr(h.why, '|') ? strchr(h.why, '|') + 1 : h.why)
+                                                  : h.finished ? (h.failed ? T("Done; some pictures failed, Enter tries them again", "Fertig; einige Bilder misslangen, Enter versucht sie erneut") : T("Done; Enter makes only what is missing", "Fertig; Enter macht nur, was fehlt"))
+                                                  : T("Makes every picture of the game larger on this computer; once, takes long (minutes up to hours)", "Vergr\xf6\xdf" "ert alle Bilder des Spiels auf diesem Computer; einmalig, dauert lange (Minuten bis Stunden)"));
+            go(label, GO_DO + MENU_HDMAKE, help);
+        }
         onoff(T("Eye adaptation", "Augenanpassung"), &g_set.eye, MENU_PICTURE, T("In the dark (tunnels) the eye opens: the way out dazzles", "Im Dunkeln (Tunnel) \xf6" "ffnet sich das Auge: die Ausfahrt blendet"));
         snprintf(value(T("Motion blur", "Bewegungsunsch\xe4rfe"), &g_set.blur, 0, 2, 1, MENU_PICTURE, T("What moves fast is smeared along its way", "Was sich schnell bewegt, verschwimmt entlang seines Weges"))->shown,
                  64, "%s", g_set.blur > 1 ? T("strong", "stark") : g_set.blur ? T("light", "leicht") : T("off", "aus"));

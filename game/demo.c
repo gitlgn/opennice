@@ -151,6 +151,16 @@ static int ends(const char *s, size_t n, const char *with)
     return n >= k && !_strnicmp(s + n - k, with, k);
 }
 
+int demo_inflate(const uint8_t *in, size_t n, uint8_t *out, size_t room, size_t *got)
+{
+    blob o;
+    int ok;
+    o.b = out, o.n = 0;
+    ok = inflate(in, n, &o, room);
+    *got = o.n;
+    return ok;
+}
+
 static blob from_zip(const blob *z)                      /* the largest disc image or cabinet in it */
 {
     blob o = {NULL, 0};

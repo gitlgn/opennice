@@ -307,8 +307,18 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   levels; the light changes by 1.5 x (tilted - flat) x sun in the sun only, at least 0.3 of it. A bright spot of mere colour
   reads as a bump. Cost about 0.04 ms (5.77 / 5.81 ms).
 * HD textures (setting `hdtextures`, own): if a folder `hd` lies beside the program, a picture is first looked for as
-  `hd\<folder of the track or car>\<NAME>.TGA`, then `hd\Div\<NAME>.TGA`, then as in 1998. The add-on that fills the folder
-  (made on the player's computer, never shipped) is a later package. Tested with all 846 pictures made 4 x (2 x above 256)
+  `hd\<folder of the track or car>\<NAME>.TGA`, then `hd\Div\<NAME>.TGA`, then as in 1998. The pictures are made on the
+  player's own computer and never shipped. The HD add-on is a download of its own, so the game stays small: a folder `hdtool`
+  beside the program with `realesrgan-ncnn-vulkan.exe` (+ `vcomp140.dll`), the model `4x_HDCube_200k.pth` and
+  `realesrgan-x4plus.param` of Real-ESRGAN's models, all unchanged, with their licences. With it there, Settings, Picture
+  shows "Make HD textures" (`game/hdmake.c`; without a window: `--hdmake 1`): every `Textures\Textures.SYN` under the game's
+  folder, every TGA in it that is not yet in `hd`; each picture wrapped by up to 32 texels of its other side (the pictures
+  repeat), one run of the upscaler with a limit of 60 s, in a job object that ends with the program; then cut back, kept
+  4 x (2 x, the mean of four, above 256). The model's weights are read out of the zip (the 702 tensors `data/0..701` in
+  order, checked against the convolutions of the template) and written once as half floats to `hdtool\models` (the upscaler
+  wants "models" in that path); the model file is never unpickled. Byte for byte the same as a Python reference; the pictures
+  differ from the reference by 0 to 1.5 steps on average. Enter again stops after the picture in work; what is done stays.
+  Tested with all 846 pictures made 4 x (2 x above 256)
   by the model 4x-HDCube (own licence of its author: may be passed on unchanged, no rights on the pictures it makes) with
   Real-ESRGAN ncnn: rock, sand and asphalt gain fine grain, foliage keeps its light; Real-ESRGAN's own model x4plus smoothed
   leaves away and made trees 10 % darker. Holes stay where the colour key of the original is black; nothing else turns

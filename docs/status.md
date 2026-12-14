@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-15 (HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-15 (HD add-on: the game makes its pictures larger on the player's computer; HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -89,7 +89,7 @@ Collected for the release notes; every package adds its own.
 
 | Area | Original | opeNice2 |
 |---|---|---|
-| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind, motion blur, edges calmed over several pictures, the eye adapting to the dark, mud and rain on the cars, spray behind the wheels, heat shimmer, film look of the TV cameras, relief out of the pictures, HD textures (add-on); each can be set to "as in 1998" |
+| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind, motion blur, edges calmed over several pictures, the eye adapting to the dark, mud and rain on the cars, spray behind the wheels, heat shimmer, film look of the TV cameras, relief out of the pictures, HD textures (optional add-on, made on the player's computer); each can be set to "as in 1998" |
 | Programs | two, `n2_arc` and `n2_std`, with menus of their own | one program, one menu |
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |

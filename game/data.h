@@ -14,6 +14,8 @@ const char *n2d_extra(void);
 uint8_t *n2d_load(const char *path, size_t *size);
 uint8_t *n2d_load_packed(const char *path, size_t *size); /* as it lies in the original, alps4.c not asked */
 uint8_t *n2d_load_file(const char *real_path, size_t *size);   /* any file, !SSM unpacked */
+uint8_t *n2d_unpack(const uint8_t *b, size_t n, size_t *size);   /* a copy of an entry of a .SYN, !SSM unpacked */
+const char *n2d_root(void);
 
 /* ---- images ---- */
 typedef struct { int w, h, keyed; uint8_t *rgba; } n2d_image;  /* top row first */

@@ -23,6 +23,7 @@ static float bef(const uint8_t *p) { return bits(be32(p)); }
 
 /* ---- files ---- */
 void n2d_set_root(const char *dir) { snprintf(g_root, sizeof g_root, "%s", dir); }
+const char *n2d_root(void) { return g_root; }
 static char g_extra[260];
 void n2d_set_extra(const char *dir) { snprintf(g_extra, sizeof g_extra, "%s", dir); }
 const char *n2d_extra(void) { return g_extra; }
@@ -117,6 +118,8 @@ static syn *syn_open(const char *path)   /* kept open; b == NULL if there is non
     s->next = g_syn;
     return g_syn = s;
 }
+
+uint8_t *n2d_unpack(const uint8_t *b, size_t n, size_t *size) { return unpack(b, n, size); }
 
 uint8_t *n2d_load_file(const char *path, size_t *size)
 {
