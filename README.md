@@ -72,6 +72,24 @@ game\build\opennice2.exe
 
 The program asks for the folder of the game the first time. It only reads there; settings and saved games lie beside the program.
 
+## Cheats
+
+The original's five cheat words work here, too. Type a word with the letter keys, in the menu or during a race, in one
+go: no Shift, no other key in between, otherwise start again. A note at the top right says what happened. Nothing is
+saved: after a restart all cheats are off. Typing a word a second time switches its cheat off.
+
+| Word | What it does |
+|---|---|
+| `IMPACT` | Endless ammunition for every car that has weapons. Works at once. |
+| `MACHTHREE` | From the next race on you drive the **Funny Car** (4100 hp, the car of the folder `Autos\cheat`), whatever car you chose. |
+| `OVERKILL` | In the next race you alone get all weapons, also in a race without weapons. Once only. |
+| `BUGGYBOY` | Developer keys in the race: **W** repairs your car, **A** lets the computer drive (press again to drive yourself), **9** / **6** make the opponents 1 % stronger / weaker. |
+| `ALLOFF` | Switches all cheats off. |
+
+Cheats only count in races on one computer; in a LAN game they do nothing. A race with a cheat sets no best lap and
+leaves no ghost. The Funny Car can also be chosen in the car list, but it never drives as an opponent; in a LAN game
+only when the host allows it ("Funny Car allowed"). Details: [docs/features.md](docs/features.md#cheats).
+
 ## Python tools and viewer
 
 ```
