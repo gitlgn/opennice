@@ -306,6 +306,14 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   normal along the picture's own directions (taken from the screen derivatives of place and uv), weaker on smaller mip
   levels; the light changes by 1.5 x (tilted - flat) x sun in the sun only, at least 0.3 of it. A bright spot of mere colour
   reads as a bump. Cost about 0.04 ms (5.77 / 5.81 ms).
+* HD textures (setting `hdtextures`, own): if a folder `hd` lies beside the program, a picture is first looked for as
+  `hd\<folder of the track or car>\<NAME>.TGA`, then `hd\Div\<NAME>.TGA`, then as in 1998. The add-on that fills the folder
+  (made on the player's computer, never shipped) is a later package. Tested with all 846 pictures made 4 x (2 x above 256)
+  by the model 4x-HDCube (own licence of its author: may be passed on unchanged, no rights on the pictures it makes) with
+  Real-ESRGAN ncnn: rock, sand and asphalt gain fine grain, foliage keeps its light; Real-ESRGAN's own model x4plus smoothed
+  leaves away and made trees 10 % darker. Holes stay where the colour key of the original is black; nothing else turns
+  black. Picture memory per race about 250 MB track + 65 MB Div + 45 MB per car (uncompressed); no cost per frame measured
+  (7.61 / 7.64 ms).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

@@ -58,17 +58,63 @@ typedef struct { char key[80]; int id; } texent;
 static texent *g_tex;
 static int g_ntex;
 
+/* the folder "hd" beside the program, if it is there (the HD add-on writes it); empty if not */
+static const char *hd_dir(void)
+{
+    static char d[260];
+    static int known;
+    if (!known) {
+        DWORD at;
+        known = 1;
+        GetModuleFileNameA(NULL, d, sizeof d - 4);
+        if (strrchr(d, '\\'))
+            strcpy(strrchr(d, '\\') + 1, "hd");
+        at = GetFileAttributesA(d);
+        if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY))
+            d[0] = 0;
+    }
+    return d;
+}
+
+static int texture_file(const char *path, int solid)    /* a TGA from anywhere on disk, -1 if not there */
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    uint8_t *b;
+    int id = -1;
+    if (f == NULL)
+        return -1;
+    fseek(f, 0, SEEK_END), n = ftell(f), fseek(f, 0, SEEK_SET);
+    if (n > 0 && (b = malloc((size_t)n)) != NULL) {
+        n2d_image im;
+        if (fread(b, 1, (size_t)n, f) == (size_t)n && n2d_tga(b, (size_t)n, &im)) {
+            id = draw_texture(im.rgba, im.w, im.h, im.keyed && !solid);
+            free(im.rgba);
+        }
+        free(b);
+    }
+    fclose(f);
+    return id;
+}
+
 static int texture_as(const char *dir, const char *name, int solid)   /* <dir>\Textures, then Div\Textures */
 {
     char path[2][160], key[80];
     texent *t;
     int i, id = -1;
-    snprintf(key, sizeof key, "%s|%s%s", dir, name, solid ? "|solid" : "");
+    snprintf(key, sizeof key, "%s|%s%s%s", dir, name, solid ? "|solid" : "", g_set.hdtex && hd_dir()[0] ? "|hd" : "");
     for (i = 0; i < g_ntex; i++)
         if (!_stricmp(g_tex[i].key, key))
             return g_tex[i].id;
     snprintf(path[0], sizeof path[0], "%s\\Textures\\%s.TGA", dir, name);
     snprintf(path[1], sizeof path[1], "Div\\Textures\\%s.TGA", name);
+    if (g_set.hdtex && hd_dir()[0]) {                   /* pictures made larger by the HD add-on, beside the program */
+        char own[2][320];
+        snprintf(own[0], sizeof own[0], "%s\\%s\\%s.TGA", hd_dir(), dir, name);
+        snprintf(own[1], sizeof own[1], "%s\\Div\\%s.TGA", hd_dir(), name);
+        for (i = 0; i < 2 && id < 0; i++)
+            id = texture_file(own[i], solid);
+    }
     for (i = 0; i < 2 && id < 0; i++) {
         size_t n;
         uint8_t *b = n2d_load(path[i], &n);
