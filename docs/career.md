@@ -48,7 +48,12 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   filtered by the buying options: classes 1, 2, 3, 9 and 10 (no car of `AutoDB` has class 10), new, used, price, top speed, power. So the original sells or hires the six
   weapon cars of class 9, too; F1, trucks, monster trucks and karts (4, 6, 7, 8) are only lent for the special races. The opponents get cars of any class but 5
   (`ZuteilAutos`, `Klasse#5`), and the car lists of the quick race leave class 5 out (0x4ddd60). The Funny Car comes only with the cheat MACHTHREE.
-  opeNice2's dealer: classes 1 to 3 and the weapon cars of class 9, every car always new. A weapon car (one at a time, bought or hired) drives only the
+  Used cars of the original (0x48c390 after a race, 0x48f830): an offer grows one race older each time and goes after `Angebotsdauer` (8 unless set); the six
+  rated parts get their damage each from its own band, shuffled (two 0-20 %, then 20-30, 30-40, 40-50, 50-99 %), nitro by lot, kilometres = the used price
+  without them x (1 .. 10) / 50; the price is 90 % of price and tuning - kilometres / 2 - repair (`Kauf%`).
+  opeNice2's dealer: classes 1 to 3 and the weapon cars of class 9, every car new, and the used ones made as above; own: each race a model brings a used one
+  with the chance `Seltenheitswert` / 20 (empty = 5, not rare), at most two of a model, 80 in all; the first look fills the market as after 8 races;
+  a used car keeps its paint. Lines `U` (seed) and `O` (age and the car as in `A`) of `opennice2.car`. A weapon car (one at a time, bought or hired) drives only the
   death match of the special races, in place of the lent one; it takes no part in the championships, the race series or the fox hunts.
 * There is a list of unlocked track variants (0x659488: 12 bytes each, scenario and variant; count +0x960, "all" flag +0x964). Only the track choice of the single race (`IstEinzelRennen`)
   and of the training (`CallingFrom`) asks it (0x5116c1, 0x51183d, check 0x496f10); every other way to that dialog, the calendar included, shows all variants (column `Freischaltung` = "Y").

@@ -799,7 +799,7 @@ static void fame_rows(void)
 /* ---- the career ---- */
 enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */, DO_SELL_WEAPON_CAR = 460 };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
-static int g_dealer[64];
+static int g_dealer[128];                               /* car + 1024 * (used one + 1), 0 = new */
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
 
 static void driver_name(int d, char *out, int size)
@@ -831,18 +831,25 @@ static int car_index(const char *dir)
 }
 int menu_car_index(const char *dir) { return car_index(dir); }
 
-static int price_order(const void *a, const void *b) { return career_price(g_cars[*(const int *)a].dir) - career_price(g_cars[*(const int *)b].dir); }
+static const career_car *deal_used(int e) { return e >> 10 ? career_used(g_cars[e & 1023].dir, (e >> 10) - 1) : NULL; }
+static int deal_price(int e) { return deal_used(e) ? career_used_price(deal_used(e)) : career_price(g_cars[e & 1023].dir); }
+static int price_order(const void *a, const void *b) { return deal_price(*(const int *)a) - deal_price(*(const int *)b); }
 
-static void deals(void)                                  /* what is sold in the chosen class, the cheapest first */
+static void deals(void)                                  /* what is sold in the chosen class, new and used, the cheapest first */
 {
-    int i;
-    for (g_ndeal = i = 0; i < g_ncars && g_ndeal < 64; i++)
-        if (g_cars[i].klass == (g_deal_class < 3 ? g_deal_class + 1 : 9) && career_price(g_cars[i].dir) > 0)
+    static int was = -1;
+    int i, k;
+    for (g_ndeal = i = 0; i < g_ncars && g_ndeal < 128; i++)
+        if (g_cars[i].klass == (g_deal_class < 3 ? g_deal_class + 1 : 9) && career_price(g_cars[i].dir) > 0) {
             g_dealer[g_ndeal++] = i;
+            for (k = 0; k < career_used_count(g_cars[i].dir) && g_ndeal < 128; k++)
+                g_dealer[g_ndeal++] = i + 1024 * (k + 1);
+        }
     qsort(g_dealer, (size_t)g_ndeal, sizeof *g_dealer, price_order);
     g_deal = g_deal < g_ndeal ? g_deal : 0;
-    if (g_ndeal && g_set.car != g_dealer[g_deal])
-        g_set.car = g_dealer[g_deal], g_set.paint = 0;
+    if (g_ndeal && (g_set.car != (g_dealer[g_deal] & 1023) || was != g_dealer[g_deal]))
+        g_set.car = g_dealer[g_deal] & 1023, g_set.paint = deal_used(g_dealer[g_deal]) ? deal_used(g_dealer[g_deal])->paint % menu_paints(g_set.car) : 0;
+    was = g_ndeal ? g_dealer[g_deal] : -1;
 }
 
 void menu_career(void)
@@ -1103,17 +1110,23 @@ static void dealer_rows(void)
     }
     if (g_ndeal) {
         car = g_cars[g_set.car].dir;
+        const career_car *used = deal_used(g_dealer[g_deal]);
         snprintf(label, sizeof label, T("Car %d of %d", "Auto %d von %d"), g_deal + 1, g_ndeal);
-        snprintf(value(label, &g_deal, 0, g_ndeal - 1, 1, MENU_CAR, T("The cheapest first", "Die billigsten zuerst"))->shown, 64, "%.48s", g_cars[g_set.car].title);
-        snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
+        snprintf(value(label, &g_deal, 0, g_ndeal - 1, 1, MENU_CAR, T("The cheapest first, new and used", "Die billigsten zuerst, neu und gebraucht"))->shown, 64, "%.48s", g_cars[g_set.car].title);
+        if (used) {                                      /* as it is: its paint, its kilometres, its damage */
+            info(T("Used", "Gebraucht"), "");
+            snprintf(g_row[g_nrow - 1].shown, 64, T("%d km,  repairs %s $%s", "%d km,  Reparatur %s $%s"), used->km, career_money(a, career_repair_cost(used)), used->nitro ? T(",  nitro", ",  Nitro") : "");
+        } else
+            snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
         info(T("Power, top speed", "Leistung, Spitze"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %d km/h", "%d PS,  %d km/h"), career_fact(car, "Leistung"), career_fact(car, "TopSpeed"));
         info(T("Weight", "Gewicht"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
-        go(T("Buy", "Kaufen"), DO_BUY, career_price(car) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : g_deal_class == 3 ? T("It drives your death matches", "Es f\xe4hrt deine Death Matches") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
-        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_price(car)));
+        go(T("Buy", "Kaufen"), DO_BUY, deal_price(g_dealer[g_deal]) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : g_deal_class == 3 ? T("It drives your death matches", "Es f\xe4hrt deine Death Matches")
+           : used ? T("It becomes your car for this class; the workshop can repair it", "Es wird dein Auto f\xfcr diese Klasse; die Werkstatt kann es reparieren") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, deal_price(g_dealer[g_deal])));
     }
-    if (g_ndeal) {
+    if (g_ndeal && !deal_used(g_dealer[g_deal])) {
         go(T("Hire", "Mieten"), DO_HIRE, T("You pay for each race you drive with it, repairs included; no tuning. Give it back any time", "Du zahlst f\xfcr jedes Rennen damit, Reparatur inklusive; kein Tuning. R\xfc" "ckgabe jederzeit"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(car)));
         go(T("Test drive", "Probefahrt"), DO_TEST, T("Alone on a track chosen by lot, as long as you like", "Allein auf einer ausgelosten Strecke, so lange du willst"));
@@ -1328,6 +1341,8 @@ static void career_do(int what)
     int at = g_car_game.use[g_class];
     if (what == DO_HIRE)
         career_hire(g_cars[g_set.car].dir, g_set.paint);
+    else if (what == DO_BUY && g_ndeal && deal_used(g_dealer[g_deal]))
+        career_buy_used(g_cars[g_set.car].dir, (g_dealer[g_deal] >> 10) - 1);
     else if (what == DO_BUY)
         career_buy(g_cars[g_set.car].dir, g_set.paint);
     else if (what == DO_SELL_WEAPON_CAR)

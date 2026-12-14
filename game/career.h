@@ -36,6 +36,9 @@ typedef struct {
     career_booking book[64];                             /* the newest last */
     int nbook;
     int tally[TALLIES];                                  /* of the whole career */
+    career_car used[80];                                 /* the dealer's used cars (N2_FAHRZEUGMARKT1, at most 80) */
+    int used_age[80], nused, market;                     /* age: races on offer; market: filled once */
+    unsigned seed;
 } career_game;
 typedef struct { char name[40]; int price, ammo, full, rivals; } career_item;      /* ammo: price of one shot; full: how many fit in; rivals: they use it, too */
 typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
@@ -63,6 +66,10 @@ int  career_part_cost(const career_car *c, int part);    /* the next level; 0 = 
 int  career_nitro_cost(const career_car *c);
 /* each returns 1 when done; without enough money Eddi says so */
 int  career_buy(const char *car, int paint);
+int  career_used_count(const char *car);                 /* used ones of this car at the dealer's */
+const career_car *career_used(const char *car, int n);   /* the n-th of them */
+int  career_used_price(const career_car *c);             /* 0x48eed0 with Kauf% 90 */
+int  career_buy_used(const char *car, int n);
 int  career_sell(int car);                               /* a hired one goes back */
 int  career_fee(const char *car);                        /* 1 % of the price: a test drive, or the hire for one race */
 int  career_hire(const char *car, int paint);

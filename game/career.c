@@ -2,6 +2,7 @@
  * opeNice2 - the rules of the championship, see career.h and docs/career.md. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +223,15 @@ void career_save(void)
     fputc('\n', f);
     for (i = 0; i < g->nbook; i++)
         fprintf(f, "B;%d;%d;%d;%s\n", g->book[i].kind, g->book[i].cls, g->book[i].amount, g->book[i].what);
+    if (g->market)
+        fprintf(f, "U;%u\n", g->seed);
+    for (i = 0; i < g->nused; i++) {
+        const career_car *c = &g->used[i];
+        fprintf(f, "O;%d;%s;%d;%d;%d;%d;%d;%d;%d", g->used_age[i], c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->nitro, c->km);
+        for (k = 0; k < 12; k++)
+            fprintf(f, ";%d", c->wear[k]);
+        fputc('\n', f);
+    }
     fputs("E\n", f);
     i = ferror(f);
     if (fclose(f) || i)
@@ -298,6 +308,17 @@ int career_load(const char *file, const char *dir)
             career_booking *b = &g.book[g.nbook];
             good = sscanf(line, "B;%d;%d;%d;%39[^\n]", &b->kind, &b->cls, &b->amount, b->what) >= 3 && in(b->kind, 0, BOOKS - 1) && in(b->cls, 0, 2);
             g.nbook += good;
+        } else if (*line == 'U')
+            good = sscanf(line, "U;%u", &g.seed) == 1 && (g.market = 1) != 0;
+        else if (*line == 'O' && g.nused < 80) {
+            career_car *c = &g.used[g.nused];
+            int *w = c->wear;
+            memset(c, 0, sizeof *c);
+            good = sscanf(line, "O;%d;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.used_age[g.nused], c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2],
+                          &c->part[3], &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11) == 21 && in(g.used_age[g.nused], 0, 8);
+            for (k = 0; k < 12; k++)
+                good = good && in(w[k], 0, 100);
+            g.nused += good;
         } else if (*line == 'E')
             end = d == 8 && cls == 2;
         else
@@ -468,16 +489,19 @@ int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
     return (int)(sum + 0.5);
 }
 
-int career_worth(const career_car *c)                    /* 0x48f040 */
+static int value(const career_car *c, double share)       /* 0x48f040 (Verk% 60) and 0x48eed0 (Kauf% 90) */
 {
     double v = career_price(c->car);
     int k, r;
     for (k = 0; k < PARTS; k++)
         v += part_worth(c, k, c->part[k]);
     v += c->nitro ? career_price(c->car) * 0.010 : 0;
-    r = (int)(v * 0.6) - c->km / 2 - career_repair_cost(c);
+    r = (int)(v * share) - c->km / 2 - career_repair_cost(c);
     return r > 0 && !c->hired ? r : 0;
 }
+
+int career_worth(const career_car *c) { return value(c, 0.6); }
+int career_used_price(const career_car *c) { int r = value(c, 0.9); return r > 1000 ? r : 1000; }
 
 static int pay(int sum, int kind, const char *what)
 {
@@ -500,6 +524,103 @@ int career_buy(const char *car, int paint)
     g->use[cls] = g->ncar++, g_class = cls < 3 ? cls : g_class;
     if (g->money < price / 20)
         eddi_say("geld04");                              /* "a real finance manager" */
+    career_save();
+    return 1;
+}
+
+/* ---- the used cars (N2_FAHRZEUGMARKT1, 0x48c390 and 0x48f830) ---- */
+static int lot(int n)
+{
+    g_car_game.seed = g_car_game.seed * 1664525u + 1013904223u;
+    return (int)((g_car_game.seed >> 8) % (unsigned)n);
+}
+
+static void used_make(const char *car)                   /* 0x48f830 with "used" */
+{
+    static const int lo[6] = {0, 0, 20, 30, 40, 50}, span[6] = {20, 20, 10, 10, 10, 49}, slot[6] = {0, 1, 2, 4, 7, 8};
+    career_game *g = &g_car_game;
+    career_car *c = &g->used[g->nused];
+    int band[6] = {0, 1, 2, 3, 4, 5}, k;
+    memset(c, 0, sizeof *c);
+    snprintf(c->car, sizeof c->car, "%s", car), c->paint = lot(8);
+    for (k = 5; k > 0; k--) {                            /* each part its own band of damage */
+        int j = lot(k + 1), t = band[k];
+        band[k] = band[j], band[j] = t;
+    }
+    for (k = 0; k < 6; k++)
+        c->wear[slot[k]] = lo[band[k]] + span[band[k]] * lot(101) / 100;
+    c->nitro = lot(2);
+    c->km = value(c, 0.9) * (lot(10) + 1) / 50;          /* 0x48fdb4 */
+    g->used_age[g->nused++] = 0;
+}
+
+static void market_step(void)                            /* after a race: offers grow old and go (Angebotsdauer 8), others come by rarity */
+{
+    career_game *g = &g_car_game;
+    int i, k, n = table_rows("AutoDB");
+    for (i = k = 0; i < g->nused; i++)
+        if (++g->used_age[i] <= 8)
+            g->used[k] = g->used[i], g->used_age[k++] = g->used_age[i];
+    g->nused = k;
+    for (i = 0; i < n && g->nused < 80; i++) {
+        char car[32];
+        int rare, have;
+        table_text("AutoDB", i, "InternerAutoname", car, sizeof car);
+        rare = career_fact(car, "Seltenheitswert");      /* 1 very rare .. 5 not rare; empty: not rare (own) */
+        rare = rare >= 1 && rare <= 5 ? rare : 5;
+        if (class_of(car) < 0 || career_price(car) <= 0)
+            continue;
+        have = career_used_count(car);
+        if (have < 2 && lot(20) < rare)                  /* own: the chance of a new offer each race */
+            used_make(car);
+    }
+}
+
+static void market_open(void)                            /* the first look: as if it had been running for a while */
+{
+    int i;
+    if (g_car_game.market)
+        return;
+    g_car_game.market = 1, g_car_game.seed = (unsigned)time(NULL);
+    for (i = 0; i < 8; i++)
+        market_step();
+    career_save();
+}
+
+int career_used_count(const char *car)
+{
+    int i, n = 0;
+    market_open();
+    for (i = 0; i < g_car_game.nused; i++)
+        n += !_stricmp(g_car_game.used[i].car, car);
+    return n;
+}
+
+static int used_at(const char *car, int n)
+{
+    int i;
+    for (i = 0; i < g_car_game.nused; i++)
+        if (!_stricmp(g_car_game.used[i].car, car) && n-- == 0)
+            return i;
+    return -1;
+}
+
+const career_car *career_used(const char *car, int n) { int i = used_at(car, n); return i >= 0 ? &g_car_game.used[i] : NULL; }
+
+int career_buy_used(const char *car, int n)
+{
+    career_game *g = &g_car_game;
+    int i = used_at(car, n), cls = class_of(car), price;
+    if (i < 0 || !in(cls, 0, 3) || (cls == 3 && g->use[3] >= 0) || g->ncar == 16)
+        return 0;
+    price = career_used_price(&g->used[i]);
+    if (!pay(price, BOOK_BUY, car_title(car)))
+        return 0;
+    g->car[g->ncar] = g->used[i];
+    g->use[cls] = g->ncar++, g_class = cls < 3 ? cls : g_class;
+    memmove(&g->used[i], &g->used[i + 1], sizeof *g->used * (size_t)(g->nused - i - 1));
+    memmove(&g->used_age[i], &g->used_age[i + 1], sizeof *g->used_age * (size_t)(g->nused - i - 1));
+    g->nused--;
     career_save();
     return 1;
 }
@@ -898,6 +1019,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     char s[96], a[24];
     int k, p = place[0], won, n = career_left(c), last = 0;
     double pot = career_pot(laps);
+    market_step();
     g_career_nnews = g_career_ended = c->series = 0;
     won = out == 2 ? 0 : (int)(pot * lap_share(lap_points, laps, n));
     g->money += won, book(BOOK_PRIZE, won, career_track_title(c->plan[c->next].dir, c->plan[c->next].level)), tally(p, won, out);
