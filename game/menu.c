@@ -797,7 +797,7 @@ static void fame_rows(void)
 #define DEATH_HELP T("With weapons from 8 s on; laps do not count, the last one who still drives wins", "Waffen ab 8 s; Runden z\xe4hlen nicht, es gewinnt, wer als Letzter noch f\xe4hrt")
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */ };      /* done here, not by the program */
+enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */, DO_SELL_WEAPON_CAR = 460 };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[64];
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
@@ -829,6 +829,7 @@ static int car_index(const char *dir)
             return k;
     return -1;
 }
+int menu_car_index(const char *dir) { return car_index(dir); }
 
 static int price_order(const void *a, const void *b) { return career_price(g_cars[*(const int *)a].dir) - career_price(g_cars[*(const int *)b].dir); }
 
@@ -836,7 +837,7 @@ static void deals(void)                                  /* what is sold in the 
 {
     int i;
     for (g_ndeal = i = 0; i < g_ncars && g_ndeal < 64; i++)
-        if (g_cars[i].klass == g_deal_class + 1 && career_price(g_cars[i].dir) > 0)
+        if (g_cars[i].klass == (g_deal_class < 3 ? g_deal_class + 1 : 9) && career_price(g_cars[i].dir) > 0)
             g_dealer[g_ndeal++] = i;
     qsort(g_dealer, (size_t)g_ndeal, sizeof *g_dealer, price_order);
     g_deal = g_deal < g_ndeal ? g_deal : 0;
@@ -964,7 +965,8 @@ static void career_rows(void)
         if (career_hunt())
             go(T("Special race", "Sonderrennen"), SCREEN_HUNT, T("Fox hunting with your own car; no points, only money", "Fuchsjagd mit deinem eigenen Auto; keine Punkte, nur Geld"));
         else if (career_death())
-            go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a lent, armed car; the last one who still drives wins. No points, only money", "Mit einem bewaffneten Leihwagen; es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld"));
+            go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, career_weapon_car() ? T("With your weapon car; the last one who still drives wins. No points, only money", "Mit deinem Waffen-Auto; es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld")
+               : T("With a lent, armed car (or your own of class 9 from the dealer); the last one who still drives wins. No points, only money", "Mit einem bewaffneten Leihwagen (oder einem eigenen der Klasse 9 vom Autohaus); es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld"));
         else
             go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
@@ -1084,7 +1086,21 @@ static void dealer_rows(void)
     const char *car = "";
     deals();
     money_row();
-    snprintf(value(T("Class", "Klasse"), &g_deal_class, 0, 2, 1, MENU_CAR, T("Premium: most money to win. Bonsai: cheapest cars", "Premium: h\xf6" "chste Preisgelder. Bonsai: billigste Autos"))->shown, 64, "%s", class_name(g_deal_class));
+    snprintf(value(T("Class", "Klasse"), &g_deal_class, 0, 3, 1, MENU_CAR, g_deal_class == 3 ? T("Class 9, made for weapons: only for the death match, in place of a lent car", "Klasse 9, gebaut f\xfcr Waffen: nur f\xfcr das Death Match, statt eines Leihwagens")
+             : T("Premium: most money to win. Bonsai: cheapest cars", "Premium: h\xf6" "chste Preisgelder. Bonsai: billigste Autos"))->shown, 64, "%s", g_deal_class == 3 ? T("Weapon cars", "Waffen-Autos") : class_name(g_deal_class));
+    if (g_deal_class == 3 && career_weapon_car()) {      /* one at a time */
+        const career_car *w = career_weapon_car();
+        int at = car_index(w->car);
+        info(T("Yours", "Deins"), at >= 0 ? g_cars[at].title : w->car);
+        if (w->hired)
+            go(T("Give it back", "Zur\xfc" "ckgeben"), DO_SELL_WEAPON_CAR, T("Costs nothing", "Kostet nichts"));
+        else
+            go(T("Sell it", "Verkaufen"), DO_SELL_WEAPON_CAR, T("Before another one can be bought or hired", "Bevor ein anderes gekauft oder gemietet werden kann"));
+        if (!w->hired)
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_worth(w)));
+        go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+        return;
+    }
     if (g_ndeal) {
         car = g_cars[g_set.car].dir;
         snprintf(label, sizeof label, T("Car %d of %d", "Auto %d von %d"), g_deal + 1, g_ndeal);
@@ -1094,7 +1110,7 @@ static void dealer_rows(void)
         snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %d km/h", "%d PS,  %d km/h"), career_fact(car, "Leistung"), career_fact(car, "TopSpeed"));
         info(T("Weight", "Gewicht"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
-        go(T("Buy", "Kaufen"), DO_BUY, career_price(car) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
+        go(T("Buy", "Kaufen"), DO_BUY, career_price(car) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : g_deal_class == 3 ? T("It drives your death matches", "Es f\xe4hrt deine Death Matches") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_price(car)));
     }
     if (g_ndeal) {
@@ -1314,6 +1330,8 @@ static void career_do(int what)
         career_hire(g_cars[g_set.car].dir, g_set.paint);
     else if (what == DO_BUY)
         career_buy(g_cars[g_set.car].dir, g_set.paint);
+    else if (what == DO_SELL_WEAPON_CAR)
+        career_sell(g_car_game.use[3]);
     else if (what >= DO_ITEM)
         career_arm(what - DO_ITEM);
     else if (what == DO_DROP)
@@ -2156,7 +2174,7 @@ static int choose(void)
     }
     if (r->go >= DO_REPAIR) {
         int was = r->go;
-        if (was == DO_HIRE) {
+        if (was == DO_HIRE || (was == DO_BUY && g_deal_class == 3)) {
             int n = g_car_game.ncar;
             career_do(was);
             return g_car_game.ncar > n ? home() : MENU_NOTHING;

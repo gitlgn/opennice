@@ -183,7 +183,7 @@ void career_save(void)
     snprintf(part, sizeof part, "%s.new", g_file);
     if ((f = fopen(part, "w")) == NULL)
         return;
-    fprintf(f, "G;1;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->skill, g->sponsor, g->keys, g->use[0], g->use[1], g->use[2]);
+    fprintf(f, "G;1;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->skill, g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
     for (i = 0; i < 3; i++) {
         const career_class *c = &g->c[i];
         fprintf(f, "C;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed);
@@ -238,7 +238,7 @@ int career_load(const char *file, const char *dir)
     int cls = -1, d = 0, r = 0, end = 0, good = 1, i, k;
     FILE *f;
     memset(&g_car_game, 0, sizeof g_car_game);
-    g_car_game.races = 8, g.driver = -1;
+    g_car_game.races = 8, g.driver = -1, g.use[3] = -1;
     snprintf(g_file, sizeof g_file, "%s", file);
     g_can = tables_load(dir) && table_rows("SV") && table_rows("AutoDB") && table_rows("EddiDB") && table_rows("Sponsoren") && table_rows("FahrerDB");
     if (!g_can || !file[0] || (f = fopen(file, "r")) == NULL)
@@ -246,7 +246,7 @@ int career_load(const char *file, const char *dir)
     while (good && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         if (*line == 'G')
-            good = sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.skill, &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2]) == 9
+            good = sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.skill, &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 9
                    && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1) && in(g.skill, 0, 100);
         else if (*line == 'C' && ++cls < 3) {
             career_class *c = &g.c[cls];
@@ -304,6 +304,7 @@ int career_load(const char *file, const char *dir)
             good = 0;
     }
     fclose(f);
+    good = good && in(g.use[3], -1, g.ncar - 1);
     for (i = 0; i < 3; i++)
         good = good && in(g.use[i], -1, g.ncar - 1) && g.c[i].next < career_races2(&g.c[i], g.races) && g.c[i].plan[career_races2(&g.c[i], g.races) - 1].dir[0];
     while (good && g.driver < 0) {                       /* a file from before the figures: one that no rival has */
@@ -329,7 +330,11 @@ int career_load(const char *file, const char *dir)
 }
 
 /* ---- a season ---- */
-static int class_of(const char *car) { return career_fact(car, "Klassenzugehoerigkeit") - 1; }       /* 0 .. 2 as here */
+static int class_of(const char *car)                     /* 0 .. 2 as here, 3 the weapon cars of class 9, -1 not for sale */
+{
+    int k = career_fact(car, "Klassenzugehoerigkeit");
+    return k >= 1 && k <= 3 ? k - 1 : k == 9 ? 3 : -1;
+}
 
 int career_drivers(void) { return table_rows("FahrerDB"); }
 void career_about(int d, const char *column, char *out, int size) { table_text("FahrerDB", d, column, out, size); }
@@ -403,9 +408,16 @@ void career_new(int races, int driver, int ko)
     g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->skill = 30, g->sponsor = -1, g->driver = driver;
     for (i = 0; i < 3; i++)
         g->use[i] = -1, g->c[i].ko = ko, season(i);
+    g->use[3] = -1;
     g_class = 0, g_career_nnews = 0;
     career_clip("SpStartMSchaft");
     career_save();
+}
+
+career_car *career_weapon_car(void)
+{
+    int u = g_car_game.use[3];
+    return g_car_game.on && u >= 0 && u < g_car_game.ncar ? &g_car_game.car[u] : NULL;
 }
 
 career_car *career_mine(void)
@@ -481,11 +493,11 @@ int career_buy(const char *car, int paint)
 {
     career_game *g = &g_car_game;
     int cls = class_of(car), price = career_price(car);
-    if (price <= 0 || !in(cls, 0, 2) || g->ncar == 16 || !pay(price, BOOK_BUY, car_title(car)))
+    if (price <= 0 || !in(cls, 0, 3) || (cls == 3 && g->use[3] >= 0) || g->ncar == 16 || !pay(price, BOOK_BUY, car_title(car)))
         return 0;
     memset(&g->car[g->ncar], 0, sizeof *g->car);
     snprintf(g->car[g->ncar].car, sizeof g->car[0].car, "%s", car), g->car[g->ncar].paint = paint;
-    g->use[cls] = g->ncar++, g_class = cls;
+    g->use[cls] = g->ncar++, g_class = cls < 3 ? cls : g_class;
     if (g->money < price / 20)
         eddi_say("geld04");                              /* "a real finance manager" */
     career_save();
@@ -498,7 +510,7 @@ int career_hire(const char *car, int paint)
 {
     career_game *g = &g_car_game;
     int cls = class_of(car);
-    if (career_price(car) <= 0 || !in(cls, 0, 2) || g->ncar == 16)
+    if (career_price(car) <= 0 || !in(cls, 0, 3) || (cls == 3 && g->use[3] >= 0) || g->ncar == 16)
         return 0;
     if (career_fee(car) > g->money) {
         career_answer("keinMoos");
@@ -506,7 +518,7 @@ int career_hire(const char *car, int paint)
     }
     memset(&g->car[g->ncar], 0, sizeof *g->car);
     snprintf(g->car[g->ncar].car, sizeof g->car[0].car, "%s", car), g->car[g->ncar].paint = paint, g->car[g->ncar].hired = 1;
-    g->use[cls] = g->ncar++, g_class = cls;
+    g->use[cls] = g->ncar++, g_class = cls < 3 ? cls : g_class;
     eddi_say("willis04|willis03");
     career_save();
     return 1;
@@ -521,9 +533,10 @@ int career_test(const char *car)
     return 1;
 }
 
-static void hire_due(void)                               /* after a race with a hired car; own rule: the firm repairs it */
+static void hire_due_of(career_car *m);
+static void hire_due(void) { hire_due_of(career_mine()); }
+static void hire_due_of(career_car *m)                   /* after a race with a hired car; own rule: the firm repairs it */
 {
-    career_car *m = career_mine();
     char s[96], a[24];
     int sum;
     if (!m || !m->hired)
@@ -545,9 +558,9 @@ int career_sell(int n)
     if (!g->car[n].hired)
         eddi_say(g->ncar > 1 ? "DivAVIs\\autoweg" : "spiler05");
     memmove(&g->car[n], &g->car[n + 1], sizeof *g->car * (size_t)(g->ncar - n - 1)), g->ncar--;
-    for (i = 0; i < 3; i++)
+    for (i = 0; i < 4; i++)
         g->use[i] = g->use[i] == n ? -1 : g->use[i] - (g->use[i] > n);
-    for (k = 0; k < g->ncar && in(cls, 0, 2) && g->use[cls] < 0; k++)
+    for (k = 0; k < g->ncar && in(cls, 0, 3) && g->use[cls] < 0; k++)
         if (class_of(g->car[k].car) == cls)
             g->use[cls] = k;
     career_save();
@@ -804,6 +817,8 @@ void career_special_done(int p, int points, int laps, int out)
     int klass, won = career_special(name, sizeof name, &klass);
     won = (int)(out == 2 ? 0 : career_death() ? won * part[p - 1] / 34.0 : won * (laps / 3.0) * lap_share(points, laps, 8));
     book(BOOK_SPECIAL, won, name), tally(p, won, out);
+    if (career_death())
+        hire_due_of(career_weapon_car());
     g_car_game.money += won, g_car_game.special = 0, g_career_nnews = g_career_ended = 0;
     snprintf(s, sizeof s, T("%s: place %d, prize money %s $", "%s: Platz %d, Preisgeld %s $"), name, p, career_money(a, won));
     news(s);

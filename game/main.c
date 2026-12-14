@@ -2219,6 +2219,9 @@ static int start_race(void)
         menu_career(), menu_special(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
         if (!career_mine())
             return 0;
+    } else if (g_event == 5 && career_death() && career_weapon_car() && menu_car_index(career_weapon_car()->car) >= 0) {   /* the own weapon car */
+        klass = menu_special(), l = &g_levels[g_set.track];
+        g_set.car = menu_car_index(career_weapon_car()->car), g_set.paint = career_weapon_car()->paint, g_set.old = 0;
     } else if (g_event == 5) {                           /* any car of the class, lent */
         klass = menu_special(), l = &g_levels[g_set.track];
         for (i = k = 0; i < g_ncars; i++)

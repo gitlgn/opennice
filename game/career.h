@@ -25,7 +25,7 @@ typedef struct {
     int best_league;
 } career_class;
 typedef struct {
-    int on, races, money, skill, sponsor, keys, use[3];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none */
+    int on, races, money, skill, sponsor, keys, use[4];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none; [3]: the weapon car (class 9), only for the death match */
     career_class c[3];                                   /* Premium, Classic, Bonsai */
     int ncar;
     career_car car[16];
@@ -81,6 +81,7 @@ void career_offer(int sponsor, career_sponsor *s);       /* amounts for the clas
 int  career_sign(int sponsor);
 int  career_may_sign(void);                              /* without a sponsor, or before the first races of the season */
 career_car *career_mine(void);                           /* the car for the class, NULL = none */
+career_car *career_weapon_car(void);                     /* bought or hired at the dealer's, for the death match; NULL = a lent one */
 int  career_strength(void);
 double career_prize(int league);                         /* factor of the prize money */
 int  career_standing(int driver);                        /* from 1 */

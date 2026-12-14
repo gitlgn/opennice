@@ -39,7 +39,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
 * Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
-* Dealer of the career: the original also sells and hires the six weapon cars of class 9 (for death matches and Shoot Outs) and has used cars that come and go ([career.md](career.md#money)); opeNice2 sells classes 1 to 3, always new, and lends a class 9 car for the death match
+* Dealer of the career: the original has used cars that come and go ([career.md](career.md#money)); opeNice2 sells every car new
 
 ## To be tried by hand
 
@@ -78,6 +78,7 @@ Collected for the release notes; every package adds its own.
 | Career: weapons | only for cars of class 9; their weight counts | for every car; no weight; they sell for 60 % |
 | Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
 | Career: test drive | | alone, as long as you like, without damage |
+| Career: weapon cars | the dealer sells and hires the six cars of class 9 | the same; one at a time, used only in the death match (else a lent one) |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
 | Career: statistics | screens SAISONSTATISTIK, SAISONVERLAUF (with a chart), KONTOAUSZUG, REKORDTABELLE, profiles of the opponents | one screen "Statistics" (whole career, best place per class, races of this season and the one before as lines, the standing after each race as a chart beside it on wide screens) and an account of the last 64 bookings |
 | Fox hunt | | a wrecked fox counts as caught |
