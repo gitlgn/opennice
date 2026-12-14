@@ -84,7 +84,13 @@ draw_field *draw_field_new(const draw_tuft *t, int n);
 void draw_field_free(draw_field *f);
 void draw_field_draw(const draw_field *f, int first, int count, int tex, float far_off);       /* they get smaller towards far_off */
 void draw_grain(int tex);                                /* picture for draw_view.grain: slope in red and green, height in blue */
-void draw_corners(void);                                 /* after everything solid, before the sky */
+void draw_corners(void);
+/* ray tracing (a test): the dark corners from rays against the world's triangles (draw_trace_add between reset and build, once
+ * a track); on = 1 instead of the picture's guess. Cars are not in it */
+void draw_trace(int on);
+void draw_trace_reset(void);
+void draw_trace_add(const draw_vertex *v, int nv);
+int  draw_trace_build(void);                                 /* after everything solid, before the sky */
 /* the scene up to the next draw_finish becomes the picture DRAW_MIRROR for draw_ui (size in window pixels); 0 = failed */
 int  draw_mirror(int w, int h);
 #define DRAW_MIRROR (-2)

@@ -116,6 +116,8 @@ static int by_tex(const void *a, const void *b)
     return x->tex != y->tex ? (x->tex > y->tex) - (x->tex < y->tex) : (x > y) - (x < y);   /* stable */
 }
 
+static int g_tracing;                                    /* tris_mesh gives the world to the rays */
+
 static draw_mesh *tris_mesh(tris *l)
 {
     const tri **o = malloc(sizeof *o * (size_t)(l->n + 1));
@@ -134,6 +136,8 @@ static draw_mesh *tris_mesh(tris *l)
             p[np - 1].count += 3;
         }
         m = draw_mesh_new(v, 3 * l->n, p, np);
+        if (g_tracing)
+            draw_trace_add(v, 3 * l->n);
     }
     free((void *)o);
     free(v);
@@ -387,6 +391,7 @@ static int load_track(const char *track, const char *level)
     }
     printf("%s: %d triangles (%d wound against their normal), %d road points\n", level, t.n, flipped, l->nroad);
     free(ground);
+    draw_trace_reset(), g_tracing = 1;
     g_ground = tris_mesh(&t);
     nature_load(l, track);
     if (g_set.nature)
@@ -411,6 +416,7 @@ static int load_track(const char *track, const char *level)
     }
     printf("%d objects, %d triangles, %d without a mesh file\n", l->nobjects, t.n, missing);
     g_things = tris_mesh(&t);
+    g_tracing = 0, draw_trace_build();
     for (i = 0; i < l->nobi; i++)
         n2d_mesh_free(mesh[i]);
     free(mesh);
@@ -2900,7 +2906,7 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_PICTURE:
-        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm);
+        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm), draw_trace(g_set.trace);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -3715,6 +3721,7 @@ int main(int argc, char **argv)
             g_set.aa = aa >= 8 ? 3 : aa >= 4 ? 2 : aa >= 2 ? 1 : 0;
         } else if (!strcmp(o, "--light")) g_set.shadows = atoi(a) & 3, g_set.corners = atoi(a) >> 2 & 1, g_set.glow = atoi(a) >> 3 & 1;
         else if (!strcmp(o, "--menu")) keys = a;
+        else if (!strcmp(o, "--trace")) g_set.trace = atoi(a);
         else if (!strcmp(o, "--race")) race = atoi(a);
         else if (!strcmp(o, "--arcade")) arcade = atoi(a);
         else if (!strcmp(o, "--event")) g_event = atoi(a) % 8;
@@ -3776,6 +3783,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     draw_paint(g_set.hdr, g_set.gloss);
     draw_light(g_set.shadows, g_set.corners, g_set.glow);
+    draw_trace(g_set.trace);
     draw_motion(g_set.blur, g_set.calm);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);

@@ -436,3 +436,18 @@ Checked: all 61 levels load with the same triangle, road point and object counts
 all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
 settings file in a hidden window; races started, driven by keys, paused, restarted and left there, whole races
 of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surround system, full screen, the folder question.
+
+## Ray tracing (a test, branch `rt-poc`)
+
+Switch "Raytracing (Versuch)" in the picture settings (ini `raytrace`, `--trace 1`), with "Dark corners" on: the dark corners
+come from rays against the world's triangles instead of the guess from the depth picture. Direct3D 11 has no ray tracing of
+its own, so the rays run in a pixel shader (`tps_ao`): 8 rays a pixel at half size, cosine-weighted, 14 units long.
+
+* The triangles of ground and objects (not billboards, figures or cars) are gathered once a track (`draw_trace_add`) and put
+  into a grid over x and z, 16 units a cell (`draw_trace_build`): Austria 4 has 81211 triangles, 601 x 793 cells, built in 16 ms.
+* Measured (1280 x 720, Austria 1): 2.50 ms a picture without, 3.17 ms with the rays.
+* A BVH (binned SAH, leaves of 4, with and without a stack) was tried first: 20 to 68 ms, as each short ray visits 30 to 60
+  nodes. For long rays (reflections, shadows of the sun) a BVH is still the way, but it needs a better traversal (compute
+  shader, wide nodes) or Direct3D 12 with hardware rays.
+* What it shows: a little more shade under roofs and where walls meet the ground, stable when turning (no screen edges).
+  Cars are not in it, so the shade under them is gone.

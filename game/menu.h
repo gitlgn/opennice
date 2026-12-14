@@ -27,6 +27,7 @@ typedef struct {
     int music_off[2], ownmusic;                          /* titles of N.I.C.E. 2 and 1 switched off, one bit each; the player's own folder on */
     int blur, calm;                                      /* motion blur: 0 off, 1 light, 2 strong; calm edges far away */
     int eye;                                             /* the eye gets used to the dark (tunnels) */
+    int trace;                                           /* a test: dark corners by ray tracing */
 } menu_settings;
 extern menu_settings g_set;
 
