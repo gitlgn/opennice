@@ -1546,6 +1546,39 @@ static void surroundings(draw_view *v, double frame)     /* after shadows(), onc
     draw_around_end();
 }
 
+/* hot air (own addition): over the far road of hot tracks by day, and behind the cars */
+static float track_heat(void)
+{
+    static const struct { const char *track; float heat; } hot[] = {{"Arizona", 1}, {"Austral", 1}, {"EGYPT", 1}, {"Hawaii", 0.6f}, {"Korsika", 0.6f}, {"Italien", 0.6f}};
+    const char *t = g_rep ? g_rep->track : g_levels[g_set.track].dir;
+    float day = g_set.weather == DAY ? 1 : g_set.weather == EVENING ? 0.5f : g_set.weather == MORNING ? 0.3f : 0, k = 0.3f;
+    size_t i;
+    for (i = 0; t && i < sizeof hot / sizeof *hot; i++)
+        if (!_strnicmp(t, hot[i].track, strlen(hot[i].track)))
+            k = hot[i].heat;
+    return g_set.heat ? day * k : 0;
+}
+
+static void exhaust_heat(double frame)
+{
+    int i, j;
+    for (i = 0; g_set.heat && !g_mirror && g_rep && i < g_rep->ncars; i++) {
+        const car_model *c = &g_car[i];
+        n2d_pose p = pose_at(i, frame), b = pose_at(i, frame > 1 ? frame - 1 : 0);
+        float at[3], W = c->wide > 1 ? c->wide : 8, speed = 0, d;
+        if (!c->body || (g_live && race_out(i)))
+            continue;
+        for (j = 0; j < 3; j++)
+            d = (p.pos[j] - b.pos[j]) * (float)rate(), speed += d * d;
+        speed = sqrtf(speed);
+        if (speed > 2500)
+            speed = 0;
+        for (j = 0; j < 3; j++)                          /* low behind the car, rising */
+            at[j] = p.pos[j] + (c->back - 0.2f * W) * p.rot[6 + j] + (c->info.radius + 0.5f * W) * p.rot[3 + j];
+        draw_hot(at, 1.6f * W, (0.3f + 0.7f * (p.throttle < 0 ? 0 : p.throttle > 1 ? 1 : p.throttle)) / (1 + speed / 250));
+    }
+}
+
 static void draw_scene(draw_view *v, double frame)
 {
     double now = replay_time(frame);
@@ -1568,6 +1601,8 @@ static void draw_scene(draw_view *v, double frame)
         nature_draw(v, g_set.nature > 1);
     draw_mesh_draw(g_things, NULL);
     draw_cars(v, frame);
+    exhaust_heat(frame);
+    draw_heat(g_mirror ? 0 : track_heat(), (float)fmod(now, 1000));
     shots(v, frame, 1);
     draw_corners();
     draw_sky(g_sky, 30);
@@ -3081,7 +3116,7 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_PICTURE:
-        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm);
+        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -3957,7 +3992,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     draw_paint(g_set.hdr, g_set.gloss);
     draw_light(g_set.shadows, g_set.corners, g_set.glow);
-    draw_motion(g_set.blur, g_set.calm);
+    draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
     load_weapons();

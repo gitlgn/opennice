@@ -48,6 +48,10 @@ typedef struct {
     float calm2[4];              /* x: start again (nothing before), y: longest smear (part of the picture height) */
     float grime[4];              /* cars: x mud (0 .. 1), y wet, z the car's radius */
     float grime_col[4];
+    float heat[4];               /* shimmer: x over the far ground, y time, z hot places, w width / height */
+    float heatz[4];              /* depth of the main picture, as `depth` */
+    float heatcam[4];            /* the height part (world y) of the eye's right, up, ahead */
+    float hot[2 * DRAW_HOT][4];  /* per place: on the picture x, y (0 .. 1), size (part of the height), depth; strength */
     float eyes[4];               /* the eye: x, y how far it follows into the dark / the light this picture, z: start again, w: light of the open air (0 = off) */
 } cbuf;
 
@@ -77,7 +81,10 @@ static float fade = 1;
 static int grain_tex = -1;
 static float eye_open, eye_since; static int eye_ok, eye_at;           /* adapting to the dark */
 static float eye_was[3];
-static ID3D11PixelShader *eye_ps;
+static ID3D11PixelShader *eye_ps, *heat_ps, *heat_ms_ps;
+static int want_heat, nhot;
+static draw_view heat_view;                              /* the eye of the main picture */
+static float heat_far, heat_time;
 static ID3D11VertexShader *grass_vs;
 static int env_tex = -1, ntex, captex, win_w, win_h, ren_w, ren_h, samples;
 static float scale = 1.0f;
@@ -107,7 +114,7 @@ typedef struct { const draw_mesh *m; float now[12], then[12]; } moving;
 static moving move_now[MOVES], move_then[MOVES];
 static int want_blur, want_calm, nmove_now, nmove_then, recording, then_ok, history_ok, history_at, shift_n;
 static float then_viewproj[16], then_eye[3], then_fwd[3];
-static layer eyelevel[2], moves, obj, tiles, history[2], blurred, sharpened;
+static layer eyelevel[2], moves, obj, tiles, history[2], blurred, sharpened, heated;
 static ID3D11Texture2D *obj_depth;
 static ID3D11DepthStencilView *obj_dsv;
 static int obj_w, obj_h;
@@ -133,7 +140,7 @@ static const char hlsl[] =
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
     "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from;\n"
-    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 grime; float4 grime_col; float4 eyes; };\n"
+    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 grime; float4 grime_col; float4 heat; float4 heatz; float4 heatcam; float4 hot[16]; float4 eyes; };\n"
     "Texture2D<float> eye_level : register(t12);\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
@@ -286,6 +293,20 @@ static const char hlsl[] =
     "float3 place(int2 p, int2 size) { p = clamp(p, 0, size - 1);\n"
     "#ifdef MS\n float d = zbuf.Load(p, 0);\n#else\n float d = zbuf.Load(int3(p, 0));\n#endif\n"
     "float z = d <= 0 ? 60000 : depth.y / (d - depth.x); float2 c = (p + 0.5) / size * float2(2, -2) + float2(-1, 1); return float3(c * depth.zw * z, z); }\n"
+    /* hot air: the picture is moved a little, by waves that rise; over the far ground only where the look grazes it */
+    "float hzlin(int2 p, int2 size) { p = clamp(p, 0, size - 1);\n"
+    "#ifdef MS\n float d = zbuf.Load(p, 0);\n#else\n float d = zbuf.Load(int3(p, 0));\n#endif\n"
+    "  return d <= 0 ? 60000 : heatz.y / (d - heatz.x); }\n"
+    "float4 hzps(BO i) : SV_Target { int2 size;\n"
+    "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
+    "  float z = hzlin(int2(i.pos.xy), size), t = heat.y; float2 c = i.uv * float2(2, -2) + float2(-1, 1), q = i.pos.xy / size.y, off = 0;\n"
+    "  float3 dv = normalize(float3(c * heatz.zw, 1)); float dy = dot(dv, heatcam.xyz);\n"
+    "  float far = heat.x * saturate((z - 400) / 2500) * saturate(1 - abs(dy) * 14) * (z > 59000 ? 0.5 : 1);\n"
+    "  if (far > 0.001) off += far * float2(0.3 * sin(q.x * 150 + t * 4 + q.y * 70), sin(q.y * 240 - t * 8 + 2 * sin(q.x * 37 + t * 1.3)));\n"
+    "  for (int k = 0; k < (int)heat.z; k++) { float4 h = hot[2 * k]; float s = hot[2 * k + 1].x; float2 d = (i.uv - h.xy) / h.z; d.x *= heat.w;\n"
+    "    d.y += 0.6; d.y *= d.y < 0 ? 0.55 : 1.6; float w = s * exp(-dot(d, d) * 2.5) * (z > h.w * 0.9 ? 1 : 0);\n"
+    "    if (w > 0.002) off += w * float2(0.5 * sin(q.x * 330 + t * 11), sin(q.y * 420 + t * 23 + sin(q.x * 90) * 2)) * 2; }\n"
+    "  return tex.SampleLevel(smp, i.uv + off * float2(1.5 / size.x, 1.5 / size.y), 0); }\n"
     "float2 aps(BO i) : SV_Target { int2 size;\n"
     "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
     "  int2 at = int2(i.pos.xy) * 2; float3 p = place(at, size); if (p.z > 1500) return float2(1, p.z);\n"
@@ -851,9 +872,9 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     ui_vs = make_vs("uvs", 0);
     ui_ps = make_ps("ups");
     cast_ps = make_ps("cps");
-    corner_ps = make_ps("aps"), corner_put_ps = make_ps("pps");
+    corner_ps = make_ps("aps"), corner_put_ps = make_ps("pps"), heat_ps = make_ps("hzps");
     defines = many;
-    corner_ms_ps = make_ps("aps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
+    corner_ms_ps = make_ps("aps"), heat_ms_ps = make_ps("hzps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
     air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
     motion_ms_ps = make_ps("xps");
     if (samples > 1)
@@ -1336,6 +1357,8 @@ void draw_begin(const draw_view *v)
     if (!roof_ready)
         cbv.rain[1] = 0;
     cbv.depth[0] = za, cbv.depth[1] = zb, cbv.depth[2] = 1 / tx, cbv.depth[3] = 1 / ty;
+    if (into == &whole)                                  /* the shimmer needs the main picture's depth after the mirror */
+        heat_view = *v, memcpy(cbv.heatz, cbv.depth, 16), cbv.heatcam[0] = v->right[1], cbv.heatcam[1] = v->up[1], cbv.heatcam[2] = v->fwd[1];
     memcpy(cbv.sky, v->sky, 12), cbv.flags[3] = (float)v->night;
     for (i = 0; i < v->nlamps; i++) {
         memcpy(cbv.lamp[i].pos, v->lamp[i].pos, 12), memcpy(cbv.lamp[i].right, v->lamp[i].right, 12);
@@ -1751,6 +1774,48 @@ static int make_glow(ID3D11ShaderResourceView *src)      /* into glows[0] */
     return 1;
 }
 
+void draw_heat_set(int on) { want_heat = on; }
+
+void draw_heat(float ground, float time)
+{
+    heat_far = ground, heat_time = time;
+}
+
+void draw_hot(const float pos[3], float size, float strength)   /* a place of hot air in the main picture */
+{
+    const draw_view *v = &heat_view;
+    float r[3], z, x, y, ty = v->tan_y > 0 ? v->tan_y : 1, tx = ty * whole.w / (whole.h > 0 ? whole.h : 1);
+    int k;
+    if (!want_heat || into != &whole || nhot >= DRAW_HOT || strength <= 0)
+        return;
+    for (k = 0; k < 3; k++)
+        r[k] = pos[k] - v->eye[k];
+    z = r[0] * v->fwd[0] + r[1] * v->fwd[1] + r[2] * v->fwd[2];
+    if (z < v->znear * 2)
+        return;
+    x = (r[0] * v->right[0] + r[1] * v->right[1] + r[2] * v->right[2]) / (z * tx);
+    y = (r[0] * v->up[0] + r[1] * v->up[1] + r[2] * v->up[2]) / (z * ty);
+    if (fabsf(x) > 1.5f || fabsf(y) > 1.5f)
+        return;
+    cbv.hot[2 * nhot][0] = x * 0.5f + 0.5f, cbv.hot[2 * nhot][1] = 0.5f - y * 0.5f, cbv.hot[2 * nhot][2] = size / (z * ty * 2), cbv.hot[2 * nhot][3] = z;
+    cbv.hot[2 * nhot + 1][0] = strength;
+    nhot++;
+}
+
+static ID3D11ShaderResourceView *heat_pass(ID3D11ShaderResourceView *src)
+{
+    ID3D11ShaderResourceView *none = NULL;
+    if (!want_heat || (heat_far <= 0 && !nhot) || !whole.depth_srv || !heat_ps || !heat_ms_ps || !make_layer(&heated, whole.w, whole.h, MOTION_FORMAT))
+        return src;
+    cbv.heat[0] = heat_far, cbv.heat[1] = heat_time, cbv.heat[2] = (float)nhot, cbv.heat[3] = (float)whole.w / (whole.h > 0 ? whole.h : 1);
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &whole.depth_srv);
+    whole_picture(heated.rtv, heated.w, heated.h, samples > 1 ? heat_ms_ps : heat_ps, NULL, src);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
+    return heated.srv;
+}
+
 void draw_finish(void)
 {
     D3D11_VIEWPORT vp = {0, 0, (float)win_w, (float)win_h, 0, 1};
@@ -1767,6 +1832,7 @@ void draw_finish(void)
         if (want_blur)
             src = blur_pass(src);
     }
+    src = heat_pass(src), nhot = 0;
     if (recording) {                                     /* for the next picture */
         memcpy(then_viewproj, cbv.unshifted, sizeof then_viewproj);
         memcpy(move_then, move_now, sizeof *move_now * (size_t)nmove_now);

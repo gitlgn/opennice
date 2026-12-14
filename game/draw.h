@@ -67,6 +67,10 @@ void draw_paint(int hdr, int gloss);
  * of a pixel each time and mixed with the ones before (edges and fine things far away stop flickering), keyed pictures keep
  * their leaves far away. Both follow cars by what draw_mesh_draw was given in the frame before */
 void draw_motion(int blur, int calm);
+enum { DRAW_HOT = 8 };
+void draw_heat_set(int on);                              /* hot air shimmers */
+void draw_heat(float ground, float time);                  /* this picture: strength over the far ground (0 .. 1), seconds */
+void draw_hot(const float pos[3], float size, float strength);         /* main picture: hot air there (exhausts) */
 /* after the shadow maps, before draw_begin: the picture all around a place, for paint and windows. Draw the scene for each
  * face 0 .. 5 that returns 1, then call draw_around_end; gone with draw_around(v, NULL, 0) */
 int  draw_around(const draw_view *v, const float at[3], int face);

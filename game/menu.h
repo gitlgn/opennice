@@ -29,6 +29,7 @@ typedef struct {
     int eye;                                             /* the eye gets used to the dark (tunnels) */
     int grime;                                           /* mud off the road and rain on the cars */
     int spray;                                           /* water thrown up behind the wheels in the rain */
+    int heat;                                            /* hot air shimmers over the road and behind the cars */
 } menu_settings;
 extern menu_settings g_set;
 

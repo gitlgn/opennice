@@ -290,6 +290,12 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   car) and no face looking down is within 400 units above it (tunnels, overhanging rocks): cars in the air stay dry. The
   test is kept per car and step. In an Arizona replay car 0 had no contact in about 15 % of the steps: jumps, the tunnel
   and the overhangs. Cost within the measuring noise (6.02 / 6.11 ms).
+* Heat shimmer (setting `heat`, own): a pass after the motion blur moves the picture by at most 1.5 pixels with rising
+  waves. Over the ground: by the depth from 400 to 2900 units, only where the look runs within about 4 degrees of level,
+  by day 1, evening 0.5, morning 0.3, other weather none; Arizona, Australia, Egypt 1, Hawaii, Corsica, Italy 0.6, the
+  other tracks 0.3. Behind every car a place of hot air (up to 8, main picture only, not in the mirror), low behind the
+  rear, 1.6 half widths big, (0.3 + 0.7 throttle) / (1 + speed / 250); it moves what lies behind it. The main picture's
+  depth and eye are kept apart from the mirror's. Cost about 0.04 ms (5.32 / 5.36 ms).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),
