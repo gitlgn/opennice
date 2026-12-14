@@ -300,6 +300,24 @@ Own additions under the setting `nature` (0 as in 1998, 1, 2 grass twice as dens
   always the same ones. Drawn in patches of 400 units up to 800 (1500) units away, smaller towards the end; not in the mirror, not in the paint, no shadows of its own.
 * Cost at 2560x1440: 0.1 to 0.3 ms.
 
+## Motion and calm edges
+
+Own additions; settings `motionblur` (0 off, 1 light, 2 strong) and `calmedges` (0, 1). With both off the picture is as before.
+
+* Way of every pixel (`draw_finish`, render size): the world from the depth and the eye's view before; cars and wheels (everything `draw_mesh_draw`
+  got with a matrix) draw their own way with the matrix of the picture before (the n-th draw of a mesh is the n-th one before). A cut (more than
+  0.25 s, the eye jumps or turns by more than 37 degrees) starts again.
+* Calm edges: each picture is shifted by a fraction of a pixel (8 places, Halton 2, 3) and mixed with the ones before, followed along their way
+  (Catmull-Rom), kept within what this picture shows around the pixel (colour box of 3 x 3, one standard deviation); the new picture counts
+  10 %, more the faster things move (half at 13 pixels). What moves is sharpened again for the eye only (contrast adaptive, never fed back).
+  Keyed pictures keep their leaves far away (alpha raised by a quarter per smaller copy). Thin far things (wires, rails, needles) stop
+  breaking into dashes. Measured against 16 samples per pixel the single picture is a little further off than with multisampling alone (softer
+  textures in motion); rain streaks get fainter.
+* Motion blur after McGuire et al. 2012: longest way per 16 x 16 tile, 12 looks along the longest way around; in front smears over, behind
+  shows through. Exposure light a 240th, strong a 90th of a second, at most 1.5 % / 4 % of the picture height. The followed car stays sharp.
+* `--lead N` draws N pictures 1/60 s apart before `--shot` (time goes on with `--bench`).
+* Cost at 2560x1440 (replay, chase view): calm edges 0.3 ms, motion blur 0.6 ms, both 0.75 ms (6.0 ms without).
+
 ## Rain, smoke and the sun
 
 Own additions; settings `wetroad` and `lensflares`.

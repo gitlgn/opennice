@@ -41,6 +41,11 @@ typedef struct {
     float flash[2 * DRAW_FLASHES][4];    /* place, 1 / reach squared; rgb */
     float wind[4];               /* time, strength, fine surfaces on, how far grass is seen */
     float from[4];               /* x: the first tuft (SV_VertexID starts at 0 whatever Draw is told) */
+    float before[16];            /* viewproj of the picture before, without its shift */
+    float unshifted[16];         /* this one's viewproj without the shift */
+    float world_before[16];      /* of the mesh in the picture before */
+    float calm[4];               /* xy: shift of this picture (-1 .. 1 units); z: motion -> blur; w: keyed pictures keep their leaves far away */
+    float calm2[4];              /* x: start again (nothing before), y: longest smear (part of the picture height) */
 } cbuf;
 
 static ID3D11Device *dev;
@@ -90,6 +95,18 @@ static int want_hdr, want_gloss, around_size, around_ready;
 static ID3D11Texture2D *around_tex, *around_depth;
 static ID3D11ShaderResourceView *around_srv;
 #define SCENE_FORMAT (want_hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM)
+/* motion blur and calm edges (draw_motion) */
+#define MOVES 512
+typedef struct { const draw_mesh *m; float now[12], then[12]; } moving;
+static moving move_now[MOVES], move_then[MOVES];
+static int want_blur, want_calm, nmove_now, nmove_then, recording, then_ok, history_ok, history_at, shift_n;
+static float then_viewproj[16], then_eye[3], then_fwd[3];
+static layer moves, obj, tiles, history[2], blurred, sharpened;
+static ID3D11Texture2D *obj_depth;
+static ID3D11DepthStencilView *obj_dsv;
+static int obj_w, obj_h;
+static ID3D11VertexShader *move_vs;
+static ID3D11PixelShader *move_ps, *motion_ps, *motion_ms_ps, *calm_ps, *tile_ps, *blur_ps, *sharpen_ps;
 static uint8_t *tex_holes;            /* per texture: has transparent texels */
 static cbuf cbv;
 static char err[512];
@@ -106,7 +123,8 @@ static const char hlsl[] =
     "cbuffer C : register(b0) { row_major float4x4 viewproj; row_major float4x4 world;\n"
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
-    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from; };\n"
+    "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from;\n"
+    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; };\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
     "TextureCube<float3> around_car : register(t6); Texture2D grain : register(t7);\n"
@@ -176,7 +194,7 @@ static const char hlsl[] =
     "float clear_air(float3 p) { float f = 1 - saturate((distance(p, eye.xyz) - 15) * fog.w); return f * f * f; }\n"
     "float4 shade(VO i, bool holes) { float4 c = float4(i.col, 1);\n"
     "  if (flags.x > 0.5) c = tex.Sample(smp, i.uv);\n"
-    "  if (holes) {\n"
+    "  if (holes) { if (calm.w > 0.5) c.a = saturate(c.a * (1 + 0.25 * clamp(tex.CalculateLevelOfDetail(smp, i.uv), 0, 6)));\n"
     "    c.a = saturate((c.a - 0.5) / max(fwidth(c.a), 0.0001) + 0.5); clip(c.a - 0.02); }\n"
     "  if (flags.y > 0.5) { c.rgb = lerp(fog.rgb, c.rgb * sky.rgb, clear_air(eye.xyz + normalize(i.w - eye.xyz) * 3000));\n"
     "    if (look.x > 0.5 && flags.w < 0.5) { float m = saturate((max(c.r, max(c.g, c.b)) - 0.6) * 2.5); c.rgb *= 1 + 0.5 * m * m; } return c; }\n"
@@ -336,7 +354,71 @@ static const char hlsl[] =
     "VO fvs(VI i) { VO o = (VO)0; o.pos = float4(i.pos.xy, 0, 1); o.uv = i.uv; o.col = i.col; float open = 0;\n"
     "  for (int y = 0; y < 6; y++) for (int x = 0; x < 6; x++) open += seen(star.xy + (float2(x, y) / 2.5 - 1) * star.zw) > 59000;\n"
     "  o.m = float4(i.m.x * open / 36, 1, 0, 0); return o; }\n"
-    "float4 fps(VO i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(t.rgb * t.a * i.col * i.m.x, 0); }\n";
+    "float4 fps(VO i) : SV_Target { float4 t = tex.Sample(smp, i.uv); return float4(t.rgb * t.a * i.col * i.m.x, 0); }\n"
+    /* motion: what moves itself (cars, wheels) draws its way since the picture before and its distance; the rest moved with the eye */
+    "struct MO { float4 pos : SV_Position; float4 a : A; float4 b : B; };\n"
+    "MO mvs(VI i) { MO o; o.pos = mul(mul(float4(i.pos, 1), world), unshifted); o.a = o.pos; o.b = mul(mul(float4(i.pos, 1), world_before), before); return o; }\n"
+    "float4 mops(MO i) : SV_Target { float2 t = i.b.w > 0.01 ? i.b.xy / i.b.w : i.a.xy / i.a.w; return float4((i.a.xy / i.a.w - t) * float2(0.5, -0.5), i.a.w, 1); }\n"
+    "Texture2D<float4> moves : register(t9); Texture2D hist : register(t10); Texture2D<float4> tiles : register(t11);\n"
+    /* per pixel: way on the screen since the picture before (0 .. 1 units of the picture) and distance */
+    "float4 xps(BO i) : SV_Target { int2 p = int2(i.pos.xy), size;\n"
+    "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count); float d = zbuf.Load(p, 0);\n#else\n zbuf.GetDimensions(size.x, size.y); float d = zbuf.Load(int3(p, 0));\n#endif\n"
+    "  float2 c = (p + 0.5) / size * float2(2, -2) + float2(-1, 1) - calm.xy; float z = d <= 0 ? 60000 : depth.y / (d - depth.x);\n"
+    "  float3 way = ray[0].xyz * c.x * depth.z + ray[1].xyz * c.y * depth.w + ray[2].xyz;\n"
+    "  float4 b = d <= 0 ? mul(float4(way, 0), before) : mul(float4(eye.xyz + way * z, 1), before);\n"
+    "  float2 mo = b.w > 0.01 ? (c - b.xy / b.w) * float2(0.5, -0.5) : 0; float4 o = tex.Load(int3(p, 0));\n"
+    "  if (o.z > 0 && abs(o.z - z) < 0.03 * z + 0.5) mo = o.xy;\n"
+    "  return float4(mo, z, 0); }\n"
+    /* calm edges: this picture mixed with the ones before, followed along their way; what the before holds is kept within what
+     * this picture shows around the pixel (no trails). Mixed in a squeezed light, so that single bright points do not flicker */
+    "float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }\n"
+    "float3 rgb(float3 y) { return float3(y.x + y.y - y.z, y.x + y.z, y.x - y.y - y.z); }\n"
+    "float3 squeeze(float3 c) { return c / (1 + max(c.r, max(c.g, c.b))); }\n"
+    "float3 unsqueeze(float3 c) { return c / max(1 - max(c.r, max(c.g, c.b)), 0.001); }\n"
+    "float3 cubic(float2 uv, float2 size) { float2 p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;\n"
+    "  float2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);\n"
+    "  float2 w12 = w1 + w2, t0 = (c - 1) / size, t3 = (c + 2) / size, t12 = (c + w2 / w12) / size;\n"
+    "  float3 s = hist.SampleLevel(smp, float2(t12.x, t0.y), 0).rgb * (w12.x * w0.y) + hist.SampleLevel(smp, float2(t0.x, t12.y), 0).rgb * (w0.x * w12.y)\n"
+    "    + hist.SampleLevel(smp, t12, 0).rgb * (w12.x * w12.y) + hist.SampleLevel(smp, float2(t3.x, t12.y), 0).rgb * (w3.x * w12.y) + hist.SampleLevel(smp, float2(t12.x, t3.y), 0).rgb * (w12.x * w3.y);\n"
+    "  return max(s / (w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y), 0); }\n"
+    "float4 tps(BO i) : SV_Target { int2 p = int2(i.pos.xy), size; tex.GetDimensions(size.x, size.y);\n"
+    "  float3 m1 = 0, m2 = 0, mid = 0; float near = 1e9; float2 mo = 0;\n"
+    "  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int2 q = clamp(p + int2(x, y), 0, size - 1);\n"
+    "    float3 c = ycc(squeeze(tex.Load(int3(q, 0)).rgb)); m1 += c; m2 += c * c; if (x == 0 && y == 0) mid = c;\n"
+    "    float4 v = moves.Load(int3(q, 0)); if (v.z < near) near = v.z, mo = v.xy; }\n"
+    "  float2 back = (p + 0.5) / size - mo; if (calm2.x > 0.5 || any(back < 0) || any(back > 1)) return float4(unsqueeze(rgb(mid)), 1);\n"
+    "  m1 /= 9; float3 sd = sqrt(max(m2 / 9 - m1 * m1, 0)), h = ycc(squeeze(cubic(back, size))), d = h - m1, u = abs(d) / (sd + 0.0002);\n"
+    "  float k = max(u.x, max(u.y, u.z)); if (k > 1) h = m1 + d / k;\n"
+    "  float a = clamp(0.1 + 0.03 * length(mo * size), 0.1, 0.5);\n"
+    "  return float4(unsqueeze(rgb(lerp(h, mid, a))), 1); }\n"
+    /* following the pictures before softens what moves: sharpened again for the eye only, more where the contrast is low
+     * (after AMD's contrast adaptive sharpening) */
+    "float3 near_px(int2 p, int2 size) { return squeeze(tex.Load(int3(clamp(p, 0, size - 1), 0)).rgb); }\n"
+    "float4 shps(BO i) : SV_Target { int2 p = int2(i.pos.xy), size; tex.GetDimensions(size.x, size.y);\n"
+    "  float3 c = near_px(p, size), n = near_px(p + int2(0, -1), size), s = near_px(p + int2(0, 1), size), w = near_px(p + int2(-1, 0), size), e = near_px(p + int2(1, 0), size);\n"
+    "  float3 lo = min(c, min(min(n, s), min(w, e))), hi = max(c, max(max(n, s), max(w, e)));\n"
+    "  float3 k = -sqrt(saturate(min(lo, 1 - hi) / max(hi, 0.0001))) * 0.12 * saturate(length(moves.Load(int3(p, 0)).xy * size) / 6);\n"
+    "  return float4(unsqueeze(saturate((c + (n + s + w + e) * k) / (1 + 4 * k))), 1); }\n"
+    /* motion blur after McGuire et al. 2012: the longest way in each 16 x 16 tile, then along the longest way around the pixel
+     * what lies in front smears over it and what is behind shows where the pixel's own thing smears away */
+    "float4 kps(BO i) : SV_Target { int2 size; moves.GetDimensions(size.x, size.y); int2 at = int2(i.pos.xy) * 16; float2 best = 0; float bl = 0;\n"
+    "  for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { float2 v = moves.Load(int3(min(at + int2(x, y), size - 1), 0)).xy * size; float l = dot(v, v);\n"
+    "    if (l > bl) bl = l, best = v; }\n"
+    "  return float4(best, 0, 0); }\n"
+    "float4 zps(BO i) : SV_Target { int2 p = int2(i.pos.xy), size, ts; tex.GetDimensions(size.x, size.y); tiles.GetDimensions(ts.x, ts.y);\n"
+    "  float k = calm.z, top = calm2.y * size.y, ln = 0; float2 vn = 0; int2 t = p / 16;\n"
+    "  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float2 v = tiles.Load(int3(clamp(t + int2(x, y), 0, ts - 1), 0)).xy * k; float l = dot(v, v); if (l > ln) ln = l, vn = v; }\n"
+    "  float3 c0 = tex.Load(int3(p, 0)).rgb; ln = sqrt(ln); if (ln < 0.5) return float4(c0, 1);\n"
+    "  if (ln > top) vn *= top / ln, ln = top;\n"
+    "  float4 m0 = moves.Load(int3(p, 0)); float lc = min(length(m0.xy * size) * k, top), zc = m0.z, soft = 0.05 * zc + 1, wsum = 1 / max(lc, 1); float3 sum = c0 * wsum;\n"
+    "  float j = hash(i.pos.xy) - 0.5;\n"
+    "  for (int s = 0; s < 12; s++) { float f = (s + 0.5 + j) / 12 - 0.5; float2 q = p + 0.5 + vn * f; int2 qi = clamp(int2(q), 0, size - 1);\n"
+    "    float4 ms = moves.Load(int3(qi, 0)); float ls = min(length(ms.xy * size) * k, top), far = abs(f) * ln;\n"
+    "    float fg = saturate(1 - (ms.z - zc) / soft), bg = saturate(1 - (zc - ms.z) / soft);\n"
+    "    float w = fg * saturate(1 - far / max(ls, 1)) + bg * saturate(1 - far / max(lc, 1))\n"
+    "      + 2 * (1 - smoothstep(0.95 * ls, 1.05 * ls, far)) * (1 - smoothstep(0.95 * lc, 1.05 * lc, far));\n"
+    "    sum += tex.SampleLevel(smp, q / size, 0).rgb * w, wsum += w; }\n"
+    "  return float4(sum / wsum, 1); }\n";
 
 static const D3D_SHADER_MACRO many[] = {{"MS", "1"}, {NULL, NULL}}, *defines;
 static ID3DBlob *compile(const char *entry, const char *target)
@@ -591,6 +673,10 @@ static void drop_targets(void)
     int i;
     drop_layer(&corner);
     drop_layer(&airs);
+    drop_layer(&moves), drop_layer(&obj), drop_layer(&tiles), drop_layer(&history[0]), drop_layer(&history[1]), drop_layer(&blurred), drop_layer(&sharpened);
+    REL(obj_dsv);
+    REL(obj_depth);
+    obj_w = obj_h = history_ok = 0;
     for (i = 0; i < GLOWS; i++)
         drop_layer(&glows[i]);
     if (ctx)
@@ -734,7 +820,12 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     defines = many;
     corner_ms_ps = make_ps("aps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
     air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
+    motion_ms_ps = make_ps("xps");
     defines = NULL;
+    motion_ps = make_ps("xps"), move_vs = make_vs("mvs", 0), move_ps = make_ps("mops");
+    calm_ps = make_ps("tps"), tile_ps = make_ps("kps"), blur_ps = make_ps("zps"), sharpen_ps = make_ps("shps");
+    if (!motion_ps || !motion_ms_ps || !move_vs || !move_ps || !calm_ps || !sharpen_ps || !tile_ps || !blur_ps)
+        return err[0] ? 0 : fail("shader creation", E_FAIL);
     grass_vs = make_vs("gvs", 0);
     if (!grass_vs)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
@@ -759,6 +850,14 @@ void draw_quit(void)
     drop_around();
     drop_maps();
     REL(cast_ps);
+    REL(motion_ps);
+    REL(motion_ms_ps);
+    REL(move_vs);
+    REL(move_ps);
+    REL(calm_ps);
+    REL(tile_ps);
+    REL(blur_ps);
+    REL(sharpen_ps);
     REL(wet_ps);
     REL(wet_ms_ps);
     REL(air_ps);
@@ -929,6 +1028,12 @@ void draw_paint(int hdr, int gloss)
     want_hdr = hdr;
     if (dev)
         make_targets();
+}
+
+void draw_motion(int blur, int calm)
+{
+    want_blur = blur < 0 ? 0 : blur > 2 ? 2 : blur, want_calm = calm != 0;
+    then_ok = history_ok = 0;
 }
 
 static void cast_to(ID3D11DepthStencilView *z, int size, const float *from)      /* cbv.viewproj is set */
@@ -1127,6 +1232,34 @@ void draw_begin(const draw_view *v)
         r += v->eye[i] * v->right[i], u += v->eye[i] * v->up[i], w += v->eye[i] * v->fwd[i];
     }
     m[12] = -r * tx, m[13] = -u * ty, m[14] = -w * za + zb, m[15] = -w;
+    cbv.calm[0] = cbv.calm[1] = cbv.calm[2] = 0, cbv.calm[3] = (float)want_calm;
+    recording = 0;
+    if (into == &whole && (want_blur || want_calm)) {    /* the picture before: was it a cut? */
+        static const float h2[8] = {0.5f, 0.25f, 0.75f, 0.125f, 0.625f, 0.375f, 0.875f, 0.0625f};
+        static const float h3[8] = {1 / 3.0f, 2 / 3.0f, 1 / 9.0f, 4 / 9.0f, 7 / 9.0f, 2 / 9.0f, 5 / 9.0f, 8 / 9.0f};
+        float jump = 0, turn = 0, jx, jy;
+        for (i = 0; i < 3; i++)
+            jump += (v->eye[i] - then_eye[i]) * (v->eye[i] - then_eye[i]), turn += v->fwd[i] * then_fwd[i];
+        memcpy(cbv.unshifted, m, sizeof cbv.unshifted);
+        if (!then_ok || v->since <= 0 || v->since > 0.25f || sqrtf(jump) > 30 + 3000 * v->since || turn < 0.8f) {
+            memcpy(cbv.before, m, sizeof cbv.before);
+            nmove_then = 0, history_ok = 0;
+        } else {
+            memcpy(cbv.before, then_viewproj, sizeof cbv.before);
+            if (want_blur)                               /* exposure: light a 240th of a second, strong a 90th */
+                cbv.calm[2] = fminf((want_blur > 1 ? 1 / 90.0f : 1 / 240.0f) / v->since, 4);
+            cbv.calm2[1] = want_blur > 1 ? 0.04f : 0.015f;
+        }
+        memcpy(then_eye, v->eye, 12), memcpy(then_fwd, v->fwd, 12);
+        if (want_calm && history_ok) {                   /* 8 places within the pixel, spread evenly (Halton 2, 3); not after a cut */
+            jx = (h2[shift_n & 7] - 0.5f) * 2 / into->w, jy = (h3[shift_n & 7] - 0.5f) * 2 / into->h;
+            shift_n++;
+            for (i = 0; i < 4; i++)
+                m[4 * i + 0] += jx * m[4 * i + 3], m[4 * i + 1] += jy * m[4 * i + 3];
+            cbv.calm[0] = jx, cbv.calm[1] = jy;
+        }
+        recording = 1, nmove_now = 0;
+    }
     cbv.flags[2] = env_tex >= 0 ? 1.0f : 0.0f;
     if (env_tex >= 0)
         ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &tex_srv[env_tex]);
@@ -1214,8 +1347,23 @@ static void draw_parts(const draw_mesh *m, const float w[12], int sky)
 
 void draw_mesh_draw(const draw_mesh *m, const float world[12])
 {
-    if (m)
-        draw_parts(m, world, 0);
+    if (!m)
+        return;
+    if (recording && world && !casting && into == &whole && nmove_now < MOVES) {      /* moves itself: where was it before? */
+        moving *d = &move_now[nmove_now];
+        int i, seen = 0;
+        for (i = 0; i < nmove_now; i++)                  /* the same mesh again (wheels): the n-th one is the n-th one before */
+            seen += move_now[i].m == m;
+        d->m = m;
+        memcpy(d->now, world, sizeof d->now), memcpy(d->then, world, sizeof d->then);
+        for (i = 0; i < nmove_then; i++)
+            if (move_then[i].m == m && seen-- == 0) {
+                memcpy(d->then, move_then[i].now, sizeof d->then);
+                break;
+            }
+        nmove_now++;
+    }
+    draw_parts(m, world, 0);
 }
 
 void draw_fade(float a)
@@ -1419,7 +1567,98 @@ void draw_lens(const draw_view *v, const float at[3], const draw_vertex *q, int 
     ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);
 }
 
-static int make_glow(void)                               /* from whole.srv into glows[0] */
+#define MOTION_FORMAT DXGI_FORMAT_R16G16B16A16_FLOAT
+static int motion_pass(void)                             /* the way of every pixel since the picture before: moves */
+{
+    ID3D11ShaderResourceView *none = NULL;
+    UINT stride = sizeof(draw_vertex), off = 0;
+    D3D11_VIEWPORT vp = {0, 0, (float)whole.w, (float)whole.h, 0, 1};
+    float clear[4] = {0};
+    int i, k, j;
+    if (!whole.depth_srv || !make_layer(&moves, whole.w, whole.h, MOTION_FORMAT) || !make_layer(&obj, whole.w, whole.h, MOTION_FORMAT))
+        return 0;
+    if (obj_w != whole.w || obj_h != whole.h) {
+        D3D11_TEXTURE2D_DESC d = {0};
+        REL(obj_dsv);
+        REL(obj_depth);
+        d.Width = (UINT)whole.w, d.Height = (UINT)whole.h, d.MipLevels = d.ArraySize = 1, d.SampleDesc.Count = 1;
+        d.Format = DXGI_FORMAT_D32_FLOAT, d.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        if (FAILED(ID3D11Device_CreateTexture2D(dev, &d, NULL, &obj_depth)) || FAILED(ID3D11Device_CreateDepthStencilView(dev, (ID3D11Resource *)obj_depth, NULL, &obj_dsv)))
+            return 0;
+        obj_w = whole.w, obj_h = whole.h;
+    }
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &obj.rtv, obj_dsv);
+    ID3D11DeviceContext_ClearRenderTargetView(ctx, obj.rtv, clear);
+    ID3D11DeviceContext_ClearDepthStencilView(ctx, obj_dsv, D3D11_CLEAR_DEPTH, 0.0f, 0);
+    if (nmove_now) {                                     /* cars and wheels: their own way */
+        ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
+        ID3D11DeviceContext_IASetInputLayout(ctx, layout);
+        ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(ctx, move_vs, NULL, 0);
+        ID3D11DeviceContext_PSSetShader(ctx, move_ps, NULL, 0);
+        ID3D11DeviceContext_VSSetConstantBuffers(ctx, 0, 1, &cb);
+        ID3D11DeviceContext_OMSetBlendState(ctx, NULL, NULL, 0xffffffff);
+        ID3D11DeviceContext_OMSetDepthStencilState(ctx, ds_on, 0);
+        ID3D11DeviceContext_RSSetState(ctx, rs_both);
+        for (k = 0; k < nmove_now; k++) {
+            const moving *a = &move_now[k];
+            memset(cbv.world, 0, sizeof cbv.world), memset(cbv.world_before, 0, sizeof cbv.world_before);
+            for (i = 0; i < 4; i++)
+                memcpy(cbv.world + 4 * i, a->now + 3 * i, 12), memcpy(cbv.world_before + 4 * i, a->then + 3 * i, 12);
+            cbv.world[15] = cbv.world_before[15] = 1;
+            ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+            ID3D11DeviceContext_IASetVertexBuffers(ctx, 0, 1, &a->m->vb, &stride, &off);
+            for (j = 0; j < a->m->nparts; j++)
+                ID3D11DeviceContext_Draw(ctx, (UINT)a->m->part[j].count, (UINT)a->m->part[j].first);
+        }
+    }
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &whole.depth_srv);
+    whole_picture(moves.rtv, moves.w, moves.h, samples > 1 ? motion_ms_ps : motion_ps, NULL, obj.srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);       /* read from now on */
+    return 1;
+}
+
+static ID3D11ShaderResourceView *calm_pass(ID3D11ShaderResourceView *src)        /* mixed with the pictures before */
+{
+    layer *out = &history[history_at], *prev = &history[1 - history_at];
+    ID3D11ShaderResourceView *none = NULL;
+    void *was[2] = {out->tex, prev->tex};
+    if (!make_layer(out, whole.w, whole.h, MOTION_FORMAT) || !make_layer(prev, whole.w, whole.h, MOTION_FORMAT))
+        return src;
+    if (was[0] != (void *)out->tex || was[1] != (void *)prev->tex)
+        history_ok = 0;
+    cbv.calm2[0] = history_ok ? 0.0f : 1.0f;
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 9, 1, &moves.srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 10, 1, &prev->srv);
+    whole_picture(out->rtv, out->w, out->h, calm_ps, NULL, src);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 10, 1, &none);
+    history_ok = 1, history_at ^= 1;
+    if (make_layer(&sharpened, out->w, out->h, MOTION_FORMAT))
+        whole_picture(sharpened.rtv, sharpened.w, sharpened.h, sharpen_ps, NULL, out->srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 9, 1, &none);
+    return sharpened.srv ? sharpened.srv : out->srv;
+}
+
+static ID3D11ShaderResourceView *blur_pass(ID3D11ShaderResourceView *src)        /* smeared along the way */
+{
+    ID3D11ShaderResourceView *none = NULL;
+    if (cbv.calm[2] <= 0 || !make_layer(&tiles, (whole.w + 15) / 16, (whole.h + 15) / 16, MOTION_FORMAT) || !make_layer(&blurred, whole.w, whole.h, MOTION_FORMAT))
+        return src;
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 9, 1, &moves.srv);
+    whole_picture(tiles.rtv, tiles.w, tiles.h, tile_ps, NULL, NULL);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 11, 1, &tiles.srv);
+    whole_picture(blurred.rtv, blurred.w, blurred.h, blur_ps, NULL, src);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 9, 1, &none);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 11, 1, &none);
+    return blurred.srv;
+}
+
+static int make_glow(ID3D11ShaderResourceView *src)      /* into glows[0] */
 {
     int i, w = win_w, h = win_h;
     for (i = 0; i < GLOWS; i++) {
@@ -1427,7 +1666,7 @@ static int make_glow(void)                               /* from whole.srv into 
         if (!make_layer(&glows[i], w, h, DXGI_FORMAT_R11G11B10_FLOAT))
             return 0;
     }
-    whole_picture(glows[0].rtv, glows[0].w, glows[0].h, bright_ps, NULL, whole.srv);
+    whole_picture(glows[0].rtv, glows[0].w, glows[0].h, bright_ps, NULL, src);
     for (i = 1; i < GLOWS; i++)
         whole_picture(glows[i].rtv, glows[i].w, glows[i].h, down_ps, NULL, glows[i - 1].srv);
     for (i = GLOWS - 1; i > 0; i--)
@@ -1438,13 +1677,25 @@ static int make_glow(void)                               /* from whole.srv into 
 void draw_finish(void)
 {
     D3D11_VIEWPORT vp = {0, 0, (float)win_w, (float)win_h, 0, 1};
-    ID3D11ShaderResourceView *none = NULL;
+    ID3D11ShaderResourceView *none = NULL, *src = whole.srv;
     resolve();
     if (into == &mirror) {
         into = &whole;
         return;
     }
-    if (want_glow && make_glow())
+    if (recording && motion_pass()) {
+        if (want_calm)
+            src = calm_pass(src);
+        if (want_blur)
+            src = blur_pass(src);
+    }
+    if (recording) {                                     /* for the next picture */
+        memcpy(then_viewproj, cbv.unshifted, sizeof then_viewproj);
+        memcpy(move_then, move_now, sizeof *move_now * (size_t)nmove_now);
+        nmove_then = nmove_now, then_ok = 1, recording = 0;
+    } else
+        then_ok = 0;
+    if (want_glow && make_glow(src))
         ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &glows[0].srv);
     else
         ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &none);
@@ -1457,7 +1708,7 @@ void draw_finish(void)
     ID3D11DeviceContext_VSSetShader(ctx, blit_vs, NULL, 0);
     ID3D11DeviceContext_PSSetShader(ctx, blit_ps, NULL, 0);
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 1, &linear_clamp);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &whole.srv);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &src);
     ID3D11DeviceContext_Draw(ctx, 3, 0);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &none);

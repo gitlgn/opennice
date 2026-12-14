@@ -15,6 +15,7 @@
  *   --shot f.tga   draw one picture without a window and quit
  *   --light N      modern light: shadows 0..2, + 4 dark corners, + 8 glow
  *   --bench N      with --shot: draw N frames and print the mean time
+ *   --lead N       with --shot: N pictures 1/60 s apart before it (with --bench: time goes on)
  * Keys in a race: see the menu (Settings, Controls). Replays: Space pause, Left/Right 5 s, C next car, V view, +/- render scale, F11 full screen,
  *       free view: W A S D, mouse drag, Shift faster; Esc quit. */
 #define _CRT_SECURE_NO_WARNINGS
@@ -165,6 +166,7 @@ static n2d_replay *g_rep;
 static draw_mesh *g_ground, *g_things, *g_sky;
 static int g_shadow_tex = -1;
 static double g_wind;                                    /* seconds, stands still with the picture */
+static double g_since;                                   /* seconds since the last picture, for the motion blur */
 static float g_haze[3] = {0.6f, 0.66f, 0.74f};           /* far away, from the sky's picture */
 static car_model g_car[16];
 
@@ -2373,8 +2375,8 @@ static int run_race(race_options o, const menu_level *l)
             snprintf(line + strlen(line), sizeof line - strlen(line), " %s/%d", o.car[c].car, o.car[c].paint);
         log_line("cars:%s", line);
     }
-    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, vsync %d, vibration %d %%", g_set.full,
-             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.vsync, g_set.rumble);
+    log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, blur %d, calm %d, vsync %d, vibration %d %%", g_set.full,
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.blur, g_set.calm, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
@@ -2890,7 +2892,7 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_PICTURE:
-        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss);
+        draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
         if (g_window && g_set.full != g_full)
@@ -2997,6 +2999,7 @@ static void turn_shown_car(void)
 
 static void step(double dt)                              /* time passes */
 {
+    g_since += dt;
     g_wind += g_pause ? 0 : dt;
     lan_step();
     g_film_gone -= dt;
@@ -3037,6 +3040,7 @@ static void picture(draw_view *v, const char *note)
 {
     if (!g_level)
         return;
+    v->since = (float)g_since, g_since = 0;
     camera(v, g_frame);
     race_ears(v->eye, v->right, v->up, v->fwd);
     shadows(v, g_frame);
@@ -3597,7 +3601,7 @@ int main(int argc, char **argv)
     const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL, *clip = NULL;
     char dir[260] = "", ini[300];
     float cam[13];
-    int i, aa = 4, fixed = 0, bench = 0, paint = 0, first = 1, direct = 0, race = 0, arcade = 0;
+    int i, aa = 4, fixed = 0, bench = 0, lead = 0, paint = 0, first = 1, direct = 0, race = 0, arcade = 0;
     draw_view view;
     HWND h = NULL;
     if (argc > 1 && !strcmp(argv[1], "--help")) {
@@ -3703,6 +3707,7 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--car")) car = a;
         else if (!strcmp(o, "--paint")) paint = atoi(a);
         else if (!strcmp(o, "--bench")) bench = atoi(a);
+        else if (!strcmp(o, "--lead")) lead = atoi(a);
         else if (!strcmp(o, "--size")) {
             if (sscanf(a, "%dx%d", &g_w, &g_h) != 2 || g_w < 16 || g_h < 16 || g_w > 16384 || g_h > 16384)
                 return 2;
@@ -3732,6 +3737,7 @@ int main(int argc, char **argv)
         draw_scale(g_set.scale / 4.0f);
     draw_paint(g_set.hdr, g_set.gloss);
     draw_light(g_set.shadows, g_set.corners, g_set.glow);
+    draw_motion(g_set.blur, g_set.calm);
     g_shadow_tex = texture_as("Div", "shadow_", 1);
     g_flare_tex = texture_as("Div", "flare", 1);
     load_weapons();
@@ -3811,6 +3817,8 @@ int main(int argc, char **argv)
         uint8_t *p = malloc((size_t)g_w * g_h * 4);
         if (!p)
             return 1;
+        for (i = 0; i < lead && !fixed; i++)          /* pictures before it, 1/60 s apart: for the motion blur and calm edges */
+            picture(&view, NULL), draw_present(0), step(1 / 60.0);
         camera(&view, g_frame);
         if (fixed) {                                     /* the original's eye is 5 units behind the camera position */
             for (i = 0; i < 3; i++)
@@ -3828,6 +3836,8 @@ int main(int argc, char **argv)
             QueryPerformanceFrequency(&f);
             QueryPerformanceCounter(&a);
             for (i = 0; i < bench; i++) {
+                if (lead)
+                    step(1 / 60.0);
                 if (fixed)
                     shadows(&view, g_frame), surroundings(&view, g_frame), draw_scene(&view, g_frame);
                 else
