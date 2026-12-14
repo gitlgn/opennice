@@ -272,6 +272,12 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   colour comes from the blurred surroundings. The sun is a small spot with a soft ring. Where a round edge shows much of the world in a few pixels a smaller copy is taken (it glittered).
 * Windows are the faces marked `chrome`, paint the car's own texture; other smooth faces shine less. With `paintwork` 0 the original's `chrome2` picture is used.
 * Cost at 2560x1440 with four cars: 0.4 ms for both together, fine hardly more.
+* Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
+  glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
+  of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),
+  the picture is lit more, up to 3 times; what is bright then goes far beyond white (1.5 times more again) and the glow grows with the square.
+  So in tunnels and deep gorges the openings dazzle, and coming out the open air is too bright for a moment. Less than 0.01 ms.
+* The glow was never seen up to 2026-12-14: it was bound for reading while it was still the target, which Direct3D drops without a word.
 
 ## Air
 

@@ -1,13 +1,13 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
 | Area | |
 |---|---|
 | Engine | car physics, computer drivers, race rules, items and weapons of `n2_arc.exe` in C; checked against the original byte by byte on recordings and random states ([hook.md](hook.md), [porting.md](porting.md)) |
-| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, grass, wind, motion blur, calm edges far away, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
+| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, grass, wind, motion blur, calm edges far away, eye adaptation in tunnels, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
 | Sound | cars, track, music of N.I.C.E. 1 and 2 or of an own folder, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
@@ -38,7 +38,6 @@ Wishes and ideas; none is begun, each waits for a decision.
   * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
-* Eye adaptation (idea of the owner): in tunnels the eye opens, so the way out and side openings dazzle and fade; coming in, the tunnel is dark at first. Today the picture has a fixed exposure
 * Dealer of the career: the original has used cars that come and go ([career.md](career.md#money)); opeNice2 sells every car new
 
 ## To be tried by hand
@@ -63,7 +62,7 @@ Collected for the release notes; every package adds its own.
 
 | Area | Original | opeNice2 |
 |---|---|---|
-| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind, motion blur, edges calmed over several pictures; each can be set to "as in 1998" |
+| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind, motion blur, edges calmed over several pictures, the eye adapting to the dark; each can be set to "as in 1998" |
 | Programs | two, `n2_arc` and `n2_std`, with menus of their own | one program, one menu |
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |

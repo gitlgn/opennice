@@ -673,6 +673,10 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
     v->fog_density = fog[g_set.weather];
     for (k = 0; k < 3; k++)
         v->fog_color[k] = (v->night ? 0.03f : 0.5f) * v->tint[k];
+    {                                                    /* own: how bright the open air looks, measured; not at night (lamps in tunnels) */
+        static const float open[WEATHERS] = {0.20f, 0, 0.13f, 0.16f, 0.12f, 0.15f, 0.18f, 0};
+        v->eye_open = g_set.eye ? open[g_set.weather] : 0;
+    }
     {                                                    /* own choice, see docs/renderer.md "Air" */
         static const float shafts[WEATHERS] = {1.0f, 0, 0.15f, 0.25f, 0.5f, 1.3f, 1.1f, 0}, cones[WEATHERS] = {0, 0.30f, 0, 0, 0, 0, 0, 0.55f};
         static const float haze[WEATHERS] = {1 / 13000.0f, 0, 0, 0, 0, 1 / 9000.0f, 0, 0};
@@ -2379,7 +2383,7 @@ static int run_race(race_options o, const menu_level *l)
         log_line("cars:%s", line);
     }
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, blur %d, calm %d, vsync %d, vibration %d %%", g_set.full,
-             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.blur, g_set.calm, g_set.vsync, g_set.rumble);
+             g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.blur, g_set.calm, g_set.vsync, g_set.rumble), log_line("picture: eye adaptation %d", g_set.eye);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);

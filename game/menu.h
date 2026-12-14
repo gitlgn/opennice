@@ -26,6 +26,7 @@ typedef struct {
     int hdr, gloss;                                      /* light beyond white; paint and windows: 0 as in 1998, 1 mirror, 2 finer */
     int music_off[2], ownmusic;                          /* titles of N.I.C.E. 2 and 1 switched off, one bit each; the player's own folder on */
     int blur, calm;                                      /* motion blur: 0 off, 1 light, 2 strong; calm edges far away */
+    int eye;                                             /* the eye gets used to the dark (tunnels) */
 } menu_settings;
 extern menu_settings g_set;
 

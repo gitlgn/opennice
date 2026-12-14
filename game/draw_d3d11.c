@@ -46,6 +46,7 @@ typedef struct {
     float world_before[16];      /* of the mesh in the picture before */
     float calm[4];               /* xy: shift of this picture (-1 .. 1 units); z: motion -> blur; w: keyed pictures keep their leaves far away */
     float calm2[4];              /* x: start again (nothing before), y: longest smear (part of the picture height) */
+    float eyes[4];               /* the eye: x, y how far it follows into the dark / the light this picture, z: start again, w: light of the open air (0 = off) */
 } cbuf;
 
 static ID3D11Device *dev;
@@ -72,6 +73,9 @@ static ID3D11DepthStencilState *ds_on, *ds_off, *ds_test;
 static ID3D11BlendState *a2c, *darken, *cover, *mix, *unseen;
 static float fade = 1;
 static int grain_tex = -1;
+static float eye_open, eye_since; static int eye_ok, eye_at;           /* adapting to the dark */
+static float eye_was[3];
+static ID3D11PixelShader *eye_ps;
 static ID3D11VertexShader *grass_vs;
 static int env_tex = -1, ntex, captex, win_w, win_h, ren_w, ren_h, samples;
 static float scale = 1.0f;
@@ -101,7 +105,7 @@ typedef struct { const draw_mesh *m; float now[12], then[12]; } moving;
 static moving move_now[MOVES], move_then[MOVES];
 static int want_blur, want_calm, nmove_now, nmove_then, recording, then_ok, history_ok, history_at, shift_n;
 static float then_viewproj[16], then_eye[3], then_fwd[3];
-static layer moves, obj, tiles, history[2], blurred, sharpened;
+static layer eyelevel[2], moves, obj, tiles, history[2], blurred, sharpened;
 static ID3D11Texture2D *obj_depth;
 static ID3D11DepthStencilView *obj_dsv;
 static int obj_w, obj_h;
@@ -127,7 +131,8 @@ static const char hlsl[] =
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
     "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from;\n"
-    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; };\n"
+    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 eyes; };\n"
+    "Texture2D<float> eye_level : register(t12);\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
     "TextureCube<float3> around_car : register(t6); Texture2D grain : register(t7);\n"
@@ -257,7 +262,10 @@ static const char hlsl[] =
     "Texture2D glow : register(t1);\n"
     /* light beyond white: up to 0.82 nothing changes, above it nears 1 ever slower, half of it colour by colour (very bright = whiter) */
     "float3 curve(float3 c) { return c < 0.82 ? c : 0.82 + 0.18 * (1 - exp((0.82 - c) / 0.18 * 0.8)); }\n"
-    "float4 bps(BO i) : SV_Target { float3 c = tex.SampleLevel(smp, i.uv, 0).rgb + glow.Sample(smp, i.uv).rgb * 0.5;\n"
+    "float opened() { return eyes.w > 0 ? clamp(eyes.w / exp(eye_level.Load(int3(0, 0, 0))), 1, 3) : 1; }\n"
+    /* with an open eye what is bright (the open air through the openings) goes far beyond white and dazzles */
+    "float3 seen(float3 c) { float e = opened(); return c * e * (1 + (e - 1) * 1.5 * smoothstep(0.3, 0.75, dot(c, float3(0.25, 0.5, 0.25)))); }\n"
+    "float4 bps(BO i) : SV_Target { float e = opened(); float3 c = seen(tex.SampleLevel(smp, i.uv, 0).rgb) + glow.Sample(smp, i.uv).rgb * 0.5 * e * e;\n"
     "  if (look.x > 0.5) { float m = max(c.r, max(c.g, c.b)); c = lerp(c * curve(m).x / max(m, 0.001), curve(c), 0.5); }\n"
     "  return float4(saturate(c), 1); }\n"
     "void cps(VO i) { clip((flags.x > 0.5 ? tex.Sample(smp, i.uv).a : 1) - 0.5); }\n"
@@ -283,7 +291,10 @@ static const char hlsl[] =
     /* glow: what is nearly white, halved several times, and added up again on the way back */
     "float3 around(float2 uv, float r) { float2 s; tex.GetDimensions(s.x, s.y); s = r / s; return (tex.Sample(smp, uv + s * float2(-1, -1)).rgb\n"
     "  + tex.Sample(smp, uv + s * float2(1, -1)).rgb + tex.Sample(smp, uv + s * float2(-1, 1)).rgb + tex.Sample(smp, uv + s).rgb) / 4; }\n"
-    "float4 gbps(BO i) : SV_Target { float3 c = min(around(i.uv, 0.5), 5); float m = max(c.r, max(c.g, c.b)); return float4(c * saturate(look.x > 0.5 ? (m - 0.9) * 2.5 : (m - 0.8) * 5) * 0.6, 1); }\n"
+    "float4 gbps(BO i) : SV_Target { float3 c = min(seen(around(i.uv, 0.5)), 5); float m = max(c.r, max(c.g, c.b)); return float4(c * saturate(look.x > 0.5 ? (m - 0.9) * 2.5 : (m - 0.8) * 5) * 0.6, 1); }\n"
+    "float4 eps(BO i) : SV_Target { float s = 0; for (int y = 0; y < 8; y++) for (int x = 0; x < 12; x++) {\n"
+    "    float3 c = tex.SampleLevel(smp, float2(0.05 + 0.9 * (x + 0.5) / 12, 0.03 + 0.94 * (y + 0.5) / 8), 2).rgb; s += log(clamp(dot(c, float3(0.25, 0.5, 0.25)), 0.002, 4)); }\n"
+    "  float now = s / 96, was = glow.Load(int3(0, 0, 0)).r; return eyes.z > 0.5 ? now : was + (now - was) * (now < was ? eyes.x : eyes.y); }\n"
     "float4 gdps(BO i) : SV_Target { return float4(around(i.uv, 1), 1); }\n"
     "float4 gups(BO i) : SV_Target { return float4((around(i.uv, 1) + tex.Sample(smp, i.uv).rgb) * 0.3, 1); }\n"
     /* wet road: follows the mirrored ray through the depth picture and takes what it meets from the picture (smaller copies of
@@ -683,7 +694,7 @@ static void drop_targets(void)
     int i;
     drop_layer(&corner);
     drop_layer(&airs);
-    drop_layer(&moves), drop_layer(&obj), drop_layer(&tiles), drop_layer(&history[0]), drop_layer(&history[1]), drop_layer(&blurred), drop_layer(&sharpened);
+    drop_layer(&moves), drop_layer(&eyelevel[0]), drop_layer(&eyelevel[1]), drop_layer(&obj), drop_layer(&tiles), drop_layer(&history[0]), drop_layer(&history[1]), drop_layer(&blurred), drop_layer(&sharpened);
     REL(obj_dsv);
     REL(obj_depth);
     obj_w = obj_h = history_ok = 0;
@@ -837,8 +848,9 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     if (samples <= 1)
         mark_ps = make_ps("rps");
     motion_ps = make_ps("xps"), move_vs = make_vs("mvs", 0), move_ps = make_ps("mops");
+    eye_ps = make_ps("eps");
     calm_ps = make_ps("tps"), tile_ps = make_ps("kps"), blur_ps = make_ps("zps"), sharpen_ps = make_ps("shps");
-    if (!mark_ps || !motion_ps || !motion_ms_ps || !move_vs || !move_ps || !calm_ps || !sharpen_ps || !tile_ps || !blur_ps)
+    if (!eye_ps || !mark_ps || !motion_ps || !motion_ms_ps || !move_vs || !move_ps || !calm_ps || !sharpen_ps || !tile_ps || !blur_ps)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
     grass_vs = make_vs("gvs", 0);
     if (!grass_vs)
@@ -870,6 +882,7 @@ void draw_quit(void)
     REL(move_ps);
     REL(calm_ps);
     REL(mark_ps);
+    REL(eye_ps);
     REL(mark_state);
     REL(tile_ps);
     REL(blur_ps);
@@ -1250,6 +1263,14 @@ void draw_begin(const draw_view *v)
     m[12] = -r * tx, m[13] = -u * ty, m[14] = -w * za + zb, m[15] = -w;
     cbv.calm[0] = cbv.calm[1] = cbv.calm[2] = 0, cbv.calm[3] = (float)want_calm;
     recording = 0;
+    if (into == &whole) {                                /* the eye: a cut starts it again */
+        float jump = 0;
+        for (i = 0; i < 3; i++)
+            jump += (v->eye[i] - eye_was[i]) * (v->eye[i] - eye_was[i]);
+        if (v->since <= 0 || v->since > 0.25f || sqrtf(jump) > 30 + 3000 * v->since)
+            eye_ok = 0;
+        memcpy(eye_was, v->eye, 12), eye_open = v->night ? 0 : v->eye_open, eye_since = v->since;
+    }
     if (into == &whole && (want_blur || want_calm)) {    /* the picture before: was it a cut? */
         static const float h2[8] = {0.5f, 0.25f, 0.75f, 0.125f, 0.625f, 0.375f, 0.875f, 0.0625f};
         static const float h3[8] = {1 / 3.0f, 2 / 3.0f, 1 / 9.0f, 4 / 9.0f, 7 / 9.0f, 2 / 9.0f, 5 / 9.0f, 8 / 9.0f};
@@ -1713,6 +1734,7 @@ void draw_finish(void)
 {
     D3D11_VIEWPORT vp = {0, 0, (float)win_w, (float)win_h, 0, 1};
     ID3D11ShaderResourceView *none = NULL, *src = whole.srv;
+    int glowing;
     resolve();
     if (into == &mirror) {
         into = &whole;
@@ -1730,11 +1752,23 @@ void draw_finish(void)
         nmove_then = nmove_now, then_ok = 1, recording = 0;
     } else
         then_ok = 0;
-    if (want_glow && make_glow(src))
-        ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &glows[0].srv);
-    else
+    cbv.eyes[3] = 0;
+    if (eye_open > 0 && make_layer(&eyelevel[0], 1, 1, DXGI_FORMAT_R32_FLOAT) && make_layer(&eyelevel[1], 1, 1, DXGI_FORMAT_R32_FLOAT)) {
+        layer *to = &eyelevel[eye_at], *was = &eyelevel[1 - eye_at];
+        cbv.eyes[0] = 1 - expf(-eye_since / 1.5f), cbv.eyes[1] = 1 - expf(-eye_since / 0.4f), cbv.eyes[2] = eye_ok ? 0.0f : 1.0f;
+        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &was->srv);
+        whole_picture(to->rtv, 1, 1, eye_ps, NULL, src);
         ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &none);
-    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &out_rtv, NULL);
+        ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 12, 1, &to->srv);
+        cbv.eyes[3] = eye_open, eye_ok = 1, eye_at ^= 1;
+        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
+    } else
+        eye_ok = 0;
+    glowing = want_glow && make_glow(src);
+    ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &out_rtv, NULL);       /* first: the glow was the target, as one it cannot be read */
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, glowing ? &glows[0].srv : &none);
     ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
     ID3D11DeviceContext_RSSetState(ctx, rs_both);
     ID3D11DeviceContext_OMSetBlendState(ctx, NULL, NULL, 0xffffffff);
@@ -1747,6 +1781,7 @@ void draw_finish(void)
     ID3D11DeviceContext_Draw(ctx, 3, 0);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 1, 1, &none);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 12, 1, &none);
 }
 
 void draw_ui(const draw_vertex *v, int nv, int tex)      /* after draw_finish: the window is the target */
