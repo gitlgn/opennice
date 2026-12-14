@@ -586,6 +586,28 @@ static void tune(int c, int spring, int gears, int tyres)       /* the F12 windo
     n2_put_i16(d + 0x5c, (int16_t)(tyres ? tyres == 2 : wet));
 }
 
+/* What the engine reads of the program: the constants (.rdata) and the few data of .data that the engine names, the
+ * lists through their strings; not the texts of the messages. So the German and the English game race together. */
+static unsigned program_sum(void)
+{
+    static const uint32_t part[][2] = {{0x46b924, 3}, {0x46d254, 4}, {0x46de30, 52}, {0x46e0c0, 0x30}, {0x46e358, 0x54},
+        {0x46f5dc, 4}, {0x46b030, 240}};
+    static const uint32_t list[][2] = {{0x46e040, 32}, {0x46e428, 8}};
+    unsigned h = mix(1, n2_base + 0x468000, 0x3000), i, j;
+    for (i = 0; i < sizeof part / sizeof *part; i++)
+        h = mix(h * 31, n2_base + part[i][0], part[i][1]);
+    for (i = 0; i < sizeof list / sizeof *list; i++)
+        for (j = 0; j < list[i][1]; j++) {
+            uint32_t a = n2_u32(list[i][0] + 4 * j);
+            char t[64];
+            t[0] = 0;
+            if (a >= IMAGE && a < IMAGE_END - 64)
+                n2_text(a, t, sizeof t);
+            h = mix(h * 31, (const uint8_t *)t, strlen(t) + 1);
+        }
+    return h;
+}
+
 static const char *set_up(const char *dir, const race_options *o)
 {
     const char *bad = load_program(dir);
@@ -597,7 +619,7 @@ static const char *set_up(const char *dir, const race_options *o)
     if (bad)
         return bad;
     memset(&g_files, 0, sizeof g_files);
-    g_files.program = mix(1, n2_base + 0x468000, IMAGE_END - 0x468000);
+    g_files.program = program_sum();
     n2_heap_reset();
     n2_startup_drivers();
     if (o->manual_gears)

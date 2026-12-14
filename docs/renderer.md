@@ -135,7 +135,7 @@ told by its link time; other builds are refused). The English build is the same 
 few data lie some bytes elsewhere: `english_moves` in `game/race.c` copies them to the German places (found by
 pairing the addresses that the same instruction names in both builds) and puts the strings of three lists into the
 page of the resources. A race of the English data comes out the same as of the German ones (`--check-race`, same
-cars; the memory differs only by the car list of the install and the texts).
+cars; the memory differs only by the car list of the install and the texts), and both race together over LAN.
 
 * `race_step` takes the controls and advances 1/60 s. The original steps by the smoothed time between
   two pictures; a fixed step makes the race independent of the frame rate. Pictures in between are blended.

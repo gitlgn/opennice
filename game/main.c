@@ -3453,6 +3453,7 @@ static int ask_game(char *dir)                           /* first start: where i
 static int check_race(const char *dir, const char *track, const char *level, char *cars, int steps, const char *file, long long word)
 {
     race_options o = {0};
+    race_files sums;
     n2d_replay rec;
     char name[300], *c;
     const char *bad;
@@ -3472,7 +3473,8 @@ static int check_race(const char *dir, const char *track, const char *level, cha
         fprintf(stderr, "%s\n", bad);
         return 1;
     }
-    printf("set up in %.0f ms\n", 1e3 * (double)(b.QuadPart - a.QuadPart) / f.QuadPart);
+    race_loaded(&sums);
+    printf("set up in %.0f ms, program %08x\n", 1e3 * (double)(b.QuadPart - a.QuadPart) / f.QuadPart, sums.program);
     snprintf(name, sizeof name, "%s.0", file);
     race_dump(name);
     QueryPerformanceCounter(&a);
