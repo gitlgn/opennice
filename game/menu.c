@@ -25,7 +25,7 @@
 #include "music.h"
 #include "cheat.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -53,7 +53,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"film", &g_set.film, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
     {"music2off", &g_set.music_off[0], 0, 0x7fffffff}, {"music1off", &g_set.music_off[1], 0, 0x7fffffff}, {"ownmusic", &g_set.ownmusic, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
@@ -1867,6 +1867,7 @@ static void build(void)
         onoff(T("Mud and rain on the cars", "Schmutz und N\xe4sse am Auto"), &g_set.grime, MENU_PICTURE, T("Driving off the road leaves mud on the car", "Fahrten neben der Stra\xdf" "e machen das Auto schmutzig"));
         onoff(T("Spray", "Spritzwasser"), &g_set.spray, MENU_PICTURE, T("In the rain the wheels throw up water", "Bei Regen werfen die R\xe4" "der Wasser auf"));
         onoff(T("Heat shimmer", "Hitzeflimmern"), &g_set.heat, MENU_PICTURE, T("Hot air over the far road and behind the cars", "Hei\xdf" "e Luft \xfc" "ber der fernen Stra\xdf" "e und hinter den Autos"));
+        onoff(T("Film look", "Kino-Look"), &g_set.film, MENU_PICTURE, T("TV cameras of replays and the car in the menus: lens blur, colour, darker corners", "TV-Kameras der Wiederholungen und das Auto im Men\xfc: Tiefensch\xe4rfe, Farbe, dunklere Ecken"));
         onoff(T("Eye adaptation", "Augenanpassung"), &g_set.eye, MENU_PICTURE, T("In the dark (tunnels) the eye opens: the way out dazzles", "Im Dunkeln (Tunnel) \xf6" "ffnet sich das Auge: die Ausfahrt blendet"));
         snprintf(value(T("Motion blur", "Bewegungsunsch\xe4rfe"), &g_set.blur, 0, 2, 1, MENU_PICTURE, T("What moves fast is smeared along its way", "Was sich schnell bewegt, verschwimmt entlang seines Weges"))->shown,
                  64, "%s", g_set.blur > 1 ? T("strong", "stark") : g_set.blur ? T("light", "leicht") : T("off", "aus"));

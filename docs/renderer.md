@@ -296,6 +296,11 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   other tracks 0.3. Behind every car a place of hot air (up to 8, main picture only, not in the mirror), low behind the
   rear, 1.6 half widths big, (0.3 + 0.7 throttle) / (1 + speed / 250); it moves what lies behind it. The main picture's
   depth and eye are kept apart from the mirror's. Cost about 0.04 ms (5.32 / 5.36 ms).
+* Film look (setting `film`, own): only for the TV cameras of replays and the car in the menus, after the heat shimmer.
+  Sharp at the depth of the followed car; elsewhere a lens blur of 24 looks on a spiral, radius 1.1 % of the picture height
+  times |1 - sharp / depth|, at most 1.6 %; a look counts as far as its own blur reaches, so sharp things keep their edges.
+  Then a colour by the weather (day a little warm, evening warmer, night and rain cooler) and corners darker by 35 %.
+  Cost about 0.16 ms (5.48 / 5.64 ms).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

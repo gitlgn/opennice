@@ -1579,6 +1579,25 @@ static void exhaust_heat(double frame)
     }
 }
 
+/* film look (own addition) for the TV cameras of replays and the car in the menus: sharp at the car, a lens blur before
+ * and behind it, a colour of the weather and darker corners */
+static void film_look(const draw_view *v, double frame)
+{
+    static const float tint[WEATHERS][3] = {{1.04f, 1.0f, 0.94f}, {0.92f, 0.97f, 1.08f}, {0.95f, 0.99f, 1.05f}, {0.97f, 1.0f, 1.05f},
+                                            {1.0f, 1.0f, 1.0f}, {1.08f, 0.98f, 0.88f}, {1.03f, 1.0f, 0.97f}, {0.92f, 0.97f, 1.08f}};
+    n2d_pose p;
+    float z = 0;
+    int k;
+    if (!g_set.film || g_mirror || !g_rep || g_live || !(g_view == VIEW_TV || g_view == VIEW_SHOW) || g_follow < 0 || g_follow >= g_rep->ncars)
+        return;
+    p = pose_at(g_follow, frame);
+    for (k = 0; k < 3; k++)
+        z += (p.pos[k] - v->eye[k]) * v->fwd[k];
+    if (z < 5)
+        return;
+    draw_cinema(z, 1, tint[g_set.weather], 0.35f);
+}
+
 static void draw_scene(draw_view *v, double frame)
 {
     double now = replay_time(frame);
@@ -1633,6 +1652,7 @@ static void draw_scene(draw_view *v, double frame)
     if (!wet)
         draw_glow(g_shine.v, g_shine.n, g_flare_tex);
     lens(v);
+    film_look(v, frame);
     draw_finish();
 }
 
