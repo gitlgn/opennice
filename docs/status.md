@@ -51,6 +51,13 @@ Wishes and ideas; none is begun, each waits for a decision.
   * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
+* Visible damage on the cars. Tried 2026-12-14 and not taken, the owner did not like the look: the sparks of a live race
+  marked up to 8 places of hits per car in its own frame, the original's damage of the chassis (car + 0x514, part 4) gave
+  the depth; the body was pushed in there (vertex shader), crumpled (normals bent by a noise), scratched and dull. The
+  cars of 1998 have few corners, so the shape hardly changes; the look comes from crumples and scratches. Computer drivers
+  had about 1 % chassis damage after 90 s. Replays would need the damage recorded too. A new try needs example pictures
+  for the owner first
+* Ray tracing (branch `rt-poc`, not merged): dark corners and far shadows of the sun by rays, see renderer.md on the branch
 
 ## To be tried by hand
 
