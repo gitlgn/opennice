@@ -35,7 +35,14 @@ Wishes and ideas; none is begun, each waits for a decision.
   * 0x41e140: the `Source` folder from the registry; 0x41e620 / 0x41e640: moving in a file or a file in memory; 0x42cf50, 0x42cf80, 0x42cfa0: bytes turned round (big-endian numbers of a loader); 0x42dd50: a buffer freed
   * 0x4317a0: every sound buffer is locked and read once (to have it in memory); 0x4386b0: an angle taken between two (wrapped), only for the network (0x438700)
   * 0x425fc0: a turn for the sky (0x4262e0), drawn by our own renderer; 0x42abf1 and 0x446c04 are no routines (bytes inside others that look like calls)
-  Elsewhere open:
+  The other open routines, sorted 2026-12-14 by the Windows functions they call, their texts and who calls them (about 45 KB); none holds a rule of the race:
+  * 8 KB at 0x456dc0: a polygon filled in software into a 16 bit picture (RGB 565, 12 bit fixed point), called from the drawing of a track (0x40a810); 10 KB more of Direct3D 6 drawing between 0x40a000 and 0x41e000. Both replaced by our renderer
+  * 8.6 KB of widgets of the menus of `n2_arc` (0x44be40 to 0x44fc70, drawn by 0x44de80) and 3.5 KB of its screens (lists of ghosts `Ghosts\*Lap.rpy` and replays `Replays\*.RPY`, times `%02d:%02d.%02d`): replaced by our menus
+  * 5.6 KB start of the window, COM and DirectDraw, the modes of the screen (0x450000 to 0x451000, 0x455000 to 0x456dc0)
+  * 3.3 KB network over DirectPlay (IPX, TCP/IP, modem, null modem; the session's settings as message 0x11000011, 0x44ace0): our LAN game is our own
+  * 3.3 KB sound output: streams, the mixer and the CD's volume (`mixer*`), CD music (`mciSendCommand`), the ambient sounds placed in space (0x452c90 under 0x442130), sound written to `RenderSound\%s.wav`
+  * 1.5 KB input: keyboard and joystick read, a key waited for in the controls menu (0x4495f0, with `GetTickCount`); 1.2 KB registry: `Input\Device`, `GegVol`, `MotVol`, `SfxVol`, `SichtWeite`, the counters `Allocs` / `DeAllocs` of the memory
+  Described before:
   * drawing over Direct3D 6, about 25 KB: polygon drawing for ground and objects (0x413b00, 0x416a90, 0x417400, 0x419cf0, 0x41adf0 to 0x41d650), queue and states (0x409820, 0x40a810, 0x410710, 0x44d000 to 0x44fd40), sky and sprites (0x4262e0, 0x425d80). Replaced by our own renderer
   * devices, about 10 KB: keyboard, joystick, force feedback (0x448390, 0x449b10), mixer and CD (0x451c90), DirectDraw start (0x450930, 0x450b60), sound streams (0x4513a0). The pull of the steering wheel hides here
   * the original's own menus of `n2_arc`, 25 KB, only described (0x401050 to 0x409180)
