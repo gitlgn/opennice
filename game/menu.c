@@ -309,8 +309,15 @@ static void find_cars(void)
     qsort(g_cars, (size_t)g_ncars, sizeof *g_cars, by_title);
 }
 
-int menu_paints(int car) { return g_set.old && g_cars[car].old_paints ? g_cars[car].old_paints : g_cars[car].paints; }
-int menu_paint(int car, int paint) { return paint + (g_set.old && g_cars[car].old_paints ? OLD_PAINT : 0); }
+static int old_ok(int car) { return g_set.demo && n2d_extra()[0] && g_cars[car].old_paints; }      /* the car has a look of the demo, and it is wanted */
+int menu_paints(int car) { return g_set.old && old_ok(car) ? g_cars[car].old_paints : g_cars[car].paints; }
+int menu_paint(int car, int paint) { return paint + (g_set.old && old_ok(car) ? OLD_PAINT : 0); }
+int menu_paint_lot(int car, int paint)
+{
+    if (old_ok(car) && rand() % 2)
+        return OLD_PAINT + paint % g_cars[car].old_paints;
+    return paint % (g_cars[car].paints > 0 ? g_cars[car].paints : 1);
+}
 
 void menu_cars(void)
 {
@@ -610,12 +617,16 @@ static void start(const char *label, int does, const char *help, const char *sho
     snprintf(g_row[g_nrow - 1].shown, 64, "%s", shown);
 }
 
-static void look_row(void)
+static int g_paint_all;                                  /* the paints of the final game, then those of the demo */
+static void paint_row(void)
 {
-    if (g_set.demo && n2d_extra()[0])            /* always there, so that the list does not jump */
-        snprintf(value(T("Look", "Aussehen"), &g_set.old, 0, 1, 1, MENU_CAR,
-                       T("For all cars in the race that the demo of 1998 has too; they drive the same", "F\xfcr alle Autos im Rennen, die es auch in der Demo von 1998 gibt; das Fahrverhalten bleibt gleich"))->shown,
-                 64, "%s", g_set.old ? T("demo of 1998", "Demo von 1998") : T("final game", "fertiges Spiel"));
+    const menu_car *c = &g_cars[g_set.car];
+    int extra = old_ok(g_set.car) ? c->old_paints : 0, n = c->paints + extra;
+    row *r;
+    g_paint_all = g_set.old && extra ? c->paints + g_set.paint : g_set.paint;
+    r = value(T("Paint", "Lackierung"), &g_paint_all, 0, n - 1, 1, MENU_CAR, extra ? T("The sponsors' colours, then the car as in the demo of 1998; it drives the same", "Farben der Sponsoren, danach das Auto wie in der Demo von 1998; es f\xe4hrt gleich")
+                                                                      : T("The sponsors' colours", "Farben der Sponsoren"));
+    snprintf(r->shown, 64, g_paint_all >= c->paints ? T("%d / %d   demo of 1998", "%d / %d   Demo von 1998") : "%d / %d", g_paint_all + 1, n);
 }
 
 static void car_rows(void)
@@ -627,9 +638,7 @@ static void car_rows(void)
     if (g_ncars) {
         const menu_car *c = &g_cars[g_set.car];
         snprintf(value(T("Car", "Auto"), &g_set.car, 0, g_ncars - 1, 1, MENU_CAR, T("All cars of the game", "Alle Autos des Spiels"))->shown, 64, c->old_paints ? "%.30s  (%.30s)" : "%s", c->title, c->old_title);
-        look_row();
-        snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d",
-                 g_set.paint + 1, menu_paints(g_set.car));
+        paint_row();
     }
 }
 
@@ -703,8 +712,7 @@ static void arcade_rows(void)
     snprintf(label[1], sizeof label[1], T("Car %d of %d", "Auto %d von %d"), g_pick_car + 1, g_nwon);
     snprintf(help, sizeof help, T("%d of %d cars won; places one to three bring new ones", "%d von %d Autos gewonnen; die Pl\xe4tze eins bis drei bringen neue"), g_nwon, g_arc.ncars);
     snprintf(value(label[1], &g_pick_car, 0, g_nwon - 1, 1, MENU_CAR, help)->shown, 64, T("%.40s  (class %d)", "%.40s  (Klasse %d)"), name, g_cars[g_set.car].klass);
-    look_row();
-    snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
+    paint_row();
     snprintf(value(T("Opponents", "Gegner"), &g_arc.kind, 0, 1, 1, 0, T("Of your class: only cars that you have won already", "Deine Klasse: nur Autos, die du schon gewonnen hast"))->shown, 64, "%s", g_arc.kind ? T("your class", "deine Klasse") : T("the same car", "dasselbe Auto"));
     distance();
     go(T("Standings", "Platzierung"), SCREEN_PLACES, T("Points in this level; after its last race you need one of the first three places", "Punkte in diesem Level; nach dem letzten Rennen brauchst du Platz eins bis drei"));
@@ -1956,7 +1964,9 @@ static int change(int dir)
     noise("Menu");
     if (r->value == &g_pick_car && n < g_nwon)
         g_set.car = g_won[n];
-    if ((r->value == &g_set.car || r->value == &g_pick_car || r->value == &g_set.old) && g_set.paint >= menu_paints(g_set.car))
+    if (r->value == &g_paint_all)
+        g_set.old = n >= g_cars[g_set.car].paints, g_set.paint = n - (g_set.old ? g_cars[g_set.car].paints : 0);
+    if ((r->value == &g_set.car || r->value == &g_pick_car) && g_set.paint >= menu_paints(g_set.car))
         g_set.paint = 0;
     if (r->value == &g_pick_own && n < g_nown)
         g_car_game.use[g_class] = g_own[n], career_save();
@@ -2245,7 +2255,7 @@ static void card(void)                                   /* the car's values of 
     snprintf(shown[4], 24, "%.0f", v[4]);
     box(x, y, W, 290, -1, 0.03f, 0.05f, 0.1f, 0.82f);
     box(x, y, W, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
-    snprintf(t, sizeof t, "%s", g_cars[g_set.car].title);
+    snprintf(t, sizeof t, "%s", g_set.old && old_ok(g_set.car) ? g_cars[g_set.car].old_title : g_cars[g_set.car].title);
     text_at(&g_text, x + 12, y + 12, text_width(&g_text, t, 27) > W - 24 ? 27 * (W - 24) / text_width(&g_text, t, 27) : 27, t, white, 1);
     table_text("AutoDB", at, "Hersteller", made, sizeof made), table_text("AutoDB", at, "Baujahr", year, sizeof year);
     snprintf(t, sizeof t, made[0] && year[0] ? "%s, %s" : "%s%s", made, year);

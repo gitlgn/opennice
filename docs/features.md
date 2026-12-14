@@ -60,7 +60,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | All-class race | yes: "all classes" for the opponents |
 | Multiplayer up to 8 | LAN: yes (multiplayer.md), all kinds of race, several races with points; online later |
 | Tracks the other way round and mirrored (n2_arc) | yes, all 30, also both at once |
-| (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo |
+| (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo; the demo's looks follow the paints of the final game in the same row; opponents get one of the two looks by lot |
 | (new) Score card beside the car choice | yes: power, top speed, 0 - 100, brakes and grip as bars, with maker, year, weight, drive and gears, from the table `AutoDB`; quick race, training, arcade game, career and dealer, when the window is wide enough |
 | Replay archive | yes: play; no editing |
 | Records and statistics | best laps per track, direction and car; no statistics |

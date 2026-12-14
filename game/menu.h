@@ -58,6 +58,7 @@ int  menu_init(const char *game_dir);                    /* lists, pictures, fon
 void menu_cars(void);                                    /* reads the list of cars again */
 int  menu_paints(int car);                               /* how many paints in the chosen look, and one of them */
 int  menu_paint(int car, int paint);                     /* as n2d_driver wants it */
+int  menu_paint_lot(int car, int paint);                 /* an opponent's: final game or, if wanted at all, the demo's look by lot */
 void menu_open(int screen);
 int  menu_key(int key);                                  /* each returns what the program has to do */
 int  menu_mouse(int x, int y, int w, int h, int click);

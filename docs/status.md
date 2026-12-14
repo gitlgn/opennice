@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -29,7 +29,6 @@ Everything of the original that is wanted is at least begun.
 
 Wishes and ideas; none is begun, each waits for a decision.
 
-* "Look" and paint as one row in the car choice; open: what the opponents get then
 * The original's cheats
 * Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
 * What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. By size 58 % is used here or by the tools, 12 % only described, 13 % compiler library, 17 % open (about 180 routines). A named routine is not always ported in every line. None of the open ones seems to hold rules of the race; worth a look only when something feels different:
@@ -89,4 +88,4 @@ Collected for the release notes; every package adds its own.
 | Light on spectators and Corsica's flat cows | sun on one side only: on `austria1` half of the figures get less than 20 % and look black | lit like the plants, from every side, the shadow counted once |
 | Eddi | in the career and its dialogs; 30 of his 145 clips are never called | after ordinary races, too, and a list of all clips to watch; can be limited to the career or switched off |
 | Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
-| Cars | | those of the 1998 demo can be added, with new driving values |
+| Cars | | those of the 1998 demo can be added, with new driving values; their looks are further paints of the car, and opponents get either look by lot |

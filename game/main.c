@@ -2259,7 +2259,7 @@ static int start_race(void)
                 break;
         }
         snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
-        o.car[k].paint = menu_paint(i, k ? rand() % menu_paints(i) : g_set.paint);
+        o.car[k].paint = k ? menu_paint_lot(i, rand()) : menu_paint(i, g_set.paint);
         o.grid[k] = k ? k : o.ncars;
     }
     if (g_event == 3) {
@@ -2267,7 +2267,7 @@ static int start_race(void)
         arcade_field(g_set.car, g_set.paint, cars, paints);
         for (k = 0, o.ncars = 8; k < 8; k++) {
             snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[cars[k]].dir);
-            o.car[k].paint = menu_paint(cars[k], paints[k]), o.grid[k] = g_arc.driver[k].grid;       /* as the last race ended */
+            o.car[k].paint = k ? menu_paint_lot(cars[k], paints[k]) : menu_paint(cars[k], paints[k]), o.grid[k] = g_arc.driver[k].grid;       /* as the last race ended */
         }
         o.items = klass == 9;                            /* 0x405d92: the class with weapons */
         o.strength = arcade_strength(g_set.strength);
@@ -2283,7 +2283,7 @@ static int start_race(void)
             k = o.ncars++, g_driver_of[k] = d;
             for (i = 0; i < g_ncars; i++)
                 if (!_stricmp(g_cars[i].dir, c->rival[d]))
-                    snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir), o.car[k].paint = menu_paint(i, rand() % menu_paints(i));
+                    snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir), o.car[k].paint = menu_paint_lot(i, rand());
             snprintf(o.name[k], sizeof o.name[k], "%.17s", strcmp(c->name[d], "-") ? c->name[d] : "");
         }
         for (k = 0; k < o.ncars; k++)                    /* as the last race ended, without gaps */
@@ -2308,7 +2308,7 @@ static int start_race(void)
                 i = k ? rand() % g_ncars : g_set.car;
             while (g_cars[i].klass != klass);
             snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
-            o.car[k].paint = menu_paint(i, k ? rand() % menu_paints(i) : 0), o.grid[k] = k ? k : 8;
+            o.car[k].paint = k ? menu_paint_lot(i, rand()) : menu_paint(i, 0), o.grid[k] = k ? k : 8;
         }
         o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength();
         g_lap_points = g_lap_seen = 0;
@@ -2363,6 +2363,13 @@ static int run_race(race_options o, const menu_level *l)
     }
     log_line("race: %s %s, car %s, weather %d, %d laps, %d opponents of %d %%, damage %d, weapons %d, seed %u", l->dir, l->level, o.car[0].car,
              g_set.weather, o.laps, o.ncars - 1, o.strength, o.damage, o.items, o.seed);
+    {
+        char line[400] = "";
+        int c;
+        for (c = 0; c < o.ncars; c++)                    /* paint from OLD_PAINT on: the look of the demo */
+            snprintf(line + strlen(line), sizeof line - strlen(line), " %s/%d", o.car[c].car, o.car[c].paint);
+        log_line("cars:%s", line);
+    }
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, vsync %d, vibration %d %%", g_set.full,
              g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.vsync, g_set.rumble);
     log_line("event %d, springs %d, gears %d, tyres %d", g_event, o.spring, o.gears, o.tyres);
