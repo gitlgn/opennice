@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; music of N.I.C.E. 1 and 2). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -8,7 +8,7 @@ Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned;
 |---|---|
 | Engine | car physics, computer drivers, race rules, items and weapons of `n2_arc.exe` in C; checked against the original byte by byte on recordings and random states ([hook.md](hook.md), [porting.md](porting.md)) |
 | Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, grass, wind, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
-| Sound | cars, track, music, stereo to 7.1 |
+| Sound | cars, track, music of N.I.C.E. 1 and 2 or of an own folder, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
 | Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car |
@@ -30,7 +30,6 @@ Everything of the original that is wanted is at least begun.
 Wishes and ideas; none is begun, each waits for a decision.
 
 * The original's cheats
-* Soundtrack of N.I.C.E. 1 as extra music, from the player's own copy
 * What `n2_arc.exe` (418 KB of code, about 650 routines) still holds that nobody has looked into. By size 58 % is used here or by the tools, 12 % only described, 13 % compiler library, 17 % open (about 180 routines). A named routine is not always ported in every line. None of the open ones seems to hold rules of the race; worth a look only when something feels different:
   * drawing over Direct3D 6, about 25 KB: polygon drawing for ground and objects (0x413b00, 0x416a90, 0x417400, 0x419cf0, 0x41adf0 to 0x41d650), queue and states (0x409820, 0x40a810, 0x410710, 0x44d000 to 0x44fd40), sky and sprites (0x4262e0, 0x425d80). Replaced by our own renderer
   * devices, about 10 KB: keyboard, joystick, force feedback (0x448390, 0x449b10), mixer and CD (0x451c90), DirectDraw start (0x450930, 0x450b60), sound streams (0x4513a0). The pull of the steering wheel hides here
@@ -83,6 +82,7 @@ Collected for the release notes; every package adds its own.
 | Fox hunt | | a wrecked fox counts as caught |
 | Controls | one device at a time (F5), one key or input per action | keyboard and gamepad together, each assigned on its own; two per action; Esc, F2 to F12 (but F5, F9), Start and the right stick pressed stay fixed |
 | Car choice | | a score card with bars beside every car choice, from the original's table `AutoDB` |
+| Music | the audio CD in the drive, tracks 1 to 4 | the soundtracks of N.I.C.E. 2 and N.I.C.E. 1 as files (game folder or Steam), by lot, each title on or off; an own folder of music |
 | Multiplayer | IPX, TCP/IP, modem or cable; each computer sends the position of its own car | LAN only; one common race for all, only the inputs travel; in a fox hunt somebody else is the fox each time, points also for hunts |
 | Mirrored tracks | sounds of the track stay at their old places | they are mirrored, too, and so is the sky |
 | Tracks of the list | 30 | also `austria4`, unfinished in the original's files: "Alpine Grand Prix IV (Hidden)", finished by `alps4.c` (reversed twin, racing line, curve hints, trees, rails, pit lane, the mountain below the road, sounds); never drawn by lot in career and arcade game |

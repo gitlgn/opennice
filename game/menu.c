@@ -21,6 +21,7 @@
 #include "films.h"
 #include "keymap.h"
 #include "tables.h"
+#include "music.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1};
 int g_event, g_hunt, g_death;
@@ -51,6 +52,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
     {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"music2off", &g_set.music_off[0], 0, 0x7fffffff}, {"music1off", &g_set.music_off[1], 0, 0x7fffffff}, {"ownmusic", &g_set.ownmusic, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
 
@@ -81,6 +83,8 @@ void settings_load(const char *file)
         *v++ = 0;
         if (!strcmp(line, "game"))
             snprintf(g_game_dir, sizeof g_game_dir, "%s", v);
+        if (!strcmp(line, "musicdir"))
+            snprintf(g_music_dir, sizeof g_music_dir, "%s", v);
         settings_put(line, atoi(v));
     }
     fclose(f);
@@ -98,6 +102,8 @@ void settings_save(void)
     menu_lan_return();
     if (g_game_dir[0])
         fprintf(f, "game=%s\n", g_game_dir);
+    if (g_music_dir[0])
+        fprintf(f, "musicdir=%s\n", g_music_dir);
     for (i = 0; i < NSETTING; i++)
         fprintf(f, "%s=%d\n", setting[i].name, *setting[i].value);
     bind_save(f);
@@ -523,6 +529,7 @@ static const char *title_of(int s)
     case SCREEN_FAILED: return T("No race", "Kein Rennen");
     case SCREEN_KEYS: return T("Controls", "Steuerung");
     case SCREEN_KEYBOARD: return T("Keyboard", "Tastatur");
+    case SCREEN_MUSIC: return T("Music", "Musik");
     case SCREEN_PAD: return "Gamepad";
     case SCREEN_SOUND: return T("Sound", "Ton");
     case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
@@ -1558,6 +1565,35 @@ static void bind_rows(int pad)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static int g_title_on[96];                               /* the switches of the music screen, written back in change() */
+static void music_rows(void)
+{
+    static char label[96][72];
+    const music_title *t;
+    int n = music_titles(&t), i, any = 0;
+    for (i = 0; i < n && i < 96; i++) {
+        if (t[i].source == MUSIC_OWN)
+            continue;
+        snprintf(label[i], sizeof label[i], "N.I.C.E. %d:  %.48s", t[i].source == MUSIC_N1 ? 1 : 2, t[i].name);
+        g_title_on[i] = music_on(&t[i]), any = 1;
+        onoff(label[i], &g_title_on[i], 0, music_where(t[i].source));
+    }
+    if (!music_where(MUSIC_N2)[0])
+        info("N.I.C.E. 2", T("no soundtrack found", "kein Soundtrack gefunden"));
+    if (!music_where(MUSIC_N1)[0])
+        info("N.I.C.E. 1", T("no soundtrack found", "kein Soundtrack gefunden"));
+    go(T("Own folder", "Eigener Ordner"), GO_DO + MENU_MUSICDIR, T("WAV, MP3, WMA, M4A or FLAC; Enter chooses the folder", "WAV, MP3, WMA, M4A oder FLAC; Enter w\xe4hlt den Ordner"));
+    snprintf(g_row[g_nrow - 1].shown, 64, "%s", g_music_dir[0] ? (strrchr(g_music_dir, '\\') ? strrchr(g_music_dir, '\\') + 1 : g_music_dir) : T("none", "keiner"));
+    if (g_music_dir[0]) {
+        static char count[48];
+        for (i = 0, any = 0; i < n; i++)
+            any += t[i].source == MUSIC_OWN;
+        snprintf(count, sizeof count, T("%d titles in %s", "%d Titel in %s"), any, g_music_dir);
+        onoff(T("Own music", "Eigene Musik"), &g_set.ownmusic, 0, count);
+    }
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The music follows from the next race on; without any soundtrack there is none", "Die Musik gilt ab dem n\xe4" "chsten Rennen; ohne Soundtrack gibt es keine"));
+}
+
 int menu_catching(void) { return g_catch; }
 
 void menu_caught(int code)
@@ -1724,7 +1760,8 @@ static void build(void)
         percent(T("Sound effects", "Ger\xe4usche"), &g_set.effects, T("All sounds of the race", "Alle Ger\xe4usche im Rennen"));
         percent(T("Other cars", "Andere Autos"), &g_set.others, T("Their engines compared with your own", "Ihre Motoren im Vergleich zum eigenen"));
         percent(T("Surroundings", "Umgebung"), &g_set.track_sounds, T("Birds, water, spectators", "V\xf6gel, Wasser, Zuschauer"));
-        percent(T("Music", "Musik"), &g_set.music, T("The tracks in the game's Music folder, in the race", "Die Titel im Ordner Music des Spiels, im Rennen"));
+        percent(T("Music", "Musik"), &g_set.music, T("In the race, the titles chosen below", "Im Rennen, die unten gew\xe4hlten Titel"));
+        go(T("Titles and folder", "Titel und Ordner"), SCREEN_MUSIC, T("Soundtracks of N.I.C.E. 1 and 2, your own music", "Soundtracks von N.I.C.E. 1 und 2, eigene Musik"));
         percent(T("Menu sounds", "Men\xfckl\xe4nge"), &g_set.sounds, "");
         onoff(T("Announcements", "Ansagen"), &g_set.speaker, MENU_SOUND, T("Radio messages on position and damage", "Funkspr\xfc" "che zu Platz und Schaden"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -1757,6 +1794,7 @@ static void build(void)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_KEYBOARD: case SCREEN_PAD: bind_rows(g_screen == SCREEN_PAD); break;
+    case SCREEN_MUSIC: music_rows(); break;
     case SCREEN_HALT:
         go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
         if (g_event == 7)
@@ -1873,6 +1911,8 @@ static void enter(int screen, int at)
         eddi_once(5, "allgem05");                        /* "You do not know what you want" */
     g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
     g_catch = 0, g_catch_help[0] = 0;
+    if (screen == SCREEN_MUSIC)
+        music_find(g_game_dir);
     if (screen == SCREEN_RACE)
         eddi_once(0, "anfang04");
     if (screen == SCREEN_SIGN)
@@ -1964,6 +2004,12 @@ static int change(int dir)
     noise("Menu");
     if (r->value == &g_pick_car && n < g_nwon)
         g_set.car = g_won[n];
+    if (r->value >= g_title_on && r->value < g_title_on + 96) {      /* a title of the soundtracks */
+        const music_title *t;
+        int k = (int)(r->value - g_title_on);
+        if (k < music_titles(&t) && t[k].source != MUSIC_OWN)
+            g_set.music_off[t[k].source] = (g_set.music_off[t[k].source] & ~(1 << (t[k].index & 31))) | (!n << (t[k].index & 31));
+    }
     if (r->value == &g_paint_all)
         g_set.old = n >= g_cars[g_set.car].paints, g_set.paint = n - (g_set.old ? g_cars[g_set.car].paints : 0);
     if ((r->value == &g_set.car || r->value == &g_pick_car) && g_set.paint >= menu_paints(g_set.car))

@@ -36,6 +36,7 @@
 #include "films.h"
 #include "arcade.h"
 #include "keymap.h"
+#include "music.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shlobj.h>
@@ -1795,7 +1796,7 @@ static int menu_scene(void)
 {
     const menu_level *l = &g_levels[g_set.track];
     g_play = 0, g_pause = 0;
-    audio_silence(), audio_music(NULL);
+    audio_silence(), audio_music(NULL, 0);
     leave_replay();
     return show_track(l->dir, chosen_level()) && show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point));
 }
@@ -1810,13 +1811,6 @@ static int g_pad_turn;                                   /* -1, 0, 1: buttons of
 static double g_left;                                    /* time not simulated yet, in steps */
 static float g_wheel;
 static int g_demo;                                       /* the computer drives the player's car too (--race) */
-
-static const char *music_folder(void)
-{
-    static char path[300];
-    snprintf(path, sizeof path, "%s\\Music", g_game_dir);
-    return path;
-}
 
 static void volumes(void)
 {
@@ -2390,7 +2384,7 @@ static int run_race(race_options o, const menu_level *l)
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
-    audio_music(music_folder());
+    music_play();
     g_stage = g_live = 1, g_raced = 1, g_play = 1, g_menu = g_pause = 0, g_left = g_after = 0, g_wheel = 0, g_arrow_shown = 0;
     if (!ON_CAR)
         g_view = VIEW_CHASE;
@@ -2779,6 +2773,23 @@ static int ask_demo(void)                                /* lets the player choo
     return 1;
 }
 
+static void ask_music(void)                              /* the player's own music folder */
+{
+    char dir[MAX_PATH] = "";
+    BROWSEINFOA b = {0};
+    PIDLIST_ABSOLUTE id;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    b.hwndOwner = g_window, b.pszDisplayName = dir, b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    b.lpszTitle = g_set.german ? "Ordner mit eigener Musik (WAV, MP3, WMA, M4A, FLAC)" : "Folder of your own music (WAV, MP3, WMA, M4A, FLAC)";
+    if ((id = SHBrowseForFolderA(&b)) == NULL)
+        return;
+    if (SHGetPathFromIDListA(id, dir) && strlen(dir) < sizeof g_music_dir)
+        snprintf(g_music_dir, sizeof g_music_dir, "%s", dir), g_set.ownmusic = 1;
+    CoTaskMemFree(id);
+    log_line("music folder: %d titles", music_find(g_game_dir));
+    settings_save();
+}
+
 static int save_replay(void)
 {
     char path[300], level[24] = "";
@@ -2860,6 +2871,7 @@ static void act(int what)                                /* what a menu entry as
     case MENU_TRACK: g_stale = 1, g_reload = 0.35, g_ride = 14; break;
     case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point)); break;
     case MENU_SAVE: menu_saved(save_replay() ? 1 : -1); break;
+    case MENU_MUSICDIR: ask_music(); break;
     case MENU_IMPORT:
         if (!ask_demo())
             break;                                       /* else as if switched on */
@@ -3672,7 +3684,9 @@ int main(int argc, char **argv)
         else if (!strcmp(o, "--set")) {                  /* name=number as in the settings file */
             char name[40];
             int n;
-            if (sscanf(a, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
+            if (!strncmp(a, "musicdir=", 9))
+                snprintf(g_music_dir, sizeof g_music_dir, "%s", a + 9);
+            else if (sscanf(a, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
                 return 2;
         } else if (!strcmp(o, "--shot")) shot = a;
         else if (!strcmp(o, "--car")) car = a;

@@ -7,6 +7,9 @@
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -242,13 +245,91 @@ void audio_echo(int on)
     LEAVE;
 }
 
-/* ---- music ---- */
-static struct { HANDLE file, map; const uint8_t *view, *d; int ch, rate, bits; size_t n; double at; volatile int over; } g_song;
-static char g_folder[260];
-static int g_last = -1;
+/* ---- music: WAV files are mapped; other kinds (MP3, WMA, M4A, FLAC) Windows decodes in a thread of their own ---- */
+static struct { HANDLE file, map, worker; const uint8_t *view, *d; uint8_t *own; int ch, rate, bits; volatile size_t n; double at; volatile int over, done, stop; } g_song;
+static char g_list[64][260];
+static int g_nlist, g_last = -1, g_bad;                  /* bad: so many tries in a row failed */
+static char g_decode[260];
+
+static DWORD WINAPI decoder(void *unused)                /* g_song.d grows; n frames are ready */
+{
+    WCHAR w[260];
+    IMFSourceReader *r = NULL;
+    IMFMediaType *t = NULL;
+    PROPVARIANT v;
+    UINT32 rate = 0, ch = 0;
+    size_t most = 0;
+    (void)unused;
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    MFStartup(MF_VERSION, MFSTARTUP_LITE);
+    MultiByteToWideChar(CP_ACP, 0, g_decode, -1, w, 260);
+    if (SUCCEEDED(MFCreateSourceReaderFromURL(w, NULL, &r))) {
+        IMFSourceReader_SetStreamSelection(r, (DWORD)MF_SOURCE_READER_ALL_STREAMS, FALSE);
+        IMFSourceReader_SetStreamSelection(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
+    }
+    if (r) {                                             /* 16-bit PCM wanted; then asked what the decoder agreed to */
+        IMFMediaType *want = NULL;
+        if (SUCCEEDED(MFCreateMediaType(&want))) {
+            IMFMediaType_SetGUID(want, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+            IMFMediaType_SetGUID(want, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+            IMFMediaType_SetUINT32(want, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+            IMFSourceReader_SetCurrentMediaType(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, NULL, want);
+            IMFMediaType_Release(want);
+        }
+        if (SUCCEEDED(IMFSourceReader_GetCurrentMediaType(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, &t))) {
+            IMFMediaType_GetUINT32(t, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
+            IMFMediaType_GetUINT32(t, &MF_MT_AUDIO_NUM_CHANNELS, &ch);
+            IMFMediaType_Release(t);
+        }
+        PropVariantInit(&v);
+        if (rate && ch >= 1 && ch <= 8 && SUCCEEDED(IMFSourceReader_GetPresentationAttribute(r, (DWORD)MF_SOURCE_READER_MEDIASOURCE, &MF_PD_DURATION, &v)))
+            most = (size_t)(v.uhVal.QuadPart / 10000000.0 * rate) + rate;      /* frames, a second to spare */
+        PropVariantClear(&v);
+    }
+    if (most && most < (size_t)rate * 3600 && (g_song.own = malloc(most * ch * 2)) != NULL) {
+        size_t have = 0;
+        g_song.ch = (int)ch, g_song.rate = (int)rate, g_song.bits = 16;
+        g_song.d = g_song.own;
+        while (!g_song.stop) {
+            DWORD flags = 0, len = 0;
+            IMFSample *smp = NULL;
+            IMFMediaBuffer *b = NULL;
+            BYTE *at;
+            if (FAILED(IMFSourceReader_ReadSample(r, (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM, 0, NULL, &flags, NULL, &smp)) || flags & MF_SOURCE_READERF_ENDOFSTREAM) {
+                if (smp)
+                    IMFSample_Release(smp);
+                break;
+            }
+            if (!smp)
+                continue;
+            if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(smp, &b)) && SUCCEEDED(IMFMediaBuffer_Lock(b, &at, NULL, &len))) {
+                size_t frames = len / (ch * 2);
+                frames = have + frames > most ? most - have : frames;
+                memcpy(g_song.own + have * ch * 2, at, frames * ch * 2);
+                have += frames;
+                IMFMediaBuffer_Unlock(b);
+                g_song.n = have;                         /* the mixer may play so far */
+            }
+            if (b)
+                IMFMediaBuffer_Release(b);
+            IMFSample_Release(smp);
+        }
+    }
+    if (r)
+        IMFSourceReader_Release(r);
+    MFShutdown();
+    CoUninitialize();
+    g_song.done = 1;
+    return 0;
+}
 
 static void song_close(void)
 {
+    if (g_song.worker) {
+        g_song.stop = 1;
+        WaitForSingleObject(g_song.worker, INFINITE);
+        CloseHandle(g_song.worker);
+    }
     ENTER;
     if (g_song.view)
         UnmapViewOfFile(g_song.view);
@@ -256,51 +337,58 @@ static void song_close(void)
         CloseHandle(g_song.map);
     if (g_song.file && g_song.file != INVALID_HANDLE_VALUE)
         CloseHandle(g_song.file);
-    memset(&g_song, 0, sizeof g_song);
+    free(g_song.own);
+    memset((void *)&g_song, 0, sizeof g_song);
     LEAVE;
 }
 
-void audio_music(const char *folder)
+void audio_music(const char *const *files, int n)
 {
+    int i;
     song_close();
-    snprintf(g_folder, sizeof g_folder, "%s", folder ? folder : "");
+    for (g_nlist = 0, i = 0; files && i < n && g_nlist < 64; i++)
+        snprintf(g_list[g_nlist++], sizeof *g_list, "%s", files[i]);
+    g_last = -1, g_bad = 0;
 }
 
 void audio_music_step(void)
 {
-    char path[540], name[32][64];
-    WIN32_FIND_DATAA f;
-    HANDLE h;
     LARGE_INTEGER size;
-    int n = 0, i;
-    if (!g_folder[0] || (g_song.d && !g_song.over) || g_tunes <= 0)
+    const char *path, *dot;
+    int i;
+    if (!g_nlist || (g_song.d && !g_song.over) || (g_song.worker && !g_song.done) || g_tunes <= 0)
         return;
+    if (g_song.over)
+        g_bad = 0;                                       /* one was played to its end */
     song_close();
-    snprintf(path, sizeof path, "%s\\*.wav", g_folder);
-    if ((h = FindFirstFileA(path, &f)) != INVALID_HANDLE_VALUE) {
-        do
-            if (strlen(f.cFileName) < 64 && n < 32)
-                strcpy(name[n++], f.cFileName);
-        while (FindNextFileA(h, &f));
-        FindClose(h);
+    if (g_bad > 2 * g_nlist + 2) {                       /* nothing can be played: do not try every frame */
+        g_nlist = 0;
+        return;
     }
-    if (n) {
-        do
-            i = rand() % n;
-        while (n > 1 && i == g_last);
-        g_last = i;
-        snprintf(path, sizeof path, "%s\\%s", g_folder, name[i]);
+    do
+        i = rand() % g_nlist;
+    while (g_nlist > 1 && i == g_last);
+    g_last = i, path = g_list[i];
+    dot = strrchr(path, '.');
+    if (dot && !_stricmp(dot, ".wav")) {
         ENTER;
         g_song.file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
         if (g_song.file != INVALID_HANDLE_VALUE && GetFileSizeEx(g_song.file, &size)
             && (g_song.map = CreateFileMappingA(g_song.file, NULL, PAGE_READONLY, 0, 0, NULL)) != NULL
-            && (g_song.view = MapViewOfFile(g_song.map, FILE_MAP_READ, 0, 0, 0)) != NULL
-            && (g_song.d = wav(g_song.view, (size_t)size.QuadPart, &g_song.ch, &g_song.rate, &g_song.bits, &g_song.n)) != NULL)
-            g_song.n /= (size_t)(g_song.ch * g_song.bits / 8);
+            && (g_song.view = MapViewOfFile(g_song.map, FILE_MAP_READ, 0, 0, 0)) != NULL) {
+            size_t bytes = 0;
+            if ((g_song.d = wav(g_song.view, (size_t)size.QuadPart, &g_song.ch, &g_song.rate, &g_song.bits, &bytes)) != NULL)
+                g_song.n = bytes / (size_t)(g_song.ch * g_song.bits / 8), g_song.done = 1;
+        }
         LEAVE;
+        g_bad = g_song.d ? 0 : g_bad + 1;
+        if (!g_song.d)
+            song_close();
+        return;
     }
-    if (!g_song.d)
-        g_folder[0] = 0;                                 /* nothing to play: do not try every frame */
+    snprintf(g_decode, sizeof g_decode, "%s", path);
+    g_song.worker = CreateThread(NULL, 0, decoder, NULL, 0, NULL);
+    g_bad++;                                             /* until it plays */
 }
 
 static float song_sample(size_t i, int side)
@@ -409,8 +497,10 @@ static void mix(float *out, int frames)
         g_fade += ((g_held ? 0 : 1) - g_fade) * slow;
         if (g_song.d && !g_song.over) {
             size_t n = (size_t)g_song.at;
-            if (n + 2 >= g_song.n)
+            if (n + 2 >= g_song.n && g_song.done)
                 g_song.over = 1;
+            else if (n + 2 >= g_song.n)
+                g_song.at -= (double)g_song.rate / g_rate;  /* the decoder is behind: wait */
             else
                 for (k = 0; k < 2; k++) {
                     float t = (float)(g_song.at - n), a = song_sample(n, k);
@@ -575,5 +665,5 @@ void audio_quit(void)
     g_quit_now = 1;
     if (g_thread)
         WaitForSingleObject(g_thread, 3000);
-    audio_music(NULL);
+    audio_music(NULL, 0);
 }

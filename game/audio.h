@@ -27,7 +27,7 @@ void audio_silence(void);                                /* ends all channels */
 void audio_pause(int on);                                /* holds all channels, not the music */
 
 void audio_levels(int effects, int music);               /* 0 .. 100 */
-void audio_music(const char *folder);                    /* plays its WAVs in random order; NULL = stop */
+void audio_music(const char *const *files, int n);       /* plays them in random order (WAV, and what Windows decodes: MP3, WMA, M4A, FLAC); none = stop */
 void audio_music_step(void);                             /* once a frame: next track */
 
 void audio_clip(const void *pcm, size_t n, int channels, int rate, int bits);       /* sound of a video; the memory stays the caller's; NULL = stop */

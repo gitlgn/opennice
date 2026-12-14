@@ -43,7 +43,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Warm-up | no: the original's Readme says that it was removed |
 | Gravity and grip | yes |
 | Real or changed performance of the cars | yes |
-| Track sounds, music, radio messages | yes |
+| Track sounds, music, radio messages | yes; music: instead of the CD in the drive, the soundtracks of N.I.C.E. 2 (the game's `Music` folder, else Steam) and N.I.C.E. 1 (Steam) by lot, each title on or off, and a folder of the player's own (WAV, MP3, WMA, M4A, FLAC); without any of them no music |
 | Opponents wait for a player far behind | yes, can be switched off |
 | Difficulty fixed or following the player | yes; one strength for all classes |
 | Record the race as a replay file | yes, on request after the race, in a format of its own (.n2r) |
