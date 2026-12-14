@@ -39,7 +39,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
 * Graphics package 4: motion blur, calmer edges far away (after the first three packages have been seen in motion)
-* Dealer of the career: `n2_std` has filters for the classes 1, 2, 3, 9 and 10 (0x48c850), so it may sell the weapon cars (9) and the four cars of class 10, too; opeNice2 sells only 1 to 3. Which ones the original really shows depends on how `GesamtFahrzeugmarkt` is filled at run time; not traced
+* Dealer of the career: the original also sells and hires the six weapon cars of class 9 (for death matches and Shoot Outs) and has used cars that come and go ([career.md](career.md#money)); opeNice2 sells classes 1 to 3, always new, and lends a class 9 car for the death match
 
 ## To be tried by hand
 
