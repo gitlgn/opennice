@@ -38,6 +38,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
   * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
+* Rain with "calm edges far away": the streaks of rain grow much fainter, many are missing at the top of the picture
 * Dealer of the career: the original has used cars that come and go ([career.md](career.md#money)); opeNice2 sells every car new
 
 ## To be tried by hand
