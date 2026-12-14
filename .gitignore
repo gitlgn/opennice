@@ -23,3 +23,6 @@ open2h_*.bin
 open2h_*.csv
 open2h.log
 /game/build/
+# notes and helper scripts of this computer: paths, the player's files, disassembly
+/local/
+CLAUDE.local.md

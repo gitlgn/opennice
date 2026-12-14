@@ -261,7 +261,7 @@ static void find_levels(void)                            /* Strecken.txt: #folde
         menu_level *l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1));
         if (l) {
             g_levels = l, l += g_nlevels++, g_nhidden = 1;
-            strcpy(l->dir, "Austria"), strcpy(l->level, "Austria4"), strcpy(l->title, "Alpine Grand Prix IV (Hidden/Buggy)");
+            strcpy(l->dir, "Austria"), strcpy(l->level, "Austria4"), strcpy(l->title, "Alpine Grand Prix IV (Hidden)");
         }
         free(t);
     }
