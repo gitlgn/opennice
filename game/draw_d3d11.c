@@ -118,7 +118,7 @@ static const char hlsl[] =
     "  float gust = 0.55 + 0.45 * sin(t * 0.7 - run * 2.3), s = 0.5 + 0.35 * sin(t * 1.9 - run * 5 + phase) + 0.25 * sin(t * 4.3 + phase * 2.7);\n"
     "  return float2(0.85, 0.53) * (s * gust * wind.y * much * 0.035 * high * saturate(0.3 + high / 90)); }\n"
     "VO vs(VI i) { VO o;\n"
-    "  if (i.m.w > 3.5) { float3 foot = i.pos; float2 f = normalize(i.pos.xz - eye.xz + float2(0, 0.001));\n"
+    "  if (i.m.w > 3.5 && i.m.w < 4.5) { float3 foot = i.pos; float2 f = normalize(i.pos.xz - eye.xz + float2(0, 0.001));\n"
     "    i.pos += float3(f.y * i.n.x + f.x * i.n.z, i.n.y, f.y * i.n.z - f.x * i.n.x); if (wind.y > 0 && flags.x > 0.5) i.pos.xz += sway(foot, max(i.n.y, 0), i.col.x, i.col.y); i.n = 0; }\n"
     "  float4 w = mul(float4(i.pos, 1), world); o.w = w.xyz; o.m = i.m; o.s = i.s;\n"
     "  o.pos = mul(w, viewproj); o.uv = i.uv; o.col = i.col; o.n = mul(i.n, (float3x3)world);\n"
@@ -184,11 +184,13 @@ static const char hlsl[] =
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
     "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
     /* in a shadow the sky still gives light: the part `fill` of the stored light, from above more than from below */
-    "  float sh = sunlight(i.m.w > 3.5 ? i.w + sun.xyz * 45 : i.w, n), fill = (1 - sh) * 0.3 * (0.75 + 0.25 * n.y) * dim, lit = sk * sh;\n"
+    "  float sh = sunlight(i.m.w > 3.5 ? i.w + sun.xyz * (i.m.w > 4.5 ? 8 : 45) : i.w, n), fill = (1 - sh) * 0.3 * (0.75 + 0.25 * n.y) * dim, lit = sk * sh;\n"
     "  if (i.m.w < 0.5) L = (s < 0 ? -0.3 * s * sk : s * lit) + eye.w + (s < 0 ? 0 : fill);\n"
     /* the stored light already holds the shadows of the big things (0.15 there): never darken those again */
     "  else if (i.m.w < 1.5) L = dim * lerp(min(i.m.z, max(0.4 * i.m.z, 0.4)), i.m.z, sh);\n"
     "  else if (i.m.w < 2.5) L = saturate(s) * i.m.z * lit + eye.w + fill * i.m.z * saturate(s * 4);\n"
+    /* people: the shadow counts once, be it stored or cast, and their dark clothes stay visible in it */
+    "  else if (i.m.w > 4.5) L = dim * (0.35 + 0.7 * min(i.m.z, lerp(0.4, 1, sh))) * (0.9 + 0.2 * s);\n"
     "  else if (i.m.w > 3.5) L = (i.m.z * sun.w + eye.w) * 0.71 * dim * lerp(0.45, 1, sh);\n"
     "  else L = (s < 0 ? -0.1 * s * sk : s * lit + fill * saturate(s * 4)) * i.m.z + eye.w;\n"
     /* the fine surface: grains and cracks nearby, broad spots against the repeating pictures; the slope only counts in the light */

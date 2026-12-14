@@ -390,6 +390,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 * Light is computed per pixel, reflections stay fixed to the world (the original turns the ray by
   the camera a second time, so they slide when the camera turns).
 * Billboards face the eye instead of the picture plane: they do not turn when only the camera turns.
+* Spectators (textures `zusch*`) are flat sheets; with the original's light (smooth normals, sun clamped) those turned away from the sun were black. They have their own kind `DRAW_FIGURE`: stored light or cast shadow, whichever is darker, hardly any direction.
 * The shadow follows the ground on a 6 × 10 grid, has the size of the car and fades in jumps.
 * Headlights of all cars light the road, per pixel. 2500 rain drops / 4000 flakes instead of 256 (fall speed chosen by
   eye). Tyre marks stay for the whole replay (original: the last 128). The night sky is the day picture at 10 %.

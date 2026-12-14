@@ -86,6 +86,7 @@ Collected for the release notes; every package adds its own.
 | Multiplayer | IPX, TCP/IP, modem or cable; each computer sends the position of its own car | LAN only; one common race for all, only the inputs travel; in a fox hunt somebody else is the fox each time, points also for hunts |
 | Mirrored tracks | sounds of the track stay at their old places | they are mirrored, too, and so is the sky |
 | Tracks of the list | 30 | also `austria4`, unfinished in the original's files: "Alpine Grand Prix IV (Hidden/Buggy)", finished by `alps4.c` (reversed twin, racing line, curve hints, trees, rails, pit lane, the mountain below the road, sounds); never drawn by lot in career and arcade game |
+| Light on spectators | sun on one side only: on `austria1` half of the figures get less than 20 % and look black | lit like the plants, from every side, the shadow counted once |
 | Eddi | in the career and its dialogs; 30 of his 145 clips are never called | after ordinary races, too, and a list of all clips to watch; can be limited to the career or switched off |
 | Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
 | Cars | | those of the 1998 demo can be added, with new driving values |

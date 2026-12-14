@@ -13,7 +13,8 @@ enum {
     DRAW_BAKED,      /* L = the stored vertex light */
     DRAW_SMOOTH,     /* clamped sun on the vertex normal times the stored light (objects, cars) */
     DRAW_FLAT_OBJECT, /* sun on the face normal, 10 % from behind, times the stored light */
-    DRAW_BILLBOARD   /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
+    DRAW_BILLBOARD,  /* upright picture turned to the eye: pos = foot, normal = offset (right, up, away); stored light */
+    DRAW_FIGURE      /* people cut out of one sheet: light like a billboard's, only a little less from behind */
 };
 enum { SHINE_NONE, SHINE_GLOSS /* sun highlight */, SHINE_REFLECT /* and the reflection picture */,
        SHINE_LAMP /* fully lit at night */, SHINE_PAVED = -2 /* gets shiny when wet */, SHINE_SOIL = -1 /* only dark */, SHINE_ROCK = -3 };

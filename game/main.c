@@ -194,6 +194,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
         int glass = p->tex >= 0 && !_stricmp(m->tex[p->tex].name, "chrome");
         int painted = p->tex >= 0 && paint_name && !_stricmp(m->tex[p->tex].name, paint_name);
         int smooth = glass || (p->flags & 0x100), shine = SHINE_NONE;
+        int figure = type == MESH_OBJECT && p->tex >= 0 && !_strnicmp(m->tex[p->tex].name, "zusch", 5);      /* spectators: half of them would be black */
         float a = p->a, b = type == MESH_BODY ? 0 : p->b;
         if (type == MESH_BODY && smooth)
             shine = painted ? SHINE_REFLECT : SHINE_GLOSS;
@@ -214,7 +215,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
             color565(glass ? 0x0987 : p->color, d->color);
             d->a = a, d->b = b, d->shine = (float)shine;
             d->light = shadow ? shadow[p->c[k].vert] : 1.0f;
-            d->kind = (float)(smooth ? DRAW_SMOOTH : DRAW_FLAT_OBJECT);
+            d->kind = (float)(figure ? DRAW_FIGURE : smooth ? DRAW_SMOOTH : DRAW_FLAT_OBJECT);
             if (type == MESH_BILLBOARD) {
                 d->kind = DRAW_BILLBOARD, d->a = 1, d->b = 0;
                 if (p->tex >= 0)                         /* its colour is not used: the wind */
