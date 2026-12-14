@@ -310,6 +310,7 @@ Own additions; settings `motionblur` (0 off, 1 light, 2 strong) and `calmedges` 
 * Calm edges: each picture is shifted by a fraction of a pixel (8 places, Halton 2, 3) and mixed with the ones before, followed along their way
   (Catmull-Rom), kept within what this picture shows around the pixel (colour box of 3 x 3, one standard deviation); the new picture counts
   10 %, more the faster things move (half at 13 pixels). What moves is sharpened again for the eye only (contrast adaptive, never fed back).
+  Rain is new in every picture: where its streaks are seen, the pixel takes this picture alone (a mark in the 4th channel of the way, 0.05 ms).
   Keyed pictures keep their leaves far away (alpha raised by a quarter per smaller copy). Thin far things (wires, rails, needles) stop
   breaking into dashes. Measured against 16 samples per pixel the single picture is a little further off than with multisampling alone (softer
   textures in motion); rain streaks get fainter.

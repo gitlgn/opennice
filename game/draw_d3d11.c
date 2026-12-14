@@ -106,7 +106,10 @@ static ID3D11Texture2D *obj_depth;
 static ID3D11DepthStencilView *obj_dsv;
 static int obj_w, obj_h;
 static ID3D11VertexShader *move_vs;
-static ID3D11PixelShader *move_ps, *motion_ps, *motion_ms_ps, *calm_ps, *tile_ps, *blur_ps, *sharpen_ps;
+static ID3D11BlendState *mark_state;
+static const draw_vertex *rain_v;                       /* this picture's rain, marked for the calm edges */
+static int rain_n;
+static ID3D11PixelShader *mark_ps, *move_ps, *motion_ps, *motion_ms_ps, *calm_ps, *tile_ps, *blur_ps, *sharpen_ps;
 static uint8_t *tex_holes;            /* per texture: has transparent texels */
 static cbuf cbv;
 static char err[512];
@@ -358,7 +361,11 @@ static const char hlsl[] =
     /* motion: what moves itself (cars, wheels) draws its way since the picture before and its distance; the rest moved with the eye */
     "struct MO { float4 pos : SV_Position; float4 a : A; float4 b : B; };\n"
     "MO mvs(VI i) { MO o; o.pos = mul(mul(float4(i.pos, 1), world), unshifted); o.a = o.pos; o.b = mul(mul(float4(i.pos, 1), world_before), before); return o; }\n"
-    "float4 mops(MO i) : SV_Target { float2 t = i.b.w > 0.01 ? i.b.xy / i.b.w : i.a.xy / i.a.w; return float4((i.a.xy / i.a.w - t) * float2(0.5, -0.5), i.a.w, 1); }\n"
+    "float4 mops(MO i) : SV_Target { float2 t = i.b.w > 0.01 ? i.b.xy / i.b.w : i.a.xy / i.a.w; return float4((i.a.xy / i.a.w - t) * float2(0.5, -0.5), i.a.w, 0); }\n"
+    /* what is new in every picture (rain): marked in the 4th channel, where it is not hidden */
+    "float4 rps(VO i) : SV_Target { int2 p = int2(i.pos.xy);\n"
+    "#ifdef MS\n float d = zbuf.Load(p, 0);\n#else\n float d = zbuf.Load(int3(p, 0));\n#endif\n"
+    "  if (i.pos.z < d) discard; float4 g = gps(i); return float4(0, 0, 0, saturate(max(g.r, max(g.g, g.b)) * 5)); }\n"
     "Texture2D<float4> moves : register(t9); Texture2D hist : register(t10); Texture2D<float4> tiles : register(t11);\n"
     /* per pixel: way on the screen since the picture before (0 .. 1 units of the picture) and distance */
     "float4 xps(BO i) : SV_Target { int2 p = int2(i.pos.xy), size;\n"
@@ -368,7 +375,7 @@ static const char hlsl[] =
     "  float4 b = d <= 0 ? mul(float4(way, 0), before) : mul(float4(eye.xyz + way * z, 1), before);\n"
     "  float2 mo = b.w > 0.01 ? (c - b.xy / b.w) * float2(0.5, -0.5) : 0; float4 o = tex.Load(int3(p, 0));\n"
     "  if (o.z > 0 && abs(o.z - z) < 0.03 * z + 0.5) mo = o.xy;\n"
-    "  return float4(mo, z, 0); }\n"
+    "  return float4(mo, z, o.w); }\n"
     /* calm edges: this picture mixed with the ones before, followed along their way; what the before holds is kept within what
      * this picture shows around the pixel (no trails). Mixed in a squeezed light, so that single bright points do not flicker */
     "float3 ycc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }\n"
@@ -389,7 +396,7 @@ static const char hlsl[] =
     "  float2 back = (p + 0.5) / size - mo; if (calm2.x > 0.5 || any(back < 0) || any(back > 1)) return float4(unsqueeze(rgb(mid)), 1);\n"
     "  m1 /= 9; float3 sd = sqrt(max(m2 / 9 - m1 * m1, 0)), h = ycc(squeeze(cubic(back, size))), d = h - m1, u = abs(d) / (sd + 0.0002);\n"
     "  float k = max(u.x, max(u.y, u.z)); if (k > 1) h = m1 + d / k;\n"
-    "  float a = clamp(0.1 + 0.03 * length(mo * size), 0.1, 0.5);\n"
+    "  float a = max(clamp(0.1 + 0.03 * length(mo * size), 0.1, 0.5), moves.Load(int3(p, 0)).w);\n"
     "  return float4(unsqueeze(rgb(lerp(h, mid, a))), 1); }\n"
     /* following the pictures before softens what moves: sharpened again for the eye only, more where the contrast is low
      * (after AMD's contrast adaptive sharpening) */
@@ -511,6 +518,9 @@ static int make_states(void)
     ID3D11Device_CreateBlendState(dev, &bl, &mix);
     bl.RenderTarget[0].RenderTargetWriteMask = 0;
     ID3D11Device_CreateBlendState(dev, &bl, &unseen);
+    bl.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;           /* the strongest mark */
+    bl.RenderTarget[0].SrcBlendAlpha = bl.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE, bl.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_MAX;
+    ID3D11Device_CreateBlendState(dev, &bl, &mark_state);
     z.DepthEnable = TRUE, z.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL;
     ID3D11Device_CreateDepthStencilState(dev, &z, &ds_test);
     d.ByteWidth = DYN_MAX * sizeof(draw_vertex), d.Usage = D3D11_USAGE_DYNAMIC, d.BindFlags = D3D11_BIND_VERTEX_BUFFER;
@@ -821,10 +831,14 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     corner_ms_ps = make_ps("aps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
     air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
     motion_ms_ps = make_ps("xps");
+    if (samples > 1)
+        mark_ps = make_ps("rps");
     defines = NULL;
+    if (samples <= 1)
+        mark_ps = make_ps("rps");
     motion_ps = make_ps("xps"), move_vs = make_vs("mvs", 0), move_ps = make_ps("mops");
     calm_ps = make_ps("tps"), tile_ps = make_ps("kps"), blur_ps = make_ps("zps"), sharpen_ps = make_ps("shps");
-    if (!motion_ps || !motion_ms_ps || !move_vs || !move_ps || !calm_ps || !sharpen_ps || !tile_ps || !blur_ps)
+    if (!mark_ps || !motion_ps || !motion_ms_ps || !move_vs || !move_ps || !calm_ps || !sharpen_ps || !tile_ps || !blur_ps)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
     grass_vs = make_vs("gvs", 0);
     if (!grass_vs)
@@ -855,6 +869,8 @@ void draw_quit(void)
     REL(move_vs);
     REL(move_ps);
     REL(calm_ps);
+    REL(mark_ps);
+    REL(mark_state);
     REL(tile_ps);
     REL(blur_ps);
     REL(sharpen_ps);
@@ -1410,6 +1426,13 @@ void draw_shadow(const draw_vertex *v, int nv, int tex)
         draw_loose(v, nv, tex, shadow_ps, darken);
 }
 
+void draw_rain(const draw_vertex *v, int nv)
+{
+    draw_glow(v, nv, -1);
+    if (into == &whole)
+        rain_v = v, rain_n = nv;
+}
+
 void draw_glow(const draw_vertex *v, int nv, int tex)
 {
     ID3D11ShaderResourceView *none = NULL;
@@ -1612,9 +1635,21 @@ static int motion_pass(void)                             /* the way of every pix
                 ID3D11DeviceContext_Draw(ctx, (UINT)a->m->part[j].count, (UINT)a->m->part[j].first);
         }
     }
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &whole.depth_srv);
+    if (want_calm && rain_n >= 3) {                      /* rain: new in every picture, the pictures before do not hold it */
+        float keep[16];
+        memcpy(keep, cbv.world, sizeof keep);
+        ID3D11DeviceContext_OMSetRenderTargets(ctx, 1, &obj.rtv, NULL);
+        ID3D11DeviceContext_RSSetViewports(ctx, 1, &vp);
+        ID3D11DeviceContext_IASetInputLayout(ctx, layout);
+        ID3D11DeviceContext_IASetPrimitiveTopology(ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ID3D11DeviceContext_VSSetShader(ctx, vs, NULL, 0);
+        draw_loose(rain_v, rain_n, -1, mark_ps, mark_state);
+        memcpy(cbv.world, keep, sizeof keep);
+    }
+    rain_n = 0;
     ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)cb, 0, NULL, &cbv, 0, 0);
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
-    ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &whole.depth_srv);
     whole_picture(moves.rtv, moves.w, moves.h, samples > 1 ? motion_ms_ps : motion_ps, NULL, obj.srv);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);       /* read from now on */

@@ -1405,7 +1405,7 @@ static void draw_scene(draw_view *v, double frame)
         fall(v, g_rep ? now : frame / 8, speed);
     draw_glow(g_floor.v, g_floor.n, g_shadow_tex);
     draw_glow(g_cover.v, g_cover.n, g_shadow_tex);
-    draw_glow(g_lines.v, g_lines.n, -1);
+    draw_rain(g_lines.v, g_lines.n);
     draw_glow(g_spark.v, g_spark.n, g_shadow_tex);
     draw_glow(g_fire.v, g_fire.n, g_fire_tex);
     draw_glow(g_bolt.v, g_bolt.n, g_bolt_tex);

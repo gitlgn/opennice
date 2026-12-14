@@ -97,6 +97,7 @@ void draw_shadow(const draw_vertex *v, int nv, int tex);
  * the shape being the picture's alpha); tex -1 = plain; light 1 = rain and snow, hidden under roofs (draw_cast_roof),
  * 2 = smoke, soft where it touches something */
 void draw_glow(const draw_vertex *v, int nv, int tex);
+void draw_rain(const draw_vertex *v, int nv);           /* as draw_glow without a picture; kept apart by the calm edges (it is new in every picture) */
 void draw_sky(const draw_mesh *m, float scale);          /* around the eye, behind everything solid: call it after all meshes */
 /* a wet road: draws the ground again as a mirror for what the picture holds so far (after the sky and the lamps, before smoke
  * and rain); time moves the rings of the drops */
