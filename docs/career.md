@@ -35,6 +35,11 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
   `SPONSTARTFAKTOR`.
 
+* **Statistics** (own form of the tables `SpielerSaison`, `Saisonverlauf`, `Kontoauszug` and the totals of `Spielmenu`): every change of the money is booked
+  (kind, class, amount, car, track, item or sponsor; the last 64 are kept), every race of the championship leaves place, standing, points and prize money (this
+  season and the one before), and the career counts races, wins, places 1 to 3, retirements, prize money, seasons and titles. Lines `B`, `H`, `Q` and `T` of
+  `opennice2.car`; older files load without them.
+
 ## Unlocking
 
 * No league locks cars or tracks in the career; only money does (no such check or data field found).
@@ -114,7 +119,7 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
-* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them), account list. The cheats: [features.md](features.md#cheats).
+* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them). The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 

@@ -63,7 +63,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | (new) Cars, names and paints of the 1998 demo | yes, from the player's own copy of the demo; the demo's looks follow the paints of the final game in the same row; opponents get one of the two looks by lot |
 | (new) Score card beside the car choice | yes: power, top speed, 0 - 100, brakes and grip as bars, with maker, year, weight, drive and gears, from the table `AutoDB`; quick race, training, arcade game, career and dealer, when the window is wide enough |
 | Replay archive | yes: play; no editing |
-| Records and statistics | best laps per track, direction and car; no statistics |
+| Records and statistics | best laps per track, direction and car; career: statistics and account (own form, see [career.md](career.md)) |
 | Eddi's clips | all 194 films can be watched; he speaks up in the career and, if wanted, everywhere; tips on request |
 | Car and track editor | out of scope |
 

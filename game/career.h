@@ -7,6 +7,11 @@
 enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_BODY, PARTS };
 typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12], hired; } career_car;   /* part: level 0 .. 5; wear: percent */
 typedef struct { char dir[24], level[24]; int weather; } career_race;
+typedef struct { char track[40]; int place, points, standing, prize; } career_race_done;          /* a race of the season, as the table SpielerSaison of the original */
+enum { BOOK_BUY, BOOK_SELL, BOOK_TEST, BOOK_HIRE, BOOK_REPAIR, BOOK_TUNE, BOOK_NITRO, BOOK_ARMS, BOOK_ARMS_SOLD, BOOK_PRIZE, BOOK_SPONSOR, BOOK_BONUS,
+       BOOK_SERIES, BOOK_SPECIAL, BOOK_HUNT, BOOKS };
+typedef struct { int kind, cls, amount; char what[40]; } career_booking;                        /* a line of the account, as the table Kontoauszug */
+enum { TALLY_RACES, TALLY_WINS, TALLY_PODIUM, TALLY_PRIZE, TALLY_SEASONS, TALLY_TITLES, TALLY_OUT, TALLIES };
 typedef struct {
     int league, next, season;                            /* league 0 .. 3; next: how many races are driven */
     int placed;                                          /* races that count for the sponsor */
@@ -15,6 +20,9 @@ typedef struct {
     career_race plan[16];
     int series;                                          /* the race outside the championship before the next one is driven */
     int ko, out[8];                                      /* ko: 1 knock-out, the last of every race is out, + 2 with weapons; out: the place he got, 0 = still in */
+    career_race_done now[16], before[16];                   /* the races of this season and of the one before */
+    int nnow, nbefore, best;                             /* best: the best final place, 0 = none yet; seen with the league of best_league */
+    int best_league;
 } career_class;
 typedef struct {
     int on, races, money, skill, sponsor, keys, use[3];  /* skill 0 .. 100: where the opponents are between the league's limits; keys: a bit for class * 4 + league; use: car, -1 none */
@@ -25,6 +33,9 @@ typedef struct {
     int item[22];                                        /* weapons and accessories by the engine's number: ammunition + 1, 0 = not bought */
     int driver;                                          /* the player's figure: row of FahrerDB */
     career_race where;                                   /* its track */
+    career_booking book[64];                             /* the newest last */
+    int nbook;
+    int tally[TALLIES];                                  /* of the whole career */
 } career_game;
 typedef struct { char name[40]; int price, ammo, full, rivals; } career_item;      /* ammo: price of one shot; full: how many fit in; rivals: they use it, too */
 typedef struct { char name[24], slogan[80]; int basic, win, second, fourth, bonus, place, share, standing; } career_sponsor;
@@ -91,5 +102,6 @@ void career_answer(const char *name);                    /* Eddi's clip of a mes
 int  career_next_clip(char *path, int size);             /* 1 = this one is to be shown now */
 char *career_money(char *s, int n);                      /* with points between the thousands; s: 16 */
 void career_save(void);
+const char *career_track_title(const char *dir, const char *level);
 
 #endif

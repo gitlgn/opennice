@@ -531,6 +531,8 @@ static const char *title_of(int s)
     case SCREEN_KEYS: return T("Controls", "Steuerung");
     case SCREEN_KEYBOARD: return T("Keyboard", "Tastatur");
     case SCREEN_MUSIC: return T("Music", "Musik");
+    case SCREEN_STATS: return T("Statistics", "Statistik");
+    case SCREEN_ACCOUNT: return T("Account", "Kontoauszug");
     case SCREEN_PAD: return "Gamepad";
     case SCREEN_SOUND: return T("Sound", "Ton");
     case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
@@ -981,6 +983,7 @@ static void career_rows(void)
     } else
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", T("none yet", "noch keiner"));
     go(T("Standings", "Tabelle"), SCREEN_SEASON, T("All eight drivers of this championship", "Alle acht Fahrer dieser Meisterschaft"));
+    go(T("Statistics", "Statistik"), SCREEN_STATS, T("Your races so far, the course of the season and the account", "Deine Rennen bisher, der Verlauf der Saison und der Kontoauszug"));
     go(T("Career ladder", "Karriereleiter"), SCREEN_LADDER, T("All leagues and keys at a glance", "Alle Ligen und Schl\xfcssel auf einen Blick"));
     snprintf(g_row[g_nrow - 1].shown, 64, T("%d of 12 keys", "%d von 12 Schl\xfcsseln"), key_count());
     go(T("New career", "Neue Karriere"), SCREEN_CARNEW, T("The running one stays until you start the new one", "Die laufende bleibt, bis du die neue startest"));
@@ -1161,6 +1164,76 @@ static void season_rows(void)
         info(T("Mode", "Modus"), mode_name(g_ko));
     if (!g_after_career)
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Points for places 1 to 6: 10, 6, 4, 3, 2, 1", "Punkte f\xfcr Platz 1 bis 6: 10, 6, 4, 3, 2, 1"));
+}
+
+static void stats_rows(void)                             /* own form of the original's SAISONSTATISTIK, SAISONVERLAUF and the player's record */
+{
+    static char text[8][64], label[34][48], shown[34][64];
+    const career_game *g = &g_car_game;
+    const career_class *c = &g->c[g_class];
+    const int *t = g->tally;
+    char a[24];
+    int i, n = 0, k;
+    snprintf(text[0], 64, "%d", t[TALLY_RACES]);
+    info(T("Races", "Rennen"), text[0]);
+    snprintf(text[1], 64, T("%d   (%d %%)", "%d   (%d %%)"), t[TALLY_WINS], t[TALLY_RACES] ? t[TALLY_WINS] * 100 / t[TALLY_RACES] : 0);
+    info(T("Won", "Gewonnen"), text[1]);
+    snprintf(text[2], 64, "%d", t[TALLY_PODIUM]);
+    info(T("Places 1 to 3", "Platz 1 bis 3"), text[2]);
+    snprintf(text[3], 64, "%d", t[TALLY_OUT]);
+    info(T("Retired", "Ausgefallen"), text[3]);
+    snprintf(text[4], 64, "%s $", career_money(a, t[TALLY_PRIZE]));
+    info(T("Prize money", "Preisgeld"), text[4]);
+    snprintf(text[5], 64, T("%d, champion %d times", "%d, davon %d Mal Meister"), t[TALLY_SEASONS], t[TALLY_TITLES]);
+    info(T("Seasons ended", "Beendete Saisons"), text[5]);
+    for (i = 0; i < 3; i++) {
+        snprintf(label[n], 48, T("Best in %s", "Bestes in %s"), class_name(i));
+        if (g->c[i].best)
+            snprintf(shown[n], 64, T("place %d, %s league", "Platz %d, Liga %s"), g->c[i].best, league_name(g->c[i].best_league));
+        else
+            snprintf(shown[n], 64, "%s", T("no season ended yet", "noch keine Saison beendet"));
+        info(label[n], shown[n]), n++;
+    }
+    go(T("Account", "Kontoauszug"), SCREEN_ACCOUNT, T("What came in and went out, the newest first", "Was hereinkam und hinausging, das Neueste zuerst"));
+    snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, g->money));
+    for (k = 0; k < 2; k++) {
+        const career_race_done *r = k ? c->before : c->now;
+        int m = k ? c->nbefore : c->nnow;
+        if (!m)
+            continue;
+        snprintf(label[n], 48, "%s", k ? T("Season before", "Saison davor") : T("This season", "Diese Saison"));
+        snprintf(shown[n], 64, "%s", class_name(g_class));
+        info(label[n], shown[n]), n++;
+        for (i = 0; i < m && n < 34; i++, n++) {
+            snprintf(label[n], 48, "%d.  %.36s", i + 1, r[i].track);
+            if (r[i].place < 0)
+                snprintf(shown[n], 64, T("out (%d), standing %d, %d points", "raus (%d.), Tabelle %d., %d Pkt."), -r[i].place, r[i].standing, r[i].points);
+            else
+                snprintf(shown[n], 64, T("place %d, standing %d, %d points, %s $", "Platz %d, Tabelle %d., %d Pkt., %s $"), r[i].place, r[i].standing, r[i].points, career_money(a, r[i].prize));
+            info(label[n], shown[n]);
+        }
+    }
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The season shown is of the class chosen in the career", "Die Saison ist die der Klasse, die in der Karriere gew\xe4hlt ist"));
+}
+
+static void account_rows(void)
+{
+    static char shown[64][64];
+    static const char *const de[BOOKS] = {"Kauf", "Verkauf", "Probefahrt", "Miete", "Reparatur", "Tuning", "Nitro", "Waffen", "Waffe verkauft", "Preisgeld", "Sponsor",
+                                          "Vertragspr\xe4mie", "Rennserie", "Sonderrennen", "Fuchsjagd"};
+    static const char *const en[BOOKS] = {"Bought", "Sold", "Test drive", "Hire", "Repair", "Tuning", "Nitro", "Weapons", "Weapon sold", "Prize money", "Sponsor",
+                                          "Contract bonus", "Race series", "Special race", "Fox hunt"};
+    const career_game *g = &g_car_game;
+    char a[24];
+    int i, n = 0;
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The last 64 bookings are kept", "Die letzten 64 Buchungen bleiben"));
+    if (!g->nbook)
+        info(T("No bookings yet", "Noch keine Buchungen"), "");
+    for (i = g->nbook - 1; i >= 0; i--, n++) {
+        const career_booking *b = &g->book[i];
+        snprintf(shown[n], 64, "%s%s $   %.36s", b->amount < 0 ? "- " : "+ ", career_money(a, b->amount < 0 ? -b->amount : b->amount), b->what[0] ? b->what : class_name(b->cls));
+        info(g_set.german ? de[b->kind] : en[b->kind], shown[n]);
+    }
 }
 
 static void ladder_rows(void)
@@ -1802,6 +1875,8 @@ static void build(void)
         break;
     case SCREEN_KEYBOARD: case SCREEN_PAD: bind_rows(g_screen == SCREEN_PAD); break;
     case SCREEN_MUSIC: music_rows(); break;
+    case SCREEN_STATS: stats_rows(); break;
+    case SCREEN_ACCOUNT: account_rows(); break;
     case SCREEN_HALT:
         go(T("Continue", "Weiter"), GO_DO + MENU_RESUME, "");
         if (g_event == 7)

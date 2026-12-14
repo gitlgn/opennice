@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -17,8 +17,8 @@ Updated after every package; last: 2026-12-14 (keys and gamepad can be assigned;
 
 | Area | There | Missing |
 |---|---|---|
-| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them), account list, statistics |
-| Statistics | best laps | the rest |
+| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series, statistics and account | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them) |
+| Statistics | best laps; career: races, wins, places 1 to 3, prize money, seasons, best place per class, the course of this season and the one before, the last 64 bookings | records of the opponents, the statistics outside the career |
 | Multiplayer ([multiplayer.md](multiplayer.md)), LAN only for now | races, fox hunts and death matches for up to 8 in a LAN, several races with points, visible lobby, check of versions and files; the computer drives for who is gone, way back also after a restart, another computer takes over from the host; encrypted, with a password if wanted | a test on two real computers; online |
 
 ## Open
@@ -78,6 +78,7 @@ Collected for the release notes; every package adds its own.
 | Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: race series | on free weekends, with standings of its own | one before each championship race, no standings |
+| Career: statistics | screens SAISONSTATISTIK, SAISONVERLAUF (with a chart), KONTOAUSZUG, REKORDTABELLE, profiles of the opponents | one screen "Statistics" (whole career, best place per class, races of this season and the one before as lines) and an account of the last 64 bookings; no chart |
 | Fox hunt | | a wrecked fox counts as caught |
 | Controls | one device at a time (F5), one key or input per action | keyboard and gamepad together, each assigned on its own; two per action; Esc, F2 to F12 (but F5, F9), Start and the right stick pressed stay fixed |
 | Car choice | | a score card with bars beside every car choice, from the original's table `AutoDB` |
