@@ -28,6 +28,7 @@
 #include "video.h"
 #include "audio.h"
 #include "race.h"
+#include "cheat.h"
 #include "log.h"
 #include "demo.h"
 #include "record.h"
@@ -1654,6 +1655,8 @@ static void key(HWND h, WPARAM k)
         return;
     }
     if (g_live && k != VK_F11 && k != VK_OEM_PLUS && k != VK_ADD && k != VK_OEM_MINUS && k != VK_SUBTRACT) {
+        if (g_live == 1 && !g_roll && cheat_race_key((int)k))
+            return;
         if (k == VK_ESCAPE)
             g_menu = 1, menu_open(SCREEN_HALT);
         else if (display_key(k))
@@ -1829,7 +1832,7 @@ static void lap_news(float best)
     if (best <= 0 || (g_best > 0 && best >= g_best))
         return;
     g_best = best;
-    if (!g_counts || (how = record_add(g_raced_level, g_back, g_rep->driver[0].car, (int)(best * 1000 + 0.5f), g_race_sky)) == 0)
+    if (!g_counts || cheat_used() || (how = record_add(g_raced_level, g_back, g_rep->driver[0].car, (int)(best * 1000 + 0.5f), g_race_sky)) == 0)
         return;
     log_line("best lap %.3f s, %s", best, how > 1 ? "record of the track" : "record of this car");
     snprintf(g_new, sizeof g_new, "%s", how > 1 ? (g_set.german ? "Neuer Streckenrekord!" : "New track record!")
@@ -1882,7 +1885,7 @@ static void keep_ghost(float time)                       /* the drive from g_lap
     int ms = (int)(time * 1000 + 0.5f), laps = g_event == 2 ? g_laps : 0;
     int old = ghost_find(g_home, g_rep->level, laps, g_rep->driver[0].car, NULL), first;
     n2d_replay *g;
-    if (g_lap_from < 0 || ms <= 0 || (old && ms >= old) || (g = ghost_cut(g_rep, g_lap_from, g_rep->nframes - 1, ms)) == NULL)
+    if (g_lap_from < 0 || ms <= 0 || cheat_used() || (old && ms >= old) || (g = ghost_cut(g_rep, g_lap_from, g_rep->nframes - 1, ms)) == NULL)
         return;
     log_line("new ghost %s: %s", g->driver[0].name, ghost_save(g_home, laps, g) ? "saved" : "not saved");
     first = !g_ghost;
@@ -2005,11 +2008,15 @@ static void lan_seats(race_options *o, int klass, int same)        /* host: seat
         const lan_seat *s = &g_lan.seat[c];
         if (s->here) {
             snprintf(o->car[c].car, sizeof o->car[c].car, "%s", s->car), o->car[c].paint = s->paint;
+            for (i = 0; cheat_is_car(o->car[c].car) && !g_lan.choice.funny && i < g_ncars; i++)      /* not allowed by the host */
+                snprintf(o->car[c].car, sizeof o->car[c].car, "%s", g_cars[i].dir), o->car[c].paint = 0;
             o->gears_by_hand[c] = s->gears, o->pedals_apart[c] = s->pedals, snprintf(o->name[c], sizeof o->name[c], "%.15s", s->name);
             continue;
         }
         for (i = 0, tries = 0; tries < 10000; tries++) {     /* cars that everybody has: not the two of the demo */
-            i = g_set.field == 2 ? g_set.car : rand() % g_ncars;
+            i = g_set.field == 2 && !cheat_is_car(g_cars[g_set.car].dir) ? g_set.car : rand() % g_ncars;
+            if (cheat_is_car(g_cars[i].dir))             /* the Funny Car is only for people */
+                continue;
             if (g_set.field == 2 || (_stricmp(g_cars[i].dir, "ford") && _stricmp(g_cars[i].dir, "vw") && (g_set.field == 1 || same < 2 || g_cars[i].klass == klass)))
                 break;
         }
@@ -2215,7 +2222,7 @@ static int start_race(void)
     } else if (g_event == 5) {                           /* any car of the class, lent */
         klass = menu_special(), l = &g_levels[g_set.track];
         for (i = k = 0; i < g_ncars; i++)
-            if (klass && g_cars[i].klass == klass && rand() % ++k == 0)
+            if (klass && g_cars[i].klass == klass && !cheat_is_car(g_cars[i].dir) && rand() % ++k == 0)
                 g_set.car = i, g_set.paint = 0;
         if (!k)
             return 0;
@@ -2247,8 +2254,10 @@ static int start_race(void)
         same += g_cars[i].klass == klass;
     for (k = 0; k < o.ncars; k++) {
         i = g_set.car;
-        for (tries = 0; k && g_set.field < 2 && tries < 10000; tries++) {
+        for (tries = 0; k && (g_set.field < 2 || cheat_is_car(g_cars[g_set.car].dir)) && tries < 10000; tries++) {
             i = rand() % g_ncars;
+            if (cheat_is_car(g_cars[i].dir))             /* the Funny Car is only for the player */
+                continue;
             if (g_ncars < 2 || (i != g_set.car && (g_set.field == 1 || same < 2 || g_cars[i].klass == klass)))
                 break;
         }
@@ -2300,7 +2309,7 @@ static int start_race(void)
         for (k = 0, o.ncars = 8; k < 8; k++) {
             do
                 i = k ? rand() % g_ncars : g_set.car;
-            while (g_cars[i].klass != klass);
+            while (g_cars[i].klass != klass || (k && cheat_is_car(g_cars[i].dir)));
             snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
             o.car[k].paint = k ? menu_paint_lot(i, rand()) : menu_paint(i, 0), o.grid[k] = k ? k : 8;
         }
@@ -3208,6 +3217,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_KEYUP: if (w < 256) g_down[w] = 0; return 0;
     case WM_KILLFOCUS: memset(g_down, 0, sizeof g_down); return 0;
     case WM_KEYDOWN:
+        if (!(l & 1 << 30) && !(g_menu && (menu_typing() || menu_catching())))
+            cheat_key((int)w);                           /* the original's cheats: words typed anywhere */
         if (g_live && !g_menu && w < 256)
             g_down[w] = 1;
         if (g_live && !g_menu && l & 1 << 30)            /* key repeat */
@@ -3375,7 +3386,7 @@ static void run(HWND h, draw_view *view)
             Sleep(20);
             continue;
         }
-        picture(view, g_set.fps && note[0] ? note : NULL);
+        picture(view, cheat_note() ? cheat_note() : g_set.fps && note[0] ? note : NULL);
         if (g_mark)
             mark();
         draw_present(g_set.vsync);

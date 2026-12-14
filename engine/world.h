@@ -40,5 +40,6 @@ void n2_load_sounds(const char *track, const char *level);  /* after the cars we
 void n2_world_reset(void);
 int n2_race_setup(int drivers, char level[13]);             /* from the options block 0x4d3e14 */
 void n2_session_start(int autopilot);
+void n2_item_slots(void);                                   /* 0x444b80: which items each car has; for the cheat OVERKILL */
 void n2_race_frame(double dt);                              /* drivers, physics, race logic, effects */
 #endif

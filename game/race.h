@@ -103,6 +103,10 @@ int race_power(const char *dir, const char *code, int *power);       /* what the
 void race_fame(const char *dir, int i, char *name, int size, int *score);       /* the original's ten best */
 int race_adapt(int strength);            /* after the race: what the opponents need next time, as in the original */
 int race_over(void);                     /* the player (or everybody) has finished */
+/* the cheat BUGGYBOY's keys (0x41f4e1): repair the car in view, the computer drives (again) or not, opponents' strength
+ * +1 / -1 %. -1 = not now (no race, or one of several computers); else 1, the autopilot on (1) or off, the new strength */
+enum { RACE_CHEAT_REPAIR, RACE_CHEAT_PILOT, RACE_CHEAT_HARDER, RACE_CHEAT_EASIER };
+int race_cheat(int what);
 const char *race_error(void);
 int race_dump(const char *file);         /* the engine's memory, for tools/native_check.py */
 #endif

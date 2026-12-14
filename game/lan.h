@@ -14,7 +14,7 @@
 #include "rollback.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
-#define LAN_PROTO 4
+#define LAN_PROTO 5
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
@@ -23,6 +23,7 @@ typedef struct {                         /* what the host chooses; as in menu_se
     char dir[12], level[12];
     int reverse, weather, laps, opponents, strength, items, damage, nitro, trees, wait, gravity, grip, field;
     int kind, fox, races;                /* 0 ordinary race, 1 fox hunt, 2 death match; the fox: 0 in turn, else seat + 1; races whose points are added up */
+    int funny;                           /* the Funny Car of the cheat MACHTHREE may be chosen */
 } lan_choice;
 
 typedef struct {

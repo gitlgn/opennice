@@ -55,7 +55,8 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
   and at the own computer. So only the host needs the firewall's permission. Addresses outside private networks are ignored, sending and receiving. Every message is a repetition of what is
   the case (lobby 10 a second), so nothing has to be sent again; the race's messages are those of `rollback.c`.
 * Lobby (`SCREEN_LAN`, `SCREEN_LOBBY` in `menu.c`) with the original's pictures `Netzwerk` and `netwait`. The host chooses track, conditions, laps, computer drivers and race options, everybody
-  the own car; the clients' own settings come back afterwards. It starts when all are ready and nobody lacks a car or the track; the lobby names what is missing at whom.
+  the own car; the clients' own settings come back afterwards. "Funny Car allowed" (off at first): only then can anybody choose the car of the cheat MACHTHREE; it
+  travels with the rules (`LAN_PROTO` 5), and the host replaces it should a seat still hold it. Computer drivers never get it. Cheats themselves do nothing in a LAN. It starts when all are ready and nobody lacks a car or the track; the lobby names what is missing at whom.
 * Versions: `LAN_PROTO` (messages) and `RACE_SIM` (the race's arithmetic, `race.h`, to be raised with every change a race can feel). Other versions are listed but cannot be chosen.
 * Files: each computer sums up what its engine loads (program tables, track, car types, each car). If that differs, the race does not begin and the lobby says whose files differ.
 * Outside `race.c` car 0 is always the own one: own car and car 0 change places in all functions and in the recording, so displays, camera and results needed no change.
