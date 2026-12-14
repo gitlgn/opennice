@@ -69,6 +69,10 @@ Multiplayer: two real computers, WLAN, the sounds during such a race. Only drive
 * Locked tracks: all are free from the start
 * Car and track editor
 * Pull on the steering for wheels with force feedback
+* Rounder car bodies (tried 2026-12-14): every face of the body as a curved patch (PN triangles, cut into 16), corner
+  normals only over faces bending less than 40 degrees, creases kept straight so the patches do not part. Without that
+  care hard edges swell into bumps (the rear of the Diablo); with it the cars only get slightly rounder wings and flanks,
+  hardly seen from the usual camera, for 16 times the triangles of every car. Not worth it
 
 ## Before the first official release
 
