@@ -46,6 +46,7 @@ typedef struct {
     float shafts, cones, haze, haze_color[3];            /* light of the sun and of the lamps in it; haze: what a unit of way takes */
     int nflashes;
     struct { float pos[3], reach, color[3]; } flash[DRAW_FLASHES];        /* explosions, weapons, brake lights: shine on all around */
+    float since;                                         /* seconds since the last picture (motion blur); 0 = a cut, nothing is carried over */
 } draw_view;
 
 int  draw_init(void *hwnd, int w, int h, int samples);   /* hwnd NULL = picture only */
@@ -61,6 +62,10 @@ void draw_light(int shadows, int corners, int glow);
 /* hdr 1: light beyond white, brought back by a soft curve in draw_finish; gloss 0 shine as in 1998, 1, 2 (finer): paint and
  * windows mirror what draw_around has seen */
 void draw_paint(int hdr, int gloss);
+/* blur 0 off, 1 light, 2 strong: what moves on the screen is smeared along its way; calm 1: the picture is shifted by a fraction
+ * of a pixel each time and mixed with the ones before (edges and fine things far away stop flickering), keyed pictures keep
+ * their leaves far away. Both follow cars by what draw_mesh_draw was given in the frame before */
+void draw_motion(int blur, int calm);
 /* after the shadow maps, before draw_begin: the picture all around a place, for paint and windows. Draw the scene for each
  * face 0 .. 5 that returns 1, then call draw_around_end; gone with draw_around(v, NULL, 0) */
 int  draw_around(const draw_view *v, const float at[3], int face);

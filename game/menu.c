@@ -24,7 +24,7 @@
 #include "music.h"
 #include "cheat.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -52,7 +52,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
     {"music2off", &g_set.music_off[0], 0, 0x7fffffff}, {"music1off", &g_set.music_off[1], 0, 0x7fffffff}, {"ownmusic", &g_set.ownmusic, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
@@ -1847,6 +1847,9 @@ static void build(void)
                        T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
                  64, "%d %%", g_set.scale * 25);
         snprintf(value(T("Smooth edges", "Kantengl\xe4ttung"), &g_set.aa, 0, 3, 1, MENU_PICTURE, T("Multisampling", "Multisampling"))->shown, 64, g_set.aa ? "%dx" : T("off", "aus"), 1 << g_set.aa);
+        onoff(T("Calm edges far away", "Ruhige Kanten in der Ferne"), &g_set.calm, MENU_PICTURE, T("Fine things far away stop flickering", "Feines in der Ferne flimmert nicht mehr"));
+        snprintf(value(T("Motion blur", "Bewegungsunsch\xe4rfe"), &g_set.blur, 0, 2, 1, MENU_PICTURE, T("What moves fast is smeared along its way", "Was sich schnell bewegt, verschwimmt entlang seines Weges"))->shown,
+                 64, "%s", g_set.blur > 1 ? T("strong", "stark") : g_set.blur ? T("light", "leicht") : T("off", "aus"));
         onoff(T("Wait for the display", "Bildsynchronisation"), &g_set.vsync, 0, T("Avoids torn pictures", "Verhindert zerrissene Bilder"));
         onoff(T("Show frame rate", "Bildrate anzeigen"), &g_set.fps, 0, "");
         snprintf(value(T("Language", "Sprache"), &g_set.german, 0, 1, 1, 0, "Deutsch / English")->shown, 64, "%s", T("English", "Deutsch"));
