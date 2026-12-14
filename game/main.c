@@ -636,6 +636,7 @@ static int g_mud_next;
 static const n2d_replay *g_mud_rep;
 static double replay_time(double frame);
 static int raining(void);
+static double rate(void);
 
 static double frame_at(double t)                         /* the frame of a moment of the recording's clock */
 {
@@ -941,15 +942,132 @@ static int far_first(const void *a, const void *b)
     return (p < q) - (p > q);
 }
 
+/* spray behind the wheels on a wet road (own addition): puffs left every SPRAY_STEP seconds where the tyre touched
+ * the road, rising and growing; nothing is kept, every picture finds them again from the recorded way */
+enum { SPRAY_PUFFS = 20, SPRAY_MAX = 64 * 4 * SPRAY_PUFFS };
+#define SPRAY_STEP 0.05
+static n2d_cloud g_spray[SPRAY_MAX];
+static float g_spray_a[SPRAY_MAX];
+
+/* which wheels touch a wet road at that step: not in the air, not under a roof (tunnels); kept for the steps still seen */
+static int wet_wheels(int car, long step, const n2d_pose *b, float W)
+{
+    static struct { long step; int car, wheels; } seen[64 * SPRAY_PUFFS * 2];
+    unsigned h = (unsigned)(step * 64 + car) % (unsigned)(sizeof seen / sizeof *seen);
+    const car_model *c = &g_car[car];
+    int faces[512], n = 0, i, k, q, wheels = 0;
+    float reach = c->front - c->back + 2 * W;
+    if (seen[h].step == step + 1 && seen[h].car == car)  /* step + 1: 0 means empty */
+        return seen[h].wheels;
+    for (i = 0; i < g_level->nfaces && n < 512; i++) {
+        const n2d_poly *f = &g_level->face[i];
+        float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f, y0 = 1e9f;
+        if (fabsf(f->normal[1]) < 0.2f)
+            continue;
+        for (k = 0; k < f->n; k++) {
+            const float *a = g_level->vert[f->c[k].vert].pos;
+            x0 = fminf(x0, a[0]), x1 = fmaxf(x1, a[0]), z0 = fminf(z0, a[2]), z1 = fmaxf(z1, a[2]), y0 = fminf(y0, a[1]);
+        }
+        if (x0 < b->pos[0] + reach && x1 > b->pos[0] - reach && z0 < b->pos[2] + reach && z1 > b->pos[2] - reach && y0 < b->pos[1] + 400)
+            faces[n++] = i;
+    }
+    for (q = 0; q < 4; q++) {
+        float side = q & 1 ? 1.0f : -1.0f, x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear, at[3], under, over = 1e30f;
+        for (k = 0; k < 3; k++)
+            at[k] = b->pos[k] + x * b->rot[k] + z * b->rot[6 + k];
+        under = ground_y(faces, n, at[0], at[1] + 0.5f * W, at[2], -1e30f);
+        for (i = 0; i < n; i++) {                        /* a roof: faces that look down, above the wheel */
+            const n2d_poly *p = &g_level->face[faces[i]];
+            const float *a = g_level->vert[p->c[0].vert].pos;
+            int t;
+            if (p->normal[1] > -0.2f)
+                continue;
+            for (t = 2; t < p->n; t++) {
+                const float *e = g_level->vert[p->c[t - 1].vert].pos, *g = g_level->vert[p->c[t].vert].pos;
+                float d = (e[0] - a[0]) * (g[2] - a[2]) - (g[0] - a[0]) * (e[2] - a[2]), u, w2, y;
+                if (fabsf(d) < 1e-6f)
+                    continue;
+                u = ((at[0] - a[0]) * (g[2] - a[2]) - (g[0] - a[0]) * (at[2] - a[2])) / d;
+                w2 = ((e[0] - a[0]) * (at[2] - a[2]) - (at[0] - a[0]) * (e[2] - a[2])) / d;
+                if (u < 0 || w2 < 0 || u + w2 > 1)
+                    continue;
+                y = a[1] + u * (e[1] - a[1]) + w2 * (g[1] - a[1]);
+                if (y > at[1] && y < over)
+                    over = y;
+            }
+        }
+        if (at[1] - under < 0.4f * W && over > at[1] + 400)
+            wheels |= 1 << q;
+    }
+    seen[h].step = step + 1, seen[h].car = car, seen[h].wheels = wheels;
+    return wheels;
+}
+
+static int make_spray(const draw_view *v, double frame, double now)
+{
+    int i, q, k, j, n = 0;
+    double first = floor(now / SPRAY_STEP);
+    if (!g_set.spray || !raining() || !g_rep)
+        return 0;
+    for (i = 0; i < g_rep->ncars && i < 64; i++) {
+        const car_model *c = &g_car[i];
+        float W = c->wide > 1 ? c->wide : 8, ahead = 0;          /* half the car's width */
+        n2d_pose now_p = pose_at(i, frame);
+        if (!c->body)
+            continue;
+        for (j = 0; j < 3; j++)
+            ahead += (now_p.pos[j] - v->eye[j]) * v->fwd[j];
+        if (ahead < -10 * W || ahead > 3000)
+            continue;
+        for (k = 0; k < SPRAY_PUFFS; k++) {
+            double born = (first - k) * SPRAY_STEP, age = now - born, at = frame - age * rate();
+            n2d_pose a, b;
+            float vel[3], speed = 0, strong;
+            int touch;
+            if (at < 1)
+                break;
+            a = pose_at(i, at - 1), b = pose_at(i, at);
+            for (j = 0; j < 3; j++)
+                vel[j] = (b.pos[j] - a.pos[j]) * (float)rate(), speed += vel[j] * vel[j];
+            speed = sqrtf(speed);
+            strong = (speed - 80) / 420;
+            if (speed > 2500 || strong <= 0)
+                continue;
+            strong = strong > 1 ? 1 : strong;
+            touch = wet_wheels(i, (long)(first - k), &b, W);
+            for (q = 0; q < 4; q++) {
+                n2d_cloud *s = &g_spray[n];
+                if (!(touch >> q & 1))
+                    continue;
+                float side = q & 1 ? 1.0f : -1.0f, x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear;
+                float life = 0.5f + 0.5f * strong;
+                if (age >= life)
+                    continue;
+                for (j = 0; j < 3; j++) {                /* where the tyre touched; the water keeps a fifth of the car's speed and goes up and out */
+                    s->pos[j] = b.pos[j] + x * b.rot[j] + z * b.rot[6 + j] + 0.15f * W * b.rot[3 + j];
+                    s->vel[j] = 0.25f * vel[j] + side * 2.0f * W * b.rot[j] + 5.0f * W * b.rot[3 + j];
+                }
+                s->time = (float)born, s->life = life, s->angle = (float)(born * 7.3 + q * 1.7), s->spin = 0.6f;
+                s->size = W * (q < 2 ? 0.35f : 0.5f) * (0.5f + 0.5f * strong);
+                s->color = 0xc638;                       /* light grey */
+                g_spray_a[n++] = (q < 2 ? 0.25f : 0.4f) * strong;
+            }
+        }
+    }
+    return n;
+}
+
 static void clouds_and_sparks(const draw_view *v, double frame, double now)
 {
     static const float puff[4] = {0.0f, 0.5f, 0.1836f, 0.6836f}, star[4] = {0.0469f, 0.75f, 0.1875f, 0.8906f};
-    const n2d_cloud *live[1024];
-    int i, k, f, n = 0;
+    static const n2d_cloud *live[1024 + SPRAY_MAX];
+    int i, k, f, n = 0, wet = make_spray(v, frame, now);
     float dim = v->night ? 0.12f : 1;
     for (i = 0; i < g_rep->nclouds && n < 1024 && g_rep->cloud[i].time <= now; i++)
         if (g_rep->cloud[i].time + g_rep->cloud[i].life > now)
             live[n++] = &g_rep->cloud[i];
+    for (i = 0; i < wet; i++)
+        live[n++] = &g_spray[i];
     g_sort_view = v;
     qsort((void *)live, (size_t)n, sizeof *live, far_first);
     for (i = 0; i < n; i++) {                            /* path 0x4413b0, look 0x4115e0 */
@@ -960,8 +1078,10 @@ static void clouds_and_sparks(const draw_view *v, double frame, double now)
         color565(c->color, col);
         for (k = 0; k < 3; k++)
             col[k] *= dim;
+        if (c >= g_spray && c < g_spray + SPRAY_MAX)    /* spray: faint, and only in its first moments fully */
+            left = g_spray_a[c - g_spray] * sqrtf(1 - age / c->life);
         if (depth_of(v, p) > v->znear)
-            sprite(&g_cover, v, p, c->size / (0.2f + 0.8f * left), c->angle + age * c->spin, puff, col, left, 0);
+            sprite(&g_cover, v, p, c->size / (0.2f + 0.8f * (c >= g_spray && c < g_spray + SPRAY_MAX ? 1 - age / c->life : left)), c->angle + age * c->spin, puff, col, left, 0);
     }
     for (i = 0; i < g_cover.n; i++)                      /* smoke: soft edges on the ground */
         g_cover.v[i].light = 2;

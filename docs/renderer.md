@@ -282,6 +282,14 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   Winding back gathers it again from the start. In the shader the mud sits low on the car (car height / radius, more at
   front and back) in spots of a value noise of 1/7 radius, takes the coat away and stops the mirroring where it is thick.
   Rain darkens paint and mud a little and makes the coat 1.8 times brighter. No measurable cost.
+* Spray (setting `spray`, own, only in rain): nothing is kept; every picture finds the puffs again from the recorded way.
+  Every 0.05 s of the last second each wheel leaves a puff where it touched the road, if the car went faster than 80 units/s
+  (fully at 500): it keeps a quarter of the car's speed, goes up 5 and out 2 half car widths a second, grows like the smoke,
+  lives 0.5 to 1 s and is faint (rear 0.4, front 0.25). The puffs are sorted with the smoke. A wheel only throws water when
+  it touches the ground (contact point less than 0.4 half widths above the highest ground under it, from the faces near the
+  car) and no face looking down is within 400 units above it (tunnels, overhanging rocks): cars in the air stay dry. The
+  test is kept per car and step. In an Arizona replay car 0 had no contact in about 15 % of the steps: jumps, the tunnel
+  and the overhangs. Cost within the measuring noise (6.02 / 6.11 ms).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

@@ -28,6 +28,7 @@ typedef struct {
     int blur, calm;                                      /* motion blur: 0 off, 1 light, 2 strong; calm edges far away */
     int eye;                                             /* the eye gets used to the dark (tunnels) */
     int grime;                                           /* mud off the road and rain on the cars */
+    int spray;                                           /* water thrown up behind the wheels in the rain */
 } menu_settings;
 extern menu_settings g_set;
 
