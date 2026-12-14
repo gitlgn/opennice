@@ -439,7 +439,8 @@ of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surrou
 
 ## Ray tracing (a test, branch `rt-poc`)
 
-Switch "Raytracing (Versuch)" in the picture settings (ini `raytrace`, `--trace 1`), with "Dark corners" on: the dark corners
+`--trace` (ini `raytrace`) is a pair of bits: 1 dark corners by rays, 2 shadows of the sun by rays. The menu row
+"Raytracing (Versuch)" only switches the first. With bit 1 and "Dark corners" on, the dark corners
 come from rays against the world's triangles instead of the guess from the depth picture. Direct3D 11 has no ray tracing of
 its own, so the rays run in a pixel shader (`tps_ao`): 8 rays a pixel at half size, cosine-weighted, 14 units long.
 
@@ -451,3 +452,14 @@ its own, so the rays run in a pixel shader (`tps_ao`): 8 rays a pixel at half si
   shader, wide nodes) or Direct3D 12 with hardware rays.
 * What it shows: a little more shade under roofs and where walls meet the ground, stable when turning (no screen edges).
   Cars are not in it, so the shade under them is gone.
+
+Shadows of the sun (bit 2): every lit pixel of ground and objects farther than 480 units (where the shadow maps get coarse;
+with shadow maps off: all) sends one ray to the sun, up to 3000 units long, from cell to cell of the same grid; a cell is
+skipped while the ray is above its highest point. Hit = in shadow (hard, no softening yet). The pictures around the car for
+the paint send no rays. Billboards (trees, bushes) and cars are not in the grid and cast no ray shadows.
+
+* Measured (1280 x 720, Arizona 1): 2.31 / 2.25 ms without, 4.76 / 4.34 ms with (evening / day); Austria 4 by day 2.71 / 5.86 ms
+  with both bits.
+* Seen: far rocks and towers throw shadows on each other in the evening, where the coarse shadow maps showed nothing; by day
+  the difference is small.
+* Tried: cells of 8 x 8 with their highest point to jump over first: slower (5.99 ms), the low sun runs close to the ground.

@@ -101,10 +101,20 @@ static float *rt_tri;                                    /* 9 floats a triangle 
 static int rt_n, rt_cap, want_trace, rt_nodes_n;
 static ID3D11Buffer *rt_nodes_b, *rt_tris_b, *rt_cb;
 static ID3D11ShaderResourceView *rt_nodes, *rt_tris, *rt_list;
-static ID3D11Buffer *rt_list_b;
+static ID3D11Buffer *rt_list_b, *rt_block_b;
+static ID3D11ShaderResourceView *rt_block;
 static float rt_grid[4];
 static ID3D11PixelShader *trace_ao_ps, *trace_ao_ms_ps;
 static draw_view rt_view;                                /* the eye of this picture, for the rays */
+static float rt_const[28];
+
+static void trace_pause(void)                            /* the pictures around the car and in the mirror: no rays to the sun */
+{
+    if (rt_cb && rt_const[24] != 0) {
+        rt_const[24] = 0;
+        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)rt_cb, 0, NULL, rt_const, 0, 0);
+    }
+}
 static ID3D11Texture2D *around_tex, *around_depth;
 static ID3D11ShaderResourceView *around_srv;
 #define SCENE_FORMAT (want_hdr ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM)
@@ -180,6 +190,37 @@ static const char hlsl[] =
     "  float3 q = mul(float4(p + float3(0, 5, 0), 1), roofmap).xyz; if (max(abs(q.x), abs(q.y)) > 0.98) return 1;\n"
     "  q.xy = q.xy * float2(0.5, -0.5) + 0.5; return soft(roofs, q, 0, 3 / rain.y); }\n"
     /* the place is lifted off its surface by what the looks around it can reach, or lit ground would shade itself */
+    /* ray tracing (a test): the world's triangles, three float4 each (corner, two edges), in a grid over x and z: a cell holds
+     * first and count in a list of triangles that reach into it. The rays of the dark corners are short: they look into one
+     * to four cells */
+    "StructuredBuffer<float4> rtn : register(t13); StructuredBuffer<float4> rtt : register(t14);\n"
+    "cbuffer T : register(b3) { float4 rt_eye; float4 rt_right; float4 rt_up; float4 rt_fwd; float4 rt_set; float4 rt_grid; float4 rt_more; }\n"
+    "static uint rt_steps;\n"
+    "StructuredBuffer<uint4> rtc : register(t15); StructuredBuffer<uint> rtl : register(t16);\n"
+    "bool blocked(float3 o, float3 d, float tmax) { float3 e = o + d * tmax;\n"
+    "  int2 lo = int2(floor((min(o.xz, e.xz) - rt_grid.xy) * rt_grid.z)), hi = int2(floor((max(o.xz, e.xz) - rt_grid.xy) * rt_grid.z));\n"
+    "  lo = max(lo, 0), hi = min(hi, int2(rt_grid.w, rt_set.z) - 1);\n"
+    "  [loop] for (int z = lo.y; z <= hi.y; z++) [loop] for (int x = lo.x; x <= hi.x; x++) { uint4 c = rtc[z * (int)rt_grid.w + x];\n"
+    "    [loop] for (uint k = c.x; k < c.x + c.y; k++) { uint t3 = rtl[k] * 3; rt_steps++; float3 v0 = rtt[t3].xyz, e1 = rtt[t3 + 1].xyz, e2 = rtt[t3 + 2].xyz;\n"
+    "      float3 p = cross(d, e2); float det = dot(e1, p); if (abs(det) < 1e-9) continue; float id = 1 / det; float3 s = o - v0;\n"
+    "      float u = dot(s, p) * id; if (u < 0 || u > 1) continue; float3 q = cross(s, e1); float v = dot(d, q) * id;\n"
+    "      if (v < 0 || u + v > 1) continue; float t = dot(e2, q) * id; if (t > 0 && t < tmax) return true; } }\n"
+    "  return false; }\n"
+    /* a long ray (to the sun): cell by cell along its way over x and z; a cell is skipped while the ray is above all of it */
+    "StructuredBuffer<float> rtb : register(t17);\n"
+    "bool tri_hit(float3 o, float3 d, uint k, float tmax) { uint t3 = rtl[k] * 3; float3 v0 = rtt[t3].xyz, e1 = rtt[t3 + 1].xyz, e2 = rtt[t3 + 2].xyz;\n"
+    "  float3 p = cross(d, e2); float det = dot(e1, p); if (abs(det) < 1e-9) return false; float id = 1 / det; float3 s = o - v0;\n"
+    "  float u = dot(s, p) * id; if (u < 0 || u > 1) return false; float3 q = cross(s, e1); float v = dot(d, q) * id;\n"
+    "  if (v < 0 || u + v > 1) return false; float h = dot(e2, q) * id; return h > 0 && h < tmax; }\n"
+    /* cell by cell along the way; a cell is skipped while the ray is above all of it (8 x 8 cells at once was slower) */
+    "bool blocked_far(float3 o, float3 d, float tmax) { int nx = (int)rt_grid.w, nz = (int)rt_set.z;\n"
+    "  float2 g = (o.xz - rt_grid.xy) * rt_grid.z, dd = d.xz * rt_grid.z; int2 c = int2(floor(g)), st = int2(dd.x >= 0 ? 1 : -1, dd.y >= 0 ? 1 : -1);\n"
+    "  float2 inv = 1 / max(abs(dd), 1e-7), next = (st > 0 ? (c + 1 - g) : (g - c)) * inv; float t = 0;\n"
+    "  [loop] for (int m = 0; m < 400 && t < tmax; m++) { if (any(c < 0) || c.x >= nx || c.y >= nz) return false;\n"
+    "    uint4 cell = rtc[c.y * nx + c.x];\n"
+    "    if (o.y + d.y * t <= asfloat(cell.z)) [loop] for (uint k = cell.x; k < cell.x + cell.y; k++) if (tri_hit(o, d, k, tmax)) return true;\n"
+    "    if (next.x < next.y) { t = next.x; next.x += inv.x; c.x += st.x; } else { t = next.y; next.y += inv.y; c.y += st.y; } }\n"
+    "  return false; }\n"
     "float sunlight(float3 p, float3 n) { if (cast.x <= 0) return 1;\n"
     "  float slope = sqrt(saturate(1 - dot(n, sun.xyz) * dot(n, sun.xyz)));\n"
     "  for (int k = 0; k < 4; k++) { float texel = 2 / length(float3(sunmap[k]._m00, sunmap[k]._m10, sunmap[k]._m20)) / cast.y;\n"
@@ -219,7 +260,10 @@ static const char hlsl[] =
     "  float l2 = dot(i.n, i.n); float3 n = l2 > 0 ? i.n / sqrt(l2) : i.n, add = 0;\n"
     "  float s = dot(n, sun.xyz), L, dim = flags.w > 0.5 ? 0.1 : 1, sk = sun.w * dim;\n"
     /* in a shadow the sky still gives light: the part `fill` of the stored light, from above more than from below */
-    "  float sh = sunlight(i.m.w > 3.5 ? i.w + sun.xyz * (i.m.w > 4.5 ? 8 : 45) : i.w, n), fill = (1 - sh) * 0.3 * (0.75 + 0.25 * n.y) * dim, lit = sk * sh;\n"
+    "  float sh = sunlight(i.m.w > 3.5 ? i.w + sun.xyz * (i.m.w > 4.5 ? 8 : 45) : i.w, n);\n"
+    "  float far = distance(i.w, eye.xyz); if (rt_more.x > 0 && sh > 0 && dot(n, sun.xyz) > 0 && i.m.w < 3.5 && far > rt_more.z) {\n"
+    "    if (blocked_far(i.w + n * (0.08 + 0.0006 * far) + sun.xyz * 0.05, sun.xyz, rt_more.y)) sh = 0; }\n"
+    "  float fill = (1 - sh) * 0.3 * (0.75 + 0.25 * n.y) * dim, lit = sk * sh;\n"
     "  if (i.m.w < 0.5) L = (s < 0 ? -0.3 * s * sk : s * lit) + eye.w + (s < 0 ? 0 : fill);\n"
     /* the stored light already holds the shadows of the big things (0.15 there): never darken those again */
     "  else if (i.m.w < 1.5) L = dim * lerp(min(i.m.z, max(0.4 * i.m.z, 0.4)), i.m.z, sh);\n"
@@ -293,22 +337,6 @@ static const char hlsl[] =
     "  for (int k = 0; k < 12; k++) { float a = turn + k * 2.4, far = (k + 0.5) / 12 * reach; float3 v = place(at + int2(float2(cos(a), sin(a)) * far), size) - p;\n"
     "    float q = dot(v, v), f = max(R * R - q, 0); sum += f * f * f * max((dot(v, n) - 0.25 - 0.003 * p.z) / (q + 0.5), 0); }\n"
     "  return float2(max(1 - sum * 5 / (pow(R, 6) * 12) * 2.2, 0.25), p.z); }\n"
-    /* ray tracing (a test): the world's triangles, three float4 each (corner, two edges), in a grid over x and z: a cell holds
-     * first and count in a list of triangles that reach into it. The rays of the dark corners are short: they look into one
-     * to four cells */
-    "StructuredBuffer<float4> rtn : register(t13); StructuredBuffer<float4> rtt : register(t14);\n"
-    "cbuffer T : register(b3) { float4 rt_eye; float4 rt_right; float4 rt_up; float4 rt_fwd; float4 rt_set; float4 rt_grid; }\n"
-    "static uint rt_steps;\n"
-    "StructuredBuffer<uint2> rtc : register(t15); StructuredBuffer<uint> rtl : register(t16);\n"
-    "bool blocked(float3 o, float3 d, float tmax) { float3 e = o + d * tmax;\n"
-    "  int2 lo = int2(floor((min(o.xz, e.xz) - rt_grid.xy) * rt_grid.z)), hi = int2(floor((max(o.xz, e.xz) - rt_grid.xy) * rt_grid.z));\n"
-    "  lo = max(lo, 0), hi = min(hi, int2(rt_grid.w, rt_set.z) - 1);\n"
-    "  [loop] for (int z = lo.y; z <= hi.y; z++) [loop] for (int x = lo.x; x <= hi.x; x++) { uint2 c = rtc[z * (int)rt_grid.w + x];\n"
-    "    [loop] for (uint k = c.x; k < c.x + c.y; k++) { uint t3 = rtl[k] * 3; rt_steps++; float3 v0 = rtt[t3].xyz, e1 = rtt[t3 + 1].xyz, e2 = rtt[t3 + 2].xyz;\n"
-    "      float3 p = cross(d, e2); float det = dot(e1, p); if (abs(det) < 1e-9) continue; float id = 1 / det; float3 s = o - v0;\n"
-    "      float u = dot(s, p) * id; if (u < 0 || u > 1) continue; float3 q = cross(s, e1); float v = dot(d, q) * id;\n"
-    "      if (v < 0 || u + v > 1) continue; float t = dot(e2, q) * id; if (t > 0 && t < tmax) return true; } }\n"
-    "  return false; }\n"
     "float2 tps_ao(BO i) : SV_Target { int2 size;\n"
     "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
     "  int2 at = int2(i.pos.xy) * 2; float3 p = place(at, size); if (p.z > 1500) return float2(1, p.z);\n"
@@ -1265,6 +1293,7 @@ int draw_around(const draw_view *v, const float at[3], int k)
     static const float way[6][3][3] = {                  /* right, up, ahead, as the card wants the faces */
         {{0, 0, -1}, {0, 1, 0}, {1, 0, 0}}, {{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}}, {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}},
         {{1, 0, 0}, {0, 0, 1}, {0, -1, 0}}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}, {{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}}};
+    trace_pause();
     draw_view a = *v;
     around_ready = 0;
     if (!at || !want_gloss || k > 5 || !make_around(want_gloss > 1 ? 512 : 256))
@@ -1286,9 +1315,27 @@ void draw_around_end(void)
     into = &whole;
 }
 
+static void trace_begin(const draw_view *v)              /* the rays' constants for this picture; the triangles stay bound */
+{
+    static unsigned frame;
+    ID3D11ShaderResourceView *rt[5] = {NULL, rt_tris, rt_nodes, rt_list, rt_block};
+    float *c = rt_const;
+    if (!rt_cb || !rt_nodes)
+        return;
+    memset(rt_const, 0, sizeof rt_const);
+    memcpy(c, v->eye, 12), memcpy(c + 4, v->right, 12), memcpy(c + 8, v->up, 12), memcpy(c + 12, v->fwd, 12);
+    c[16] = 14, c[17] = (float)(frame++ % 64), c[18] = (float)rt_nodes_n;
+    memcpy(c + 20, rt_grid, 16);
+    c[24] = want_trace & 2 ? 1.0f : 0.0f, c[25] = getenv("N2_RT_LEN") ? (float)atof(getenv("N2_RT_LEN")) : 3000, c[26] = want_shadows ? 480.0f : 0.0f;  /* near: the shadow maps are fine there */
+    ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)rt_cb, 0, NULL, c, 0, 0);
+    ID3D11DeviceContext_PSSetConstantBuffers(ctx, 3, 1, &rt_cb);
+    ID3D11DeviceContext_PSSetShaderResources(ctx, 13, 5, rt);
+}
+
 void draw_begin(const draw_view *v)
 {
     rt_view = *v;
+    trace_begin(v);
     float ty = 1.0f / v->tan_y, tx = ty * into->h / into->w, n = v->znear, f = v->zfar;
     float za = n / (n - f), zb = -n * f / (n - f);       /* reversed: near -> 1, far -> 0 */
     float clear[4] = {v->fog_color[0], v->fog_color[1], v->fog_color[2], 1};
@@ -1611,6 +1658,8 @@ int draw_trace_build(void)                               /* the grid: cells of R
     REL(rt_tris_b);
     REL(rt_list);
     REL(rt_list_b);
+    REL(rt_block);
+    REL(rt_block_b);
     if (rt_n < 1)
         goto done;
     for (i = 0; i < 3 * rt_n; i++)
@@ -1619,7 +1668,7 @@ int draw_trace_build(void)                               /* the grid: cells of R
             lo[j] = v < lo[j] ? v : lo[j], hi[j] = v > hi[j] ? v : hi[j];
         }
     nx = (int)((hi[0] - lo[0]) / RT_CELL) + 1, nz = (int)((hi[1] - lo[1]) / RT_CELL) + 1;
-    if ((double)nx * nz > 4e6 || (cell = calloc((size_t)nx * nz, 2 * sizeof *cell)) == NULL || (fill = calloc((size_t)nx * nz, sizeof *fill)) == NULL)
+    if ((double)nx * nz > 4e6 || (cell = calloc((size_t)nx * nz, 4 * sizeof *cell)) == NULL || (fill = calloc((size_t)nx * nz, sizeof *fill)) == NULL)
         goto done;
     for (j = 0; j < 2; j++)                              /* count, then place */
         for (i = 0; i < rt_n; i++) {
@@ -1631,13 +1680,19 @@ int draw_trace_build(void)                               /* the grid: cells of R
             for (z = (int)((z0 - lo[1]) / RT_CELL); z <= (int)((z1 - lo[1]) / RT_CELL); z++)
                 for (x = (int)((x0 - lo[0]) / RT_CELL); x <= (int)((x1 - lo[0]) / RT_CELL); x++)
                     if (!j)
-                        cell[2 * (z * nx + x) + 1]++, total++;
-                    else
-                        list[cell[2 * (z * nx + x)] + fill[z * nx + x]++] = (unsigned)i;
+                        cell[4 * (z * nx + x) + 1]++, total++;
+                    else {
+                        float top = t[1] > t[4] ? t[1] : t[4], was;
+                        top = top > t[7] ? top : t[7];
+                        memcpy(&was, &cell[4 * (z * nx + x) + 2], 4);
+                        if (!fill[z * nx + x] || top > was)
+                            memcpy(&cell[4 * (z * nx + x) + 2], &top, 4);
+                        list[cell[4 * (z * nx + x)] + fill[z * nx + x]++] = (unsigned)i;
+                    }
             if (!j && i == rt_n - 1) {
                 unsigned at = 0;
                 for (k = 0; k < nx * nz; k++)
-                    cell[2 * k] = at, at += cell[2 * k + 1];
+                    cell[4 * k] = at, at += cell[4 * k + 1];
                 if ((list = malloc(sizeof *list * (size_t)(total + 1))) == NULL)
                     goto done;
             }
@@ -1651,14 +1706,31 @@ int draw_trace_build(void)                               /* the grid: cells of R
         out[12 * i + 3] = out[12 * i + 7] = out[12 * i + 11] = 0;
     }
     rt_tris = make_list(out, 3 * rt_n, 16, &rt_tris_b);
-    rt_nodes = make_list(cell, nx * nz, 8, &rt_nodes_b);
+    rt_nodes = make_list(cell, nx * nz, 16, &rt_nodes_b);
     rt_list = make_list(list, total, 4, &rt_list_b);
-    if (!rt_tris || !rt_nodes || !rt_list)
+    {                                                    /* 8 x 8 cells: their highest point */
+        int bx = (nx + 7) / 8, bz = (nz + 7) / 8;
+        float *top = malloc(sizeof *top * (size_t)bx * bz);
+        if (top) {
+            for (i = 0; i < bx * bz; i++)
+                top[i] = -1e30f;
+            for (z = 0; z < nz; z++)
+                for (x = 0; x < nx; x++)
+                    if (cell[4 * (z * nx + x) + 1]) {
+                        float h;
+                        memcpy(&h, &cell[4 * (z * nx + x) + 2], 4);
+                        top[(z / 8) * bx + x / 8] = h > top[(z / 8) * bx + x / 8] ? h : top[(z / 8) * bx + x / 8];
+                    }
+            rt_block = make_list(top, bx * bz, 4, &rt_block_b);
+            free(top);
+        }
+    }
+    if (!rt_tris || !rt_nodes || !rt_list || !rt_block)
         REL(rt_nodes);
     rt_grid[0] = lo[0], rt_grid[1] = lo[1], rt_grid[2] = 1.0f / RT_CELL, rt_grid[3] = (float)nx, rt_nodes_n = nz;
     if (!rt_cb) {
         D3D11_BUFFER_DESC c = {0};
-        c.ByteWidth = 96, c.Usage = D3D11_USAGE_DEFAULT, c.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        c.ByteWidth = 112, c.Usage = D3D11_USAGE_DEFAULT, c.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         ID3D11Device_CreateBuffer(dev, &c, NULL, &rt_cb);
     }
 done:
@@ -1676,18 +1748,11 @@ void draw_corners(void)
         return;
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &into->depth_srv);
-    if (want_trace && rt_nodes && rt_cb && trace_ao_ps && trace_ao_ms_ps) {
-        ID3D11ShaderResourceView *rt[4] = {NULL, rt_tris, rt_nodes, rt_list}, *no[4] = {NULL, NULL, NULL, NULL};
-        static unsigned frame;
-        float c[24];
-        memcpy(c, rt_view.eye, 12), memcpy(c + 4, rt_view.right, 12), memcpy(c + 8, rt_view.up, 12), memcpy(c + 12, rt_view.fwd, 12);
-        c[3] = c[7] = c[11] = c[15] = 0, c[16] = 14, c[17] = (float)(frame++ % 64), c[18] = (float)rt_nodes_n, c[19] = getenv("N2_RT_DEBUG") ? (float)atof(getenv("N2_RT_DEBUG")) : 0;
-        memcpy(c + 20, rt_grid, 16);
-        ID3D11DeviceContext_UpdateSubresource(ctx, (ID3D11Resource *)rt_cb, 0, NULL, c, 0, 0);
+    if ((want_trace & 1) && rt_nodes && rt_cb && trace_ao_ps && trace_ao_ms_ps) {
+        ID3D11ShaderResourceView *rt[5] = {NULL, rt_tris, rt_nodes, rt_list, rt_block};
         ID3D11DeviceContext_PSSetConstantBuffers(ctx, 3, 1, &rt_cb);
-        ID3D11DeviceContext_PSSetShaderResources(ctx, 13, 4, rt);
+        ID3D11DeviceContext_PSSetShaderResources(ctx, 13, 5, rt);
         whole_picture(corner.rtv, corner.w, corner.h, samples > 1 ? trace_ao_ms_ps : trace_ao_ps, NULL, NULL);
-        ID3D11DeviceContext_PSSetShaderResources(ctx, 13, 4, no);
     } else
         whole_picture(corner.rtv, corner.w, corner.h, samples > 1 ? corner_ms_ps : corner_ps, NULL, NULL);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
