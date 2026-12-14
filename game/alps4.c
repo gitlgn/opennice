@@ -14,6 +14,7 @@ enum { ROAD = 1300, OBJECTS = 960, KINDS = 20, KERB = 72 };
 static const int tunnel[3][2] = {{403, 532}, {645, 690}, {1198, 1238}};           /* not marked in the original */
 static const float pit[3] = {66, 88, 180}, pit_way[6] = {29315, 29385, 29395, 29530, 29545, 29625}, round_way = 43508.8f;
 /* Road point: +0 position, +12 racing line, +16 distance, +20 matrix whose columns are right, up, forward, +56 draw ranges, +68 curve hint */
+#define RAIL "LEITPL"                                     /* not in the list of its pictures, in those of the other three */
 enum { RX = 20, RZ = 44, FX = 28, FZ = 52 };
 
 static uint32_t u16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
@@ -327,12 +328,145 @@ static void sort_objects(const parts *p)                 /* along the road, and 
 
 static int sort_of(const char *name)
 {
-    static const char *const thin[] = {"TANNE", "TANNE2", "ZAUN", "BAUM21", "BAUM26", "BAUM13", "BALKON"};
+    static const char *const thin[] = {"TANNE", "TANNE2", "ZAUN", "BAUM21", "BAUM26", "BAUM13", "BALKON", RAIL};
     int i;
-    for (i = 0; i < 7; i++)
+    for (i = 0; i < 8; i++)
         if (!_stricmp(name, thin[i]))
             return -1;
     return !_stricmp(name, "SCHNEE") ? 1 : !_stricmp(name, "GRAS") || !_stricmp(name, "GRAS1") ? 2 : 0;
+}
+
+/* ---- guard rails on the outer side of the curves ---- */
+/* Faces of the mesh, as in the other tracks: what stops a car is every face of its road point's range (docs/formats.md,
+ * lane lists). As there, 1.9 to 5 above the road, since the bumpers are 4 above it. */
+static void put32(uint8_t *p, float v) { memcpy(p, &v, 4); }
+static float turning(const parts *p, int i)              /* degrees a point, over five; > 0: towards column 0 */
+{
+    float sum = 0;
+    int k;
+    for (k = -2; k <= 2; k++) {
+        const uint8_t *q = point(p, i + k), *s = point(p, i + k + 1);
+        sum += asinf(clamp(f32(s + FX) * f32(q + RX) + f32(s + FZ) * f32(q + RZ), -1, 1)) * 57.29578f / 5;
+    }
+    return sum;
+}
+
+static uint8_t *rails(uint8_t *raw, size_t *size, const ground *g, int tex)      /* the level with them; raw is freed, or given back if nothing can be done */
+{
+    static float h[ROAD], light[ROAD];
+    static int8_t side[ROAD];                            /* of the rail from here to the next point, 0 = none */
+    static const int16_t u[4] = {-8, 4072, 4072, -8}, v[4] = {-8, -8, 483, 483};
+    parts p, q;
+    uint32_t i, k, n, m, z, done = 0, count = 0, *old, *oldv, *from, *corner;
+    uint8_t *b;
+    if (!part(&p, raw, *size))
+        return raw;
+    memset(side, 0, sizeof side);
+    for (i = 0; i < ROAD; i += n + 1) {
+        float angle = 0, most = 0, b0 = turning(&p, (int)i);
+        int sign = b0 > 0 ? 1 : -1, e, last = 0;
+        for (n = 0; n < 120 && i + n < ROAD && (b0 = turning(&p, (int)(i + n)) * sign) > 0.8f; n++)
+            angle += b0, most = fmaxf(most, b0);
+        if (angle < 50 || most < 2.4f)
+            continue;
+        for (e = -3; e <= (int)n + 3; e++) {
+            int at = ((int)i + e + ROAD) % ROAD, ok;
+            const uint8_t *r = point(&p, at);
+            spot road, s;
+            fall(g, at, f32(r) - sign * 50 * f32(r + RX), f32(r + 8) - sign * 50 * f32(r + RZ), &road);       /* no ground at all: far below */
+            fall(g, at, f32(r) - sign * 63 * f32(r + RX), f32(r + 8) - sign * 63 * f32(r + RZ), &s);
+            ok = !in_tunnel(at, 0, 3) && !(at > 894 && at < 910) && fabsf(road.pos[1] - f32(r + 4)) < 9
+                 && s.pos[1] - road.pos[1] > -5 && s.pos[1] - road.pos[1] < 3;
+            if (ok)                                      /* on a bank it would pass above the bumpers, in a ditch below */
+                h[at] = road.pos[1] + clamp(s.pos[1] - road.pos[1], -0.6f, 1.1f), light[at] = s.light;
+            if (ok && last && at)
+                side[at - 1] = (int8_t)-sign;
+            last = ok;
+        }
+    }
+    for (i = 0; i < ROAD; i++)
+        count += side[i] != 0;
+    b = malloc(*size + count * (4 * 16 + 2 * 48)), old = malloc(sizeof *old * (p.nf + p.nv + 2)), from = malloc(sizeof *from * 2 * (count + 1));
+    if (!b || !old || !from || !count || p.nv + 4 * count > 65000 || p.nf + 2 * count > 65000) {
+        free(b), free(old), free(from);
+        return raw;
+    }
+    oldv = old + p.nf + 1, corner = from + count + 1;
+    memcpy(b, raw, 12);
+    put16(b, p.nv + 4 * count), put16(b + 2, p.nf + 2 * count);
+    part(&q, b, (size_t)-1);
+    memcpy(q.road, p.road, *size - (size_t)(p.road - raw));
+    /* faces and corners are sorted along the road, and the engine looks for each corner's road point from the last one's on:
+     * each rail goes where the next point's begin */
+    for (i = k = n = m = z = 0; i < ROAD; i++) {
+        const uint8_t *r = point(&p, (int)i), *s = point(&p, (int)i + 1);
+        uint32_t at = i + 1 < ROAD ? u16(s + 60) : p.nf, av = i + 1 < ROAD ? u16(s + 56) : p.nv;
+        float away = side[i] * 63.0f, c[4][3], len, nx, nz, turn;
+        int e, f;
+        if (!side[i])
+            continue;
+        for (; k < at; k++)
+            old[k] = n, memcpy(q.face + 48 * (size_t)n++, p.face + 48 * (size_t)k, 48);
+        for (; z < av; z++)
+            oldv[z] = m, memcpy(q.vert + 16 * (size_t)m++, p.vert + 16 * (size_t)z, 16);
+        from[done] = n, corner[done] = m, m += 4;
+        for (e = 0; e < 4; e++) {
+            const uint8_t *w = e == 1 || e == 2 ? s : r;
+            uint8_t *o = q.vert + 16 * (corner[done] + e);
+            int j = (int)(w == s ? i + 1 : i);
+            c[e][0] = f32(w) + f32(w + RX) * away, c[e][1] = h[j] + (e < 2 ? 5.0f : 1.9f), c[e][2] = f32(w + 8) + f32(w + RZ) * away;
+            put16(o, (uint32_t)(int)(light[j] * 0.9f)), put16(o + 2, 0);
+            for (f = 0; f < 3; f++)
+                put32(o + 4 + 4 * f, c[e][f]);
+        }
+        nx = (c[1][2] - c[0][2]), nz = -(c[1][0] - c[0][0]), len = sqrtf(nx * nx + nz * nz);     /* (second - first) x (third - first), the third being below */
+        turn = len > 0 ? 1 / len : 0;
+        for (f = 0; f < 2; f++, n++) {                   /* both sides; the corners run so that the normal follows from them */
+            uint8_t *o = q.face + 48 * (size_t)n;
+            memset(o, 0, 48);
+            put16(o, 0x120), put16(o + 2, (uint32_t)tex), put16(o + 4, 0xffff), o[6] = 255;
+            put32(o + 8, (f ? -nx : nx) * turn), put32(o + 16, (f ? -nz : nz) * turn), put16(o + 20, 4);
+            for (e = 0; e < 4; e++) {
+                int a = f ? 3 - e : e;
+                put16(o + 24 + 6 * e, corner[done] + (uint32_t)a), put16(o + 26 + 6 * e, (uint16_t)u[a]), put16(o + 28 + 6 * e, (uint16_t)v[a]);
+            }
+        }
+        done++;
+    }
+    for (; k < p.nf; k++)
+        old[k] = n, memcpy(q.face + 48 * (size_t)n++, p.face + 48 * (size_t)k, 48);
+    for (; z < p.nv; z++)
+        oldv[z] = m, memcpy(q.vert + 16 * (size_t)m++, p.vert + 16 * (size_t)z, 16);
+    for (i = 0; i < p.nf; i++)
+        for (k = 24; k < 48; k += 6) {
+            uint8_t *c = q.face + 48 * (size_t)old[i] + k;
+            put16(c, oldv[u16(c) < p.nv ? u16(c) : 0]);
+        }
+    for (i = 0; i < ROAD; i++)
+        for (k = 56; k < 64; k += 2) {
+            uint32_t was = u16(p.road + 76 * i + k), most = k < 60 ? p.nv : p.nf;
+            put16(q.road + 76 * i + k, (k < 60 ? oldv : old)[was < most ? was : most - 1]);
+        }
+    for (i = k = 0; i < ROAD; i++)
+        if (side[i]) {
+            int e;
+            for (e = (int)i - 1; e <= (int)i + 2; e++)
+                if (e >= 0 && e < ROAD) {
+                    uint8_t *r = q.road + 76 * e;
+                    if (u16(r + 56) > corner[k])
+                        put16(r + 56, corner[k]);
+                    if (u16(r + 58) < corner[k] + 3)
+                        put16(r + 58, corner[k] + 3);
+                    if (u16(r + 60) > from[k])
+                        put16(r + 60, from[k]);
+                    if (u16(r + 62) < from[k] + 1)
+                        put16(r + 62, from[k] + 1);
+                }
+            k++;
+        }
+    *size += count * (4 * 16 + 2 * 48);
+    free(old), free(from), free(raw);
+    return b;
 }
 
 static uint8_t *level(int back, size_t *size)
@@ -341,8 +475,9 @@ static uint8_t *level(int back, size_t *size)
     uint8_t *raw = n2d_load_packed("Austria\\austria4.LVL", &n), *tex, *out = NULL;
     parts p, q;
     planting t = {0};
-    uint32_t i;
+    uint32_t i = 0;
     if (!raw || !part(&p, raw, n)) {
+bad:
         *size = n;
         return raw;
     }
@@ -350,6 +485,11 @@ static uint8_t *level(int back, size_t *size)
         for (i = 0; i < 256 && 32 * ((size_t)i + 1) <= nt && tex[32 * i]; i++)
             tex[32 * i + 31] = 0, t.g.sort[i] = (int8_t)sort_of((char *)tex + 32 * i);
     free(tex);
+    close_round(&p), t.g.p = &p;
+    raw = rails(raw, &n, &t.g, (int)i);
+    if (!part(&p, raw, n))
+        goto bad;
+    t.g.sort[i & 255] = -1;
     room = 12 + 16 * (size_t)p.nv + 48 * (size_t)p.nf + 76 * ROAD + 56 * OBJECTS + 2 * 65536 + 2 * ROAD;
     t.object = calloc(OBJECTS, 56), t.shadow = calloc(65536, 2), out = calloc(1, room);
     if (!t.object || !t.shadow || !out || p.no > OBJECTS) {
@@ -357,8 +497,7 @@ static uint8_t *level(int back, size_t *size)
         *size = n;
         return raw;
     }
-    close_round(&p);
-    t.g.p = &p, t.no = p.no, t.ns = p.ns;
+    t.no = p.no, t.ns = p.ns;
     memcpy(t.object, p.object, 56 * (size_t)p.no), memcpy(t.shadow, p.shadow, 2 * (size_t)p.ns);
     for (i = 0; i < KINDS; i++) {
         char path[64];
@@ -452,11 +591,22 @@ uint8_t *alps4_file(const char *name, size_t *size)
         *size = 32 * (KINDS + 1);
         return b;
     }
+    if (!_stricmp(name, "txi")) {                        /* one more picture */
+        uint8_t *b = n2d_load_packed("Austria\\austria4.TXI", size), *more = b ? calloc(*size + 64, 1) : NULL;
+        if (!more)
+            return b;
+        memcpy(more, b, *size), free(b);
+        for (i = 0; 32 * ((size_t)i + 1) <= *size && more[32 * i]; i++)
+            ;
+        memset(more + 32 * i, 0, 32), strcpy((char *)more + 32 * i, RAIL);
+        *size = 32 * ((size_t)i + 2), memset(more + 32 * (i + 1), 0, 32);
+        return more;
+    }
     snprintf(path, sizeof path, "Austria\\austria4.%.3s", name);
     return n2d_load_packed(path, size);
 }
 
-/* ---- rails and boards in the curves, the start's arch: only to be seen, as in the other tracks they stop nobody ---- */
+/* ---- posts of the rails, boards in the curves, the start's arch: only to be seen ---- */
 static void quad(n2d_level *l, const float at[4][3], const float uv[4][2], int tex, int flags, float light)        /* from both sides */
 {
     n2d_vert *v = realloc(l->vert, sizeof *v * (size_t)(l->nverts + 4));
@@ -544,17 +694,9 @@ static void furniture(n2d_level *l, const int tex[3])    /* tex: rail, boards, a
                      && !((back ? ROAD - at : at) > 894 && (back ? ROAD - at : at) < 910);
         }
         for (k = -3; k < n + 3; k++) {
-            int a = (i + k + ROAD) % ROAD, c = (a + 1) % ROAD, e;
-            const n2d_road *r = &l->road[a], *s = &l->road[c];
+            int a = (i + k + ROAD) % ROAD;
+            const n2d_road *r = &l->road[a];
             float g[4][3];
-            if (ok[a] && ok[c] && h[a] - r->pos[1] < 3 && h[c] - s->pos[1] < 3) {
-                static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 0.12f}, {0, 0.12f}}, post[4][2] = {{0.1f, 0.02f}, {0.12f, 0.02f}, {0.12f, 0.1f}, {0.1f, 0.1f}};
-                beside(r, out * 63, h[a] + 5.4f, g[0]), beside(s, out * 63, h[c] + 5.4f, g[1]), beside(s, out * 63, h[c] + 2.2f, g[2]), beside(r, out * 63, h[a] + 2.2f, g[3]);
-                quad(l, g, uv, tex[0], 0x120, light[a] * 0.9f);
-                for (e = 0; e < 2; e++)                  /* a post, crosswise */
-                    beside(r, out * 63.2f, h[a] + (e ? -1 : 4.4f), g[e ? 3 : 0]), beside(r, out * 64.4f, h[a] + (e ? -1 : 4.4f), g[e ? 2 : 1]);
-                quad(l, g, post, tex[0], 0x120, light[a] * 0.6f);
-            }
             if (ok[a] && k >= 0 && k < n && k % 2 == 0) {                /* the arrow points to the inner side */
                 static const float uv[4][2] = {{0.473f, 0.34f}, {0.629f, 0.34f}, {0.629f, 0.203f}, {0.473f, 0.203f}}, leg[4][2] = {{0.72f, 0.81f}, {0.73f, 0.81f}, {0.73f, 0.82f}, {0.72f, 0.82f}};
                 float y = h[a] + 6.4f;
@@ -564,6 +706,25 @@ static void furniture(n2d_level *l, const int tex[3])    /* tex: rail, boards, a
                 quad(l, g, leg, tex[1], 0x20, light[a] * 0.7f);
             }
         }
+    }
+    for (i = 1; i < faces; i++) {                        /* a post behind each rail's first corner; its two sides follow each other */
+        static const float post[4][2] = {{0.1f, 0.02f}, {0.12f, 0.02f}, {0.12f, 0.1f}, {0.1f, 0.1f}};
+        const n2d_poly *f = &l->face[i - 1];
+        const n2d_vert *a = &l->vert[f->c[0].vert];
+        float g[4][3], shade = a->light * 0.6f, s = 1, least = 1e30f;
+        if (f->tex != tex[0] || l->face[i].tex != tex[0] || f->c[0].vert != l->face[i].c[3].vert)
+            continue;
+        for (k = 0; k < ROAD; k++) {                     /* which side the road is on */
+            float x = l->road[k].pos[0] - a->pos[0], y = l->road[k].pos[1] - a->pos[1], z = l->road[k].pos[2] - a->pos[2];
+            if (x * x + y * y + z * z < least)
+                least = x * x + y * y + z * z, s = x * f->normal[0] + z * f->normal[2] > 0 ? -1.0f : 1.0f;
+        }
+        for (k = 0; k < 4; k++) {
+            float away = s * (k == 1 || k == 2 ? 1.4f : 0.2f);
+            g[k][0] = a->pos[0] + f->normal[0] * away, g[k][1] = a->pos[1] - (k < 2 ? 1.0f : 10.0f), g[k][2] = a->pos[2] + f->normal[2] * away;
+        }
+        quad(l, g, post, tex[0], 0x120, shade);
+        i++;
     }
     b = n2d_load_packed("Austria\\austria1.LVL", &size), t = n2d_load_packed("Austria\\austria1.TXI", &nt);       /* the arch of the first track */
     if (b && t && size > 12) {
@@ -676,10 +837,16 @@ void alps4_ground(n2d_level *l)
         if (!known[i])
             h[i] -= 22 * dice();
     if ((more = realloc(l->tex, sizeof *more * (size_t)(l->ntex + 3))) != NULL) {
-        static const char *const add[3] = {"LEITPL", "LEINKRAM", "START"};
+        static const char *const add[3] = {RAIL, "LEINKRAM", "START"};
         l->tex = more;
         for (k = 0; k < 3; k++)
-            strcpy(l->tex[extra[k] = l->ntex++].name, add[k]);
+{
+            for (i = 0; i < l->ntex && _stricmp(l->tex[i].name, add[k]); i++)
+                ;
+            if (i == l->ntex)
+                strcpy(l->tex[l->ntex++].name, add[k]);
+            extra[k] = i;
+        }
     }
     if (more && l->nroad == ROAD)
         furniture(l, extra);

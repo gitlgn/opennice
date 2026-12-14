@@ -258,7 +258,7 @@ A list of names in 32-byte NUL-padded slots, terminated by an empty slot
 curve hints are 0, there are 105 objects (976 in `austria1`), nothing lies below the mountain road, and the last four road points lie beyond the start line, 88 units on top of the first ones.
 `game/alps4.c` finishes it while it is read (always the same, so that a race over the network agrees; nothing is stored):
 the round is closed; racing line = the rod that bends least between the kerbs; hints 22 points before a curve (1 long, 2 sharp, 3 from 125 degrees on); some 660 trees, bushes, cows and spectators by lot on snow or grass, sorted along
-the road like the original's, with their collisions; pit lane at the petrol station (the computer's cars stop there both ways); tunnels; sounds. Only to be seen: rails and boards on the outer side of curves, the arch of the first track,
+the road like the original's, with their collisions; pit lane at the petrol station (the computer's cars stop there both ways); tunnels; sounds. rails on the outer side of curves, which stop a car (faces of the mesh 1.9 to 5 above the road like the other tracks', sorted in with their corners: the engine looks for each corner's road point from the last one's on). Only to be seen: posts and boards there, the arch of the first track,
 and a grid of 64 units below the mesh that stretches between the roads like a cloth, so that the mountain road stands on a mountain.
 
 A reversed twin has the same road points as the forward one, point 0 first and then backwards, columns 0 and 2 of the frame negated (exact on three tracks), distances summed anew; the mesh may stay as it is when

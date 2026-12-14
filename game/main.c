@@ -194,7 +194,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
         int glass = p->tex >= 0 && !_stricmp(m->tex[p->tex].name, "chrome");
         int painted = p->tex >= 0 && paint_name && !_stricmp(m->tex[p->tex].name, paint_name);
         int smooth = glass || (p->flags & 0x100), shine = SHINE_NONE;
-        int figure = type == MESH_OBJECT && p->tex >= 0 && !_strnicmp(m->tex[p->tex].name, "zusch", 5);      /* spectators: half of them would be black */
+        int figure = type == MESH_OBJECT && p->tex >= 0 && (!_strnicmp(m->tex[p->tex].name, "zusch", 5) || (m->npolys == 2 && !_stricmp(m->tex[p->tex].name, "tzaun")));      /* spectators, and Corsica's cows: half of them would be black */
         float a = p->a, b = type == MESH_BODY ? 0 : p->b;
         if (type == MESH_BODY && smooth)
             shine = painted ? SHINE_REFLECT : SHINE_GLOSS;
