@@ -11,7 +11,7 @@ Updated after every package; last: 2026-12-14 (eye adaptation in tunnels, the gl
 | Sound | cars, track, music of N.I.C.E. 1 and 2 or of an own folder, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
-| Around it | menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats ([features.md](features.md#cheats)) |
+| Around it | the German and the English game (*BreakNeck*, both 1.0.4), menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats ([features.md](features.md#cheats)) |
 
 ## Begun
 

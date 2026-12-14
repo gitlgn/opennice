@@ -63,12 +63,44 @@ static int fresh_memory(void)                             /* the engine's addres
         && VirtualAlloc(n2_base + N2_OWN, SCRATCH + 0x8000 - N2_OWN, MEM_COMMIT, PAGE_READWRITE) != NULL;
 }
 
+/* The English n2_arc.exe is the same program with English texts; its texts have other lengths, so some of the data
+ * the engine reads lie a few bytes elsewhere. They are found through the code of both builds (the same instruction
+ * names the German and the English place) and copied to the German places; the strings of three lists go to the
+ * page of the resources, which the engine does not read. */
+static int english_moves(const uint8_t *b, size_t n, uint32_t data)
+{
+    static const uint32_t move[][3] = {                  /* German place, English place, bytes */
+        {0x46b924, 0x46b958, 3}, {0x46d254, 0x46d25c, 4}, {0x46d7a0, 0x46d7a8, 16}, {0x46d950, 0x46d958, 18},
+        {0x46e0c0, 0x46e0b0, 0x30}, {0x46e358, 0x46e348, 0x54}, {0x46f5dc, 0x46f5cc, 4}};
+    static const uint32_t list[][3] = {{0x46d258, 0x46d260, 2}, {0x46e040, 0x46e030, 32}, {0x46e428, 0x46e418, 8}};
+    uint32_t pool = 0x53f000, i, j;
+#define AT(a) ((a) - 0x46b000u + data)
+    if (!data || AT(0x472800u) > n)
+        return 0;
+    for (i = 0; i < sizeof move / sizeof *move; i++)
+        memcpy(n2_base + move[i][0], b + AT(move[i][1]), move[i][2]);
+    for (i = 0; i < sizeof list / sizeof *list; i++)
+        for (j = 0; j < list[i][2]; j++) {
+            uint32_t p, len;
+            memcpy(&p, b + AT(list[i][1]) + 4 * j, 4);
+            if (p && (p < 0x46b000u || p >= 0x472800u))
+                return 0;
+            len = p ? (uint32_t)strnlen((const char *)b + AT(p), 64) + 1 : 0;
+            if (pool + len > IMAGE_END)
+                return 0;
+            memcpy(n2_base + pool, b + AT(p), len);
+            n2_put_u32(list[i][0] + 4 * j, p ? pool : 0), pool += len;
+        }
+#undef AT
+    return 1;
+}
+
 static const char *load_program(const char *dir)         /* the original's constant tables: from the player's own n2_arc.exe */
 {
     char path[300];
     size_t n;
     uint8_t *b;
-    uint32_t pe, at;
+    uint32_t pe, at, data = 0;
     int i, count;
     snprintf(path, sizeof path, "%s\\n2_arc.exe", dir);
     if ((b = n2d_load_file(path, &n)) == NULL)
@@ -77,9 +109,9 @@ static const char *load_program(const char *dir)         /* the original's const
     if (n < 0x400 || pe > n - 0x200 || memcmp(b + pe, "PE\0\0", 4))
         goto bad;
     memcpy(&at, b + pe + 8, 4);
-    if (at != 0x3b137b62u) {                             /* link time of version 1.0.4 (German) */
+    if (at != 0x3b137b62u && at != 0x3b1f8318u) {        /* link times of version 1.0.4: German, English (BreakNeck) */
         free(b);
-        return "this version of n2_arc.exe is not supported yet (only the German 1.0.4)";
+        return "this version of n2_arc.exe is not supported yet (only 1.0.4, German or English)";
     }
     count = b[pe + 6];
     for (i = 0; i < count; i++) {
@@ -91,7 +123,11 @@ static const char *load_program(const char *dir)         /* the original's const
         if (h[2] > n || h[3] > n - h[2] || h[1] > IMAGE_END - IMAGE || h[2] > IMAGE_END - IMAGE - h[1])
             goto bad;
         memcpy(n2_base + IMAGE + h[1], b + h[3], h[2]);
+        if (h[1] == 0x6b000)
+            data = h[3];
     }
+    if (at == 0x3b1f8318u && !english_moves(b, n, data))
+        goto bad;
     free(b);
     return NULL;
 bad:
