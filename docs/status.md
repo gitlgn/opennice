@@ -57,6 +57,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   cars of 1998 have few corners, so the shape hardly changes; the look comes from crumples and scratches. Computer drivers
   had about 1 % chassis damage after 90 s. Replays would need the damage recorded too. A new try needs example pictures
   for the owner first
+* Picture presets ("1998 / middle / full / full + HD"), put aside 2026-12-15: after the fix of the car shadows (c5d7ef8) the full picture with 8x smooth edges runs at about 205 fps at 3440 x 1440 on a Radeon RX 9070 XT, and no single switch costs more than 1.5 ms. Presets would only help very weak computers; the switches stay single
 * Ray tracing (branch `rt-poc`, not merged): dark corners and far shadows of the sun by rays, see renderer.md on the branch
 
 ## To be tried by hand
