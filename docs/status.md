@@ -60,7 +60,7 @@ Wishes and ideas; none is begun, each waits for a decision.
   for the owner first
 * Picture presets ("1998 / middle / full / full + HD"), put aside 2026-12-15: after the fix of the car shadows (c5d7ef8) the full picture with 8x smooth edges runs at about 205 fps at 3440 x 1440 on a Radeon RX 9070 XT, and no single switch costs more than 1.5 ms. Presets would only help very weak computers; the switches stay single
 * Ray tracing (branch `rt-poc`, not merged): dark corners and far shadows of the sun by rays, see renderer.md on the branch
-* Tracks and cars of N.I.C.E. 1 (checked 2026-12-15, [formats.md](formats.md#nice-1)): every format is its own, none is N2's; tracks and car meshes are read completely (`tools/n1.py`). A converter in `game/` (like `alps4.c`, read from the player's N1 folder, nothing shipped) could make 12 tracks; the cars have no physics values in a file. Waits for a decision
+* Tracks and cars of N.I.C.E. 1 (checked 2026-12-15, [formats.md](formats.md#nice-1)): every format is its own, none is N2's; tracks and car meshes are read completely (`tools/n1.py`). A converter in `game/` (like `alps4.c`, read from the player's N1 folder, nothing shipped) could make 12 tracks; the cars have no physics values in a file. Decided 2026-12-15: the cars drive on N2 physics with values derived from N2 cars and the N1 manual, the order of speed kept (table in formats.md). Building waits for a decision
 
 ## To be tried by hand
 

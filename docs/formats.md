@@ -724,8 +724,9 @@ texture pages in the exe (ground, road, lights, sprites, signs, tunnel, scenery;
 ### `.rda` track
 
 Little endian, read whole into a buffer (loader 0x41b2d8, at most 0x16e360 bytes). Units: the road points lie exactly 2048
-apart; a car is about 760 long and the road 896 wide, so one N1 unit is roughly 1/15 of an N2 unit (a lap is 0.9 to 1.1
-million units, about 6 to 7 km). Y is up, as in N.I.C.E. 2.
+apart and the road is 896 wide. The cars give the scale: the Impala mesh is 634 long (a 1958 Impala is 5.3 m), the
+Mustang 575 (a Mach 1 is 4.8 m), so one N1 unit is about 8.3 mm, 1/12 of an N2 unit (the road 7.4 m wide, a lap of
+0.9 to 1.1 million units 7.5 to 9.5 km). Y is up, as in N.I.C.E. 2.
 
 ```
 u32 n                    road points
@@ -773,3 +774,31 @@ frames, draw ranges, curve hints and speed caps, lane lists come from the faces)
 `.SND`/`Sounds.txt` and the level text (tunnels, pit lane). Racing line: from `.idl`. Light: computed (none stored).
 The cars have no physics values in any file: they live in `nice1.exe`, in another model than N2's. An N1 car in N2 would
 need a `<car>.txt` with N2 values (own or borrowed from a similar N2 car) and its mesh as `.OIF`.
+
+### N1 cars on N2 physics (owner's decision 2026-12-15)
+
+The cars drive on N.I.C.E. 2's physics, unchanged. Their values are made as plausible as possible in N2's terms, and the
+originals' character stays: what is fast in N1 is fast in N2. N1's own physics values in `nice1.exe` are not traced (another
+model); the source is the N1 manual (power, top speed, handling) and the league order Impala < Mustang < Hellcat.
+
+Rule: take the nearest N2 car as a template, scale its torque curve (and `#GRIP` 2 traction) to N1's power, scale all gear
+ratios so that the limiter speed (`Car.top_speed`, units/s x 0.36 = km/h) is N1's top speed, set mass, grip and brakes from
+the manual's words. Template ratios belong to the template's wheel radius; with the N1 wheel they are scaled by
+r(N1) / r(template). Everything else (`#GRIP` 1, 3, 4, `#REFU`, sound) as the template's.
+
+| | Impala (Chevrolet Impala Coupe, 1958) | Mustang (Ford Mustang EXTREME) | Hellcat (Synetic Prototype Hellcat V2) |
+|---|---|---|---|
+| Manual | 350 HP basic (500 tuned), 140 mph, sturdy, takes fast curves almost at full throttle | 390 HP basic (800 tuned), 160 mph, firm grip, "dream-like" curve speed | 600 HP Chevy engine, 190 mph; 2500 HP turbine, 300 mph; hard to control |
+| Template | `phant` (class 2, 348 HP; the demo's Mustang) | `phant` | `sgtt` (class 1, 522 HP, 6 gears) |
+| Torque | x 1.007, peak 506 Nm | x 1.122, peak 563 Nm | x 1.149, peak 787 Nm |
+| Ratios | x 1.178 (top gear 3.267) | x 1.031 (2.860) | x 0.943 (2.403) |
+| Top speed | 625 units/s = 225 km/h | 714 = 257 km/h | 972 = 350 km/h (*) |
+| Mass | 1700 | 1550 | 1400 |
+| Grip `#GRIP` 0 | 46 (as template) | 52 (between classics 46 and sports 64) | 60 (below sports: hard to control) |
+| Brakes `#BREM` | 19, 50 | 21, 50 | 29, 100 |
+| Class | 2 | 2 | 1 |
+
+(*) N2 has no switchable turbine. 190 mph alone would put N1's fastest car in the middle of N2's sports cars, so its top
+speed sits between the two figures, with N2's fastest (Ninja 354 km/h); the nitro booster is its turbine. The Mustang's
+engine explosion and the Impala's sturdy body have no counterpart in N2's car values and are left out. N1's tuning (five
+levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's workshop applies unchanged.
