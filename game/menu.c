@@ -48,7 +48,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
-    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1},
+    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
@@ -1782,6 +1782,7 @@ static void build(void)
                  g_set.field == 2 ? T("the same as yours", "dasselbe wie deins") : g_set.field ? T("all classes", "alle Klassen") : T("your class", "deine Klasse"));
         strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, T("How fast the opponents drive", "Wie schnell die Gegner fahren"))->shown, " %");
         onoff(T("Adapt strength", "St\xe4rke anpassen"), &g_set.adapt, 0, T("After each race the opponents become faster or slower, between 50 and 100 %", "Nach jedem Rennen werden die Gegner schneller oder langsamer, zwischen 50 und 100 %"));
+        onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Not in the original: the opponents of a class get faster after good races and slower after bad ones, within the league's limits", "Nicht im Original: Die Gegner einer Klasse werden nach guten Rennen schneller, nach schlechten langsamer, in den Grenzen der Liga"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
         if (in_arcade())

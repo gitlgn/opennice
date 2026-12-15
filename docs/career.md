@@ -141,7 +141,7 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   not repaired goes into the next race.
 * Opponents' strength as the original's default "dynamic" difficulty (0x47e080, n2game.opt in [formats.md](formats.md)): a value per class (66, 64, 62 at the start) is clamped
   to `GSMIN`..`GSMAX` of the league before each race and kept; nothing else moves it (the race gives it back unchanged, 0x45e3ba). Other cars (special races, death match) take the mean
-  of the three + 1, at least 66. The "fixed" setting of the game options is not offered.
+  of the three + 1, at least 66. The "fixed" setting of the game options is not offered. The switch "Adapt in the career" (own, off by default) adds the old rule of opeNice2: after a championship race +10 % of the league's span for a win, +4 for places 2 and 3, -8 for 6 to 8.
 * Own numbers: the sponsor's factor for Bonsai cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.

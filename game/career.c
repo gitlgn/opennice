@@ -1139,6 +1139,13 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
             snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, k)), news(s);
     }
     hire_due();
+    if (g_set.career_adapt) {                            /* own, switchable: first +10, 2 and 3 +4, 6 to 8 or last -8 of 100 of the league's span; the next race clamps it */
+        char a2[8], b2[8], letter = "RAPM"[c->league];
+        int span;
+        snprintf(a2, sizeof a2, "GSMIN%c", letter), snprintf(b2, sizeof b2, "GSMAX%c", letter);
+        span = (int)(constant(b2) - constant(a2));
+        g->str[g_class] += span * (p == 1 ? 10 : p == n || p > 5 ? -8 : p < 4 ? 4 : 0) / 100;
+    }
     if (c->ko & 1) {                                     /* 0x4687b9 */
         c->out[last] = n;
         snprintf(s, sizeof s, last ? T("%s is out of the championship", "%s fliegt aus der Meisterschaft") : "KNOCK OUT!", c->name[last]);

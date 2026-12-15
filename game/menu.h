@@ -33,6 +33,7 @@ typedef struct {
     int film;                                            /* film look of the TV cameras and the car in the menus */
     int relief;                                          /* rock, walls and road get a relief out of their pictures */
     int hdtex;                                           /* pictures of the HD add-on (folder hd beside the program) */
+    int career_adapt;                                    /* own: the career's opponents follow the player (0 = as the original) */
 } menu_settings;
 extern menu_settings g_set;
 
