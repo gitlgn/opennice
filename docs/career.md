@@ -9,11 +9,13 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   a league of its own: Rookie, Amateur, Pro, Master.
 * **Points** for places 1 to 6: 10, 6, 4, 3, 2, 1 (0x488de2).
 * **Laps**: option "laps" or a distance: length / track rounded, 3 to 20 (0x47eb10).
-* **Prize pot** of a championship race (0x488640): `SAISONPRAEMIEFKZ<class>` / (races + `RENNENPLUS`) x laps / 3, then (0x489740) x league factor
-  (`FAKTORROOKIE` .. `FAKTORMEISTER`) as a share: pot x (1 + value of the class x factor / 100). Which value of the track object this is (+0x58 + 4 x class,
-  0x494d10) is not traced yet.
-* **Who gets what** (0x488ec0): a driver's share of a championship race is his points of the laps / (laps x (1 + .. + n)): every lap gives n points to the first and
-  1 to the last of n cars. Race series and special races pay the same way (table 0x489464), the death match
+* **Prize pot** of a championship race (0x488640): `SAISONPRAEMIEFKZ<class>` / (races + `RENNENPLUS`), cut, x laps / 3, cut; then (0x489740) x (1 + rank x factor / 100), cut.
+  The rank is `StreckenRang` of the table `Rekorde` for the track (scenario, variant, `Uhrzeigersinn` = reversed, `Spiegelung` = mirrored) and the class of the cars (0 .. 24; 0x469600
+  puts it into the track object, +0x58 + 4 x class, 0x494d10). The factor is the league's (`FAKTORROOKIE` .. `FAKTORMEISTER`, 1 .. 1.6) in a championship race and 1 in every other
+  kind, which all go through the same step: race series, special races (`RennPraemien` x laps / 3), fox hunts (`FHRENNPRAEMIEFKZ`) and the death match (not by the laps).
+* **Who gets what** (0x488ec0): a driver's share of a championship race is pot x his points of the laps / (laps x (1 + .. + n)), cut: every lap gives n points to the first and
+  1 to the last of n cars. In the Premium class the share is then x (1 - `SHWert` / 100) of the car (0x489075); `AutoDB` has no such column, so every car gets -1 (0x48e986) and
+  the share is x 1.01. Race series and special races pay the same way (table 0x489464), the death match
   11, 7, 5, 4, 3, 2, 1, 1 parts of 34 by the final place (0x4892a4), the fox hunt 90 % to the side that wins and 10 % to the other.
 * **Opponents** (0x47e360): strength between `GSMIN` and `GSMAX` of the league (R, A, P, M).
 * **Season end** (jump table 0x47db08): places 1 to 3 go up one league, 4 and 5 stay, 6 to 8 go down. Going up gives the key of the league that was left
@@ -133,7 +135,7 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 `career.c` (rules, save file `opennice2.car`), `tables.c` (reads `nice_2.dat`), `video.c` (clips), screens in `menu.c`. The front end is not the original's: one screen per class with
 "start race", car, workshop, dealer, sponsor and standings; the season runs race by race, without a calendar.
 
-* As read: points, prize pot without the untraced track value (the league factor is applied directly), shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
+* As read: points, prize pot with the track's rank, shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
   and repair, sale. Parts act through the engine's own driver fields, as the original's tuning window names them: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 suspension, +0x52 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
   not repaired goes into the next race.
 * Opponents' strength as the original's default "dynamic" difficulty (0x47e080, n2game.opt in [formats.md](formats.md)): a value per class (66, 64, 62 at the start) is clamped

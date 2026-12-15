@@ -98,7 +98,9 @@ int  career_special(char *name, int size, int *klass);   /* the prize money of t
 int  career_death(void);                                 /* it is a death match, with a lent car of class 9 */
 int  career_hunt(void);                                  /* the race on offer is a fox hunt, 2 = with weapons */
 void career_hunt_done(int fox, int won, int laps, int out, int km);     /* fox: the player was it */
-double career_pot(int laps);                              /* the prize money of a race of the class */
+double career_pot(int laps, int series);                            /* the prize money of a race of the class, on the track of career_track() */
+void career_track(const char *level, int way);           /* the track of the next race; way as the setting "reversed": 1 reversed, 2 mirrored */
+int  career_share(int pot, int points, int laps, int n, int klass);     /* a driver's money of a race paid by the laps (0x488faf) */
 void career_series_done(int place, int lap_points, int laps, int out, int km);
 void career_special_done(int place, int lap_points, int laps, int out);
 void career_show(const char *path);                      /* a clip the player asked for, whatever the settings */

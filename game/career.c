@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * opeNice2 - the rules of the championship, see career.h and docs/career.md. */
 #define _CRT_SECURE_NO_WARNINGS
+#include <ctype.h>
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
@@ -930,21 +931,64 @@ void career_place_clip(int p, int out)
     }
 }
 
-double career_pot(int laps)                              /* 0x48868a: kinds of race 0 and 1 */
+static char g_track_level[24];
+static int g_track_way;
+
+void career_track(const char *level, int way)
+{
+    snprintf(g_track_level, sizeof g_track_level, "%s", level ? level : ""), g_track_way = way & 3;
+}
+
+/* StreckenRang of the table Rekorde for the track, its way and the class of the cars (0x469600 fills the track objects +0x58 + 4 x class, read by 0x494d10) */
+static int track_rank(int klass)
+{
+    char name[24];
+    int i, row, way = g_track_way, scene, variant;
+    for (i = 0; g_track_level[i] && i < 23; i++)
+        name[i] = (char)toupper((unsigned char)g_track_level[i]);
+    name[i] = 0;
+    if ((row = table_find("StreckenDB", "RealNameEngine", name)) < 0 && name[0] == 'R')       /* a reversed twin */
+        row = table_find("StreckenDB", "RealNameEngine", name + 1), way ^= 1;
+    if (row < 0)
+        return 0;
+    scene = (int)table_number("StreckenDB", row, "Szenario"), variant = (int)table_number("StreckenDB", row, "VariantenNummer");
+    for (i = 0; i < table_rows("Rekorde"); i++)
+        if ((int)table_number("Rekorde", i, "Szenario") == scene && (int)table_number("Rekorde", i, "VariantenNummer") == variant
+            && (int)table_number("Rekorde", i, "Uhrzeigersinn") == (way & 1) && (int)table_number("Rekorde", i, "Spiegelung") == (way >> 1)
+            && (int)table_number("Rekorde", i, "Klassenzugehoerigkeit") == klass)
+            return (int)table_number("Rekorde", i, "StreckenRang");
+    return 0;
+}
+
+/* 0x489740: every pot x (1 + rank of the track x factor / 100), cut; the factor is the league's in a championship race and 1 in all others */
+static int ranked(int pot, int klass, float factor) { return (int)(pot * (1.0 - track_rank(klass) * (double)factor * -0.01)); }
+
+/* 0x488640: whole $ of the season's money a race, x laps / 3 */
+static int per_laps(int money, int laps) { return (int)((double)laps * money * 0.3333333333333333); }
+
+double career_pot(int laps, int series)                  /* kinds of race 0 (series) and 1 (championship) */
 {
     static const char *const prize[3] = {"SAISONPRAEMIEFKZ1", "SAISONPRAEMIEFKZ2", "SAISONPRAEMIEFKZ3"};
     const career_class *c = &g_car_game.c[g_class];
-    return constant(prize[g_class]) / (career_races(c) + constant("RENNENPLUS")) * laps / 3 * career_prize(c->league);
+    int plus = (int)constant("RENNENPLUS"), base = (int)(constant(prize[g_class]) / (double)(career_races(c) + (plus > 0 ? plus : 0)));
+    return ranked(per_laps(base, laps), g_class + 1, series ? 1.0f : (float)career_prize(c->league));
 }
 
-/* 0x488faf: races of all kinds but the hunts and the death match pay by the place at the end of every lap */
-static double lap_share(int points, int laps, int n) { return points / (laps * n * (n + 1) / 2.0); }
+/* 0x488faf: races of all kinds but the hunts and the death match pay by the place at the end of every lap: pot x points / all points, cut */
+int career_share(int pot, int points, int laps, int n, int klass)
+{
+    int won = (int)((double)pot * points / (laps * n * (n + 1) / 2));
+    /* 0x489075: in the Premium class x (1 - SHWert / 100); a car from AutoDB, which has no such column, gets -1 (0x48e986), so it is x 1.01 */
+    return klass == 1 ? (int)(won * (1.0 - -1 * 0.01)) : won;
+}
+
 
 void career_series_done(int p, int points, int laps, int out, int km)
 {
     char s[96], a[24];
     career_car *m = career_mine();
-    int won = (int)(out == 2 ? 0 : career_pot(laps) * lap_share(points, laps, 8));
+    int won;
+    won = out == 2 ? 0 : career_share((int)career_pot(laps, 1), points, laps, 8, g_class + 1);
     g_car_game.money += won, g_car_game.c[g_class].series = 1, g_career_nnews = g_career_ended = 0;
     book(BOOK_SERIES, won, ""), tally(p, won, out);
     if (m)
@@ -961,7 +1005,10 @@ void career_special_done(int p, int points, int laps, int out)
     static const int part[8] = {11, 7, 5, 4, 3, 2, 1, 1};                  /* 0x4892b4, of 34: the death match pays by place */
     char s[96], a[24], name[40];
     int klass, won = career_special(name, sizeof name, &klass);
-    won = (int)(out == 2 ? 0 : career_death() ? won * part[p - 1] / 34.0 : won * (laps / 3.0) * lap_share(points, laps, 8));
+    if (career_death())                                  /* kind 5: not by the laps; 0x4893f0: pot x (part / 34) */
+        won = out == 2 ? 0 : (int)(ranked(won, 9, 1) * (part[p - 1] / 34.0));
+    else                                                 /* kind 2 */
+        won = out == 2 ? 0 : career_share(ranked(per_laps(won, laps), klass, 1), points, laps, 8, klass);
     book(BOOK_SPECIAL, won, name), tally(p, won, out);
     if (career_death())
         hire_due_of(career_weapon_car());
@@ -975,7 +1022,9 @@ void career_special_done(int p, int points, int laps, int out)
 void career_hunt_done(int fox, int won, int laps, int out, int km)     /* 0x488ec0: 90 % for the side that wins, 10 % for the other */
 {
     char s[96], a[24], name[40];
-    int klass, sum = (int)(career_special(name, sizeof name, &klass) * (laps / 3.0) * (out == 2 ? 0 : won ? 0.9 : 0.1) / (fox ? 1 : 7));
+    int klass, pot = career_special(name, sizeof name, &klass), sum;
+    pot = ranked(per_laps(pot, laps), klass, 1);         /* kinds 3 and 4 */
+    sum = out == 2 ? 0 : fox ? (int)(pot * (won ? 0.9 : 0.1)) : (int)(pot * (won ? 0.9 : 0.1) / 7);     /* 0x489168 .. 0x489290 */
     career_car *m = career_mine();
     book(BOOK_HUNT, sum, name), tally(won ? 1 : 8, sum, out);
     g_car_game.money += sum, g_car_game.special = 0, g_career_nnews = g_career_ended = 0;
@@ -1043,10 +1092,10 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     career_car *m = career_mine();
     char s[96], a[24];
     int k, p = place[0], won, n = career_left(c), last = 0;
-    double pot = career_pot(laps);
+    int pot = (int)career_pot(laps, 0);
     market_step();
     g_career_nnews = g_career_ended = c->series = 0;
-    won = out == 2 ? 0 : (int)(pot * lap_share(lap_points, laps, n));
+    won = out == 2 ? 0 : career_share(pot, lap_points, laps, n, g_class + 1);
     g->money += won, book(BOOK_PRIZE, won, career_track_title(c->plan[c->next].dir, c->plan[c->next].level)), tally(p, won, out);
     snprintf(s, sizeof s, T("Prize money: %s $, %d points", "Preisgeld: %s $, %d Punkte"), career_money(a, won), score[p - 1]);
     news(s);

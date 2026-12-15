@@ -2745,6 +2745,9 @@ static int run_race(race_options o, const menu_level *l)
     log_line("picture: full screen %d, scale %d %%, smooth edges %d, shadows %d, corners %d, glow %d, hdr %d, paint %d, air %d, nature %d, blur %d, calm %d, vsync %d, vibration %d %%", g_set.full,
              g_set.scale * 25, 1 << g_set.aa, g_set.shadows, g_set.corners, g_set.glow, g_set.hdr, g_set.gloss, g_set.air, g_set.nature, g_set.blur, g_set.calm, g_set.vsync, g_set.rumble), log_line("picture: eye adaptation %d", g_set.eye);
     log_line("event %d, springs %d, gears %d, tyres %d, tuning (engine, tyres, brakes, suspension, body) %d %d %d %d %d", g_event, o.spring, o.gears, o.tyres, o.part[0], o.part[1], o.part[2], o.part[3], o.part[4]);
+    career_track(o.level, o.reversed | o.mirrored << 1);         /* for the prize money by the track (0x489740) */
+    if (g_event == 4)
+        log_line("career: prize pot %d", (int)career_pot(o.laps, 0));
     log_line("options: reversed %d, mirrored %d, nitro %d, solid trees %d, realistic %d, opponents wait %d, field %d, gravity %d, grip %d", o.reversed, o.mirrored, o.nitro, o.trees,
              o.realistic, g_set.wait, g_set.field, o.gravity, o.grip);
     if (bad || !show_replay(r)) {

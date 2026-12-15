@@ -982,7 +982,7 @@ static void career_rows(void)
     }
     if (m && !c->series) {
         go(T("Race series", "Rennserie"), SCREEN_SERIES, T("One race outside the championship before each of its races: no points, only money", "Vor jedem Meisterschaftsrennen ein Rennen au\xdf" "erhalb der Meisterschaft: keine Punkte, nur Geld"));
-        snprintf(g_row[g_nrow - 1].shown, 64, T("up to %s $", "bis zu %s $"), career_money(a, (int)(career_pot(menu_laps()) * 8 / 36)));
+        snprintf(g_row[g_nrow - 1].shown, 64, T("up to %s $", "bis zu %s $"), career_money(a, (career_track(g_levels[g_set.track].level, g_set.reverse), (int)(career_pot(menu_laps(), 1) * 8 / 36))));
     } else if (m)
         info(T("Race series", "Rennserie"), T("again after the next race", "wieder nach dem n\xe4" "chsten Rennen"));
     driver_row(&g_pick_driver);
@@ -1290,7 +1290,7 @@ int menu_series(void)
 static void series_rows(void)
 {
     char a[16], b[16];
-    double pot = career_pot(menu_laps());
+    double pot = (career_track(g_levels[g_set.track].level, g_set.reverse), career_pot(menu_laps(), 1));
     menu_series();
     if (!career_mine() || g_car_game.c[g_class].series) {
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -2362,7 +2362,7 @@ static void ladder(void)                                 /* four steps, on each 
         box(x, y, w, foot - y, -1, 0.05f, 0.07f, 0.13f, 0.82f);
         box(x, y, w, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
         text_at(&g_title, x + 12, y + 8, 32, league_name(l), cyan, 1);
-        snprintf(s, sizeof s, T("Prize money x %.1f", "Preisgeld x %.1f"), career_prize(l));
+        snprintf(s, sizeof s, T("Track bonus x %.1f", "Streckenzuschlag x %.1f"), career_prize(l));
         if (g_set.german && strchr(s, '.'))
             *strchr(s, '.') = ',';
         text_at(&g_text, x + 12, y + 43, 20, s, grey, 1);
