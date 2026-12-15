@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-15 (HD add-on: the game makes its pictures larger on the player's computer; HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-15 (film mode beside the game; HD add-on: the game makes its pictures larger on the player's computer; HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -12,6 +12,7 @@ Updated after every package; last: 2026-12-15 (HD add-on: the game makes its pic
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
 | Around it | the German and the English game (*BreakNeck*, both 1.0.4), menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats, also the seven of the career ([features.md](features.md#cheats)) |
+| Beside it | film mode: a script of shots out of replays, with free cameras, slow motion and fades, into a video with sound; a tool of its own, not in the release ([movie/README.md](../movie/README.md)) |
 
 ## Begun
 

@@ -2575,6 +2575,9 @@ static void lan_step(void)                               /* every picture */
     was = g_lan.phase;
 }
 
+#ifdef N2_MOVIE
+static void mv_field(race_options *o);
+#endif
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -2645,6 +2648,9 @@ static int start_race(void)
         o.car[k].paint = k ? menu_paint_lot(i, rand()) : menu_paint(i, g_set.paint);
         o.grid[k] = k ? k : o.ncars;
     }
+#ifdef N2_MOVIE
+    mv_field(&o);
+#endif
     if (g_event == 3) {
         int cars[8], paints[8];
         arcade_field(g_set.car, g_set.paint, cars, paints);
@@ -4045,11 +4051,15 @@ static int record_sound(draw_view *v, const char *how)   /* for checks: what wou
     return !fclose(f);
 }
 
+#ifdef N2_MOVIE
+#include "../movie/movie.c"
+#endif
+
 int main(int argc, char **argv)
 {
     struct _stat64 before;                               /* when the settings were written last */
     int away = 0;
-    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL, *clip = NULL;
+    const char *track = "Austria", *level = "austria1", *replay = NULL, *shot = NULL, *car = NULL, *keys = NULL, *tape = NULL, *clip = NULL, *movie = NULL;
     char dir[260] = "", ini[300];
     float cam[13];
     int i, aa = 4, fixed = 0, bench = 0, lead = 0, paint = 0, first = 1, direct = 0, race = 0, arcade = 0;
@@ -4094,7 +4104,7 @@ int main(int argc, char **argv)
     if (argc > 1 && strncmp(argv[1], "--", 2))
         snprintf(dir, sizeof dir, "%s", argv[1]), first = 2;
     for (i = first; i + 1 < argc; i += 2)
-        shot = !strcmp(argv[i], "--shot") ? argv[i + 1] : shot;
+        shot = !strcmp(argv[i], "--shot") || !strcmp(argv[i], "--movie") ? argv[i + 1] : shot;
     if (!shot) {
         GetModuleFileNameA(NULL, ini, sizeof ini - 4);
         if (strrchr(ini, '.'))
@@ -4178,6 +4188,9 @@ int main(int argc, char **argv)
             else if (sscanf(a, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
                 return 2;
         } else if (!strcmp(o, "--shot")) shot = a;
+#ifdef N2_MOVIE
+        else if (!strcmp(o, "--movie")) movie = a;
+#endif
         else if (!strcmp(o, "--car")) car = a;
         else if (!strcmp(o, "--paint")) paint = atoi(a);
         else if (!strcmp(o, "--bench")) bench = atoi(a);
@@ -4201,6 +4214,10 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+#ifdef N2_MOVIE
+    if (movie && !movie_load(movie, &aa))
+        return 2;
+#endif
     if (!shot && (g_window = h = make_window()) == NULL)
         return 1;
     if (!draw_init(h, g_w, g_h, aa)) {
@@ -4248,6 +4265,10 @@ int main(int argc, char **argv)
             return 1;
         g_menu = 1, g_ride = 14, menu_open(SCREEN_MAIN), eddi_hello(away), step(0);
     }
+#ifdef N2_MOVIE
+    if (movie)
+        return movie_run(&view);
+#endif
     if (arcade)
         return check_arcade(arcade);
     if (race) {                                          /* for checks: some seconds of a race of computer drivers */
