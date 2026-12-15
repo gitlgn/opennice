@@ -579,24 +579,100 @@ static float ground_y(const int *near_faces, int n, float x, float top, float z,
 }
 
 enum { SH_X = 6, SH_Z = 10 };                            /* shadow grid, follows the ground */
+/* the ground faces of the track in squares, so that a car's shadow looks at the few around it, not at all of them */
+enum { FLOOR_CELL = 256 };
+static struct { const void *face, *vert; int nfaces, nx, nz, *start, *list; float x0, z0, (*box)[4]; } g_floor_grid;
+static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+static void floor_grid(void)
+{
+    float x0 = 1e30f, z0 = 1e30f, x1 = -1e30f, z1 = -1e30f;
+    int i, k, x, z, n = g_level->nfaces, *count;
+    if (g_floor_grid.face == g_level->face && g_floor_grid.vert == g_level->vert && g_floor_grid.nfaces == n)
+        return;
+    free(g_floor_grid.start), free(g_floor_grid.list), free(g_floor_grid.box);
+    memset(&g_floor_grid, 0, sizeof g_floor_grid);
+    g_floor_grid.box = malloc(sizeof *g_floor_grid.box * (n ? n : 1));
+    for (i = 0; i < n; i++) {
+        const n2d_poly *f = &g_level->face[i];
+        float *b = g_floor_grid.box[i];
+        b[0] = b[2] = 1e9f, b[1] = b[3] = -1e9f;
+        for (k = 0; k < f->n; k++) {
+            const float *a = g_level->vert[f->c[k].vert].pos;
+            b[0] = fminf(b[0], a[0]), b[1] = fmaxf(b[1], a[0]), b[2] = fminf(b[2], a[2]), b[3] = fmaxf(b[3], a[2]);
+        }
+        if (f->normal[1] >= 0.2f && f->n > 0)
+            x0 = fminf(x0, b[0]), x1 = fmaxf(x1, b[1]), z0 = fminf(z0, b[2]), z1 = fmaxf(z1, b[3]);
+    }
+    if (x0 > x1)
+        x0 = x1 = z0 = z1 = 0;
+    g_floor_grid.x0 = x0, g_floor_grid.z0 = z0;
+    g_floor_grid.nx = (int)((x1 - x0) / FLOOR_CELL) + 1, g_floor_grid.nz = (int)((z1 - z0) / FLOOR_CELL) + 1;
+    count = calloc((size_t)g_floor_grid.nx * g_floor_grid.nz + 1, sizeof *count);
+    for (k = 0; k < 2; k++) {                            /* count, then fill */
+        for (i = 0; i < n; i++) {
+            const float *b = g_floor_grid.box[i];
+            if (g_level->face[i].normal[1] < 0.2f || !g_level->face[i].n)
+                continue;
+            for (z = (int)((b[2] - z0) / FLOOR_CELL); z <= (int)((b[3] - z0) / FLOOR_CELL); z++)
+                for (x = (int)((b[0] - x0) / FLOOR_CELL); x <= (int)((b[1] - x0) / FLOOR_CELL); x++)
+                    if (k == 0)
+                        count[z * g_floor_grid.nx + x + 1]++;
+                    else
+                        g_floor_grid.list[count[z * g_floor_grid.nx + x]++] = i;
+        }
+        if (k == 0) {
+            for (i = 1; i <= g_floor_grid.nx * g_floor_grid.nz; i++)
+                count[i] += count[i - 1];
+            g_floor_grid.start = malloc(sizeof *count * ((size_t)g_floor_grid.nx * g_floor_grid.nz + 1));
+            memcpy(g_floor_grid.start, count, sizeof *count * ((size_t)g_floor_grid.nx * g_floor_grid.nz + 1));
+            g_floor_grid.list = malloc(sizeof *count * (count[g_floor_grid.nx * g_floor_grid.nz] + 1));
+        }
+    }
+    free(count);
+    g_floor_grid.face = g_level->face, g_floor_grid.vert = g_level->vert, g_floor_grid.nfaces = n;
+}
+
+static int near_floor(const float *pos, float reach, int *out, int most)    /* the ground faces near pos, by number as the whole list gave them */
+{
+    static int *seen, nseen, stamp;
+    int x, z, i, n = 0, all = 0, *pick = NULL, cap = 0;
+    int xa, xb, za, zb;
+    floor_grid();
+    if (nseen < g_level->nfaces)
+        free(seen), seen = calloc(g_level->nfaces, sizeof *seen), nseen = g_level->nfaces, stamp = 0;
+    if (++stamp == 0)
+        memset(seen, 0, sizeof *seen * nseen), stamp = 1;
+    xa = (int)floorf((pos[0] - reach - g_floor_grid.x0) / FLOOR_CELL), xb = (int)floorf((pos[0] + reach - g_floor_grid.x0) / FLOOR_CELL);
+    za = (int)floorf((pos[2] - reach - g_floor_grid.z0) / FLOOR_CELL), zb = (int)floorf((pos[2] + reach - g_floor_grid.z0) / FLOOR_CELL);
+    xa = max(xa, 0), za = max(za, 0), xb = min(xb, g_floor_grid.nx - 1), zb = min(zb, g_floor_grid.nz - 1);
+    for (z = za; z <= zb; z++)
+        for (x = xa; x <= xb; x++)
+            for (i = g_floor_grid.start[z * g_floor_grid.nx + x]; i < g_floor_grid.start[z * g_floor_grid.nx + x + 1]; i++) {
+                int f = g_floor_grid.list[i];
+                const float *b = g_floor_grid.box[f];
+                if (seen[f] == stamp)
+                    continue;
+                seen[f] = stamp;
+                if (b[0] < pos[0] + reach && b[1] > pos[0] - reach && b[2] < pos[2] + reach && b[3] > pos[2] - reach) {
+                    if (all == cap)
+                        cap = cap ? 2 * cap : 256, pick = realloc(pick, sizeof *pick * cap);
+                    pick[all++] = f;
+                }
+            }
+    if (all)
+        qsort(pick, all, sizeof *pick, cmp_int);         /* the same first ones as a walk through all faces */
+    for (n = 0; n < all && n < most; n++)
+        out[n] = pick[n];
+    free(pick);
+    return n;
+}
+
 static void draw_car_shadow(const car_model *c, const n2d_pose *p)
 {
     static const int corner[6][2] = {{0, 0}, {0, 1}, {1, 1}, {0, 0}, {1, 1}, {1, 0}};
     draw_vertex g[SH_X + 1][SH_Z + 1], v[SH_X * SH_Z * 6];
     float right[3], fwd[3], reach = c->front - c->back + 2 * c->wide;
-    int near_faces[512], n = 0, i, j, k, nv = 0;
-    for (i = 0; i < g_level->nfaces && n < 512; i++) {
-        const n2d_poly *f = &g_level->face[i];
-        float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
-        if (f->normal[1] < 0.2f)
-            continue;
-        for (k = 0; k < f->n; k++) {
-            const float *a = g_level->vert[f->c[k].vert].pos;
-            x0 = fminf(x0, a[0]), x1 = fmaxf(x1, a[0]), z0 = fminf(z0, a[2]), z1 = fmaxf(z1, a[2]);
-        }
-        if (x0 < p->pos[0] + reach && x1 > p->pos[0] - reach && z0 < p->pos[2] + reach && z1 > p->pos[2] - reach)
-            near_faces[n++] = i;
-    }
+    int near_faces[512], n = near_floor(p->pos, reach, near_faces, 512), i, j, k, nv = 0;
     memcpy(fwd, p->rot + 6, 12);
     fwd[1] = 0;
     unit(fwd);

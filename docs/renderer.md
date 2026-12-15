@@ -488,3 +488,5 @@ of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surrou
 ## Where a picture's time goes
 
 Every 10 s of a race `opennice2.log` gets a line `drives ...` with the frame rate, the slowest picture and the mean milliseconds per picture of: input (window messages, gamepad), race (the engine's steps), drawing (what the program hands to the card), showing (`Present`, where it waits when the card or the screen is behind), card (the graphics card's own time for a picture, by timestamp queries read four pictures later) and the screen's refresh rate. Card time near the frame time means the card is the limit; a long showing with a short card time means the window waits for the screen or the desktop.
+
+A car's ground shadow takes the ground faces near it from a grid of 256-unit squares that is built once per track (the faces come out in the same order as a walk through all of them, so the shadow is the same). Before, every car walked all faces in every picture: 10 ms per picture on austria4 with its 45 733 faces, which kept a 144 Hz screen at about 60 fps.
