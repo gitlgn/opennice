@@ -757,9 +757,29 @@ face[nFaces]    u16 corners (3..12), u16 ? (0 in most cars, varies in others), u
                 corners x (u16 vertex, u16 u, u16 v, u16 0)
 ```
 
-u and v go up to about 8180 on 512 px pages, so probably 1/16 pixel. How a face chooses its page (the high half of the
-flags takes values 0..6 in tracks, the second word 0..45) is not traced yet. `view1`/`view2` are the high-detail car shifted
-up and down (cockpit and mirror?).
+u and v are in 1/16 pixel of the page. The flags share their bits with N.I.C.E. 2's faces: `0x20` textured, `0x2000`
+colour-keyed (holes); `0x4000` and `0x8000` appear on page 0 and are not decoded. In tracks, `(flags >> 16) & 0xff` = 0..6
+picks the page: entry 8 + page of the scenario's list of pages in the exe (the v values of each page index stay below the
+page's height: shown by `game/n1track.c`, signs read the right way). The second word is a colour in RGB 565 on faces
+without texture, and a light step 7..30 on textured ones (the 8 bit renderer takes row 4 x step of the scenario's `.IPL`;
+compared with the `.ACT` palette the steps 0, 8, 12, 16, 20, 24, 31 give about 0.48, 0.55, 0.71, 0.80, 0.94, 1.02, 1.16 of
+the page's colour: measured on the tables, the renderer itself is not traced). `view1`/`view2` are the high-detail car
+shifted up and down (cockpit and mirror?).
+
+Pages per scenario, by day (entries 8..14 of each list; the land is entry 2 and the sky entry 1; the night lists use
+copies ending in `N`):
+
+| Scenario | Pages 0..6 | Land | Sky (`BackDrops`) |
+|---|---|---|---|
+| Egypt | streetn1, werbung1, signs, Box, tunegypt, Egypten, Wueste | ground_egypt | Egypten |
+| Maya | streetn2, werbung2, signs, Box, tunnel, advpark, dschu | ground_maya | advpark |
+| Arctic | street3, werbung3, signs, Box, tuarktic, arktic, arktic1 | ground_ice | Eis |
+| Chicago | streetn3, werbung4, signs, Box, ami, haus1c, baum | ground_chic | Amerika |
+| Cactus | streetn4, werbung5, signs, Box, Kaktus2, Kaktus, Kaktus1 | ground_Kak | Kaktus |
+| China | streetn, werbung6, signs, Box, China2, China, China1 | ground_China | ChinaBack |
+
+Skies are 480 x 180 with the horizon at the lower edge; the faces of N1 and N2 turn the same way (corner 0, 1, 2 counted
+against the stored normal with the same sign on every N1 face and every face of `austria1`), so nothing is mirrored.
 
 ### `.idl` racing line
 
@@ -767,6 +787,16 @@ One `i16` per road point (the count equals the track's), values about -1170..111
 racing line in N1 units (the road's half width is 448, so a scale or a wider driving area is open). Loaded into 0x4d360c.
 
 ### What N.I.C.E. 2's simulation would need
+
+Package 1 (2026-12-15) is `game/n1track.c`: folders `N1Egypt` ... `N1China`, levels `N1Egypt1` (first track) and
+`N1Egypt2` (second), read from the N1 folder (`--set nice1dir=<folder>`, else the GOG installation). It writes a `.LVL` in memory:
+the cells sorted by their nearest road point, scaled by 1/12, faces of more than four corners cut into fans of quads and
+triangles, light `a` = 204 x the step's brightness, uv from 1/16 pixel to N2's 1/4096 by the page's size; a flat grid of the
+land texture around the cells; one N2 road point per N1 point (2048 apart, 171 N2 units: about five times as far apart as
+N2's own) with its frame and draw ranges from the cells of the point and its neighbours; no racing line, no objects. `.TXI`
+lists the seven pages and the land, the pages come from `TXPAGES` as they are (16 bit or 8 bit TGA, the 256-colour copies
+are not needed). The sky is a ball of 16 sides built there, the N1 picture four times round. Only to be seen: the road
+points are too far apart for N2's cars and computer drivers.
 
 The simulation (`engine/`) reads only N2 files, so N1 content would have to be turned into them, the way `game/alps4.c`
 builds Austria 4 while it is read: a `.LVL` (vertices, faces with at most 4 corners, road points every ~33 units with their

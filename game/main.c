@@ -40,6 +40,7 @@
 #include "arcade.h"
 #include "keymap.h"
 #include "music.h"
+#include "n1track.h"
 #include "version.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -4193,6 +4194,8 @@ int main(int argc, char **argv)
             int n;
             if (!strncmp(a, "musicdir=", 9))
                 snprintf(g_music_dir, sizeof g_music_dir, "%s", a + 9);
+            else if (!strncmp(a, "nice1dir=", 9))     /* the folder of N.I.C.E. 1, n1track.c */
+                n1_set_dir(a + 9);
             else if (sscanf(a, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
                 return 2;
         } else if (!strcmp(o, "--shot")) shot = a;
