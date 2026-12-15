@@ -799,7 +799,7 @@ static void fame_rows(void)
 #define DEATH_HELP T("With weapons from 8 s on; laps do not count, the last one who still drives wins", "Waffen ab 8 s; Runden z\xe4hlen nicht, es gewinnt, wer als Letzter noch f\xe4hrt")
 #define HUNT_HELP T("The hunters start 15 s later; they win when the fox has lost the lead for 30 s", "Die J\xe4ger starten 15 s sp\xe4ter; sie gewinnen, wenn der Fuchs 30 s lang nicht vorne ist")
 /* ---- the career ---- */
-enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */, DO_SELL_WEAPON_CAR = 460 };      /* done here, not by the program */
+enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */, DO_SELL_WEAPON_CAR = 460, DO_SLOT /* + place */ };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[128];                               /* car + 1024 * (used one + 1), 0 = new */
 static int g_carinfo, g_league_choice, g_new_league, g_show_strength;   /* the career's cheats (menu_career_cheat) */
@@ -1077,20 +1077,33 @@ static void shop_rows(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static int g_edit_set;                                   /* the set shown on the weapons' screen */
 static void arms_rows(void)                               /* no sale of weapons: the shop of n2_std has none */
 {
     static char name[22][40], help[22][130];
     career_item t;
     char a[16];
     int i, n = career_armed(), has, cost;
+    static char slot[8][40];
     money_row();
+    snprintf(value(T("Set for the races", "Set f\xfcr die Rennen"), &g_car_game.active, 0, 2, 1, 0, T("The weapons of this set come along; the others wait", "Die Waffen dieses Sets fahren mit; die anderen warten"))->shown, 64, "%d", g_car_game.active + 1);
+    snprintf(value(T("Set shown", "Set anzeigen"), &g_edit_set, 0, 2, 1, 0, T("Fill its eight places with what you bought", "Seine acht Pl\xe4tze mit Gekauftem f\xfcllen"))->shown, 64, "%d%s", g_edit_set + 1, g_edit_set == g_car_game.active ? T("  (for the races)", "  (f\xfcr die Rennen)") : "");
+    for (i = 0; i < 8; i++) {
+        int it = g_car_game.set[g_edit_set][i];
+        snprintf(slot[i], sizeof slot[i], T("Place %d", "Platz %d"), i + 1);
+        go(slot[i], DO_SLOT + i, n ? T("Enter: the next weapon you have, then empty", "Enter: die n\xe4" "chste Waffe, die du hast, dann leer") : T("Buy weapons first", "Erst Waffen kaufen"));
+        if (it && career_goods(it - 1, &t))
+            snprintf(g_row[g_nrow - 1].shown, 64, "%.30s  %d", t.name, g_car_game.item[it - 1] - 1);
+        else
+            snprintf(g_row[g_nrow - 1].shown, 64, "-");
+    }
     for (i = 0; i < 22; i++) {
         if (!career_goods(i, &t))
             continue;
         has = g_car_game.item[i], cost = career_load_cost(i);
         snprintf(name[i], sizeof name[i], "%.22s", strlen(t.name) > 19 && strrchr(t.name, ' ') ? strrchr(t.name, ' ') + 1 : t.name);
         if (!has) {
-            snprintf(help[i], sizeof help[i], n == 8 ? T("You have eight already, more do not fit in", "Du hast schon acht, mehr passen nicht hinein") : T("Comes with %d shots; a new one costs %s $", "Kommt mit %d Ladungen; eine neue kostet %s $"), t.full, career_money(a, t.ammo));
+            snprintf(help[i], sizeof help[i], T("Comes with %d shots; a new one costs %s $. It goes into a free place of the set for the races", "Kommt mit %d Ladungen; eine neue kostet %s $. Sie kommt auf einen freien Platz des Sets f\xfcr die Rennen"), t.full, career_money(a, t.ammo));
             go(name[i], DO_ITEM + i, help[i]);
             snprintf(g_row[g_nrow - 1].shown, 64, T("buy: %s $", "kaufen: %s $"), career_money(a, t.price));
         } else if (has <= t.full) {
@@ -1383,6 +1396,8 @@ static void career_do(int what)
         career_buy(g_cars[g_set.car].dir, g_set.paint);
     else if (what == DO_SELL_WEAPON_CAR)
         career_sell(g_car_game.use[3]);
+    else if (what >= DO_SLOT && what < DO_SLOT + 8)
+        career_set_next(g_edit_set, what - DO_SLOT);
     else if (what >= DO_ITEM)
         career_arm(what - DO_ITEM);
     else if (what == DO_SIGN)

@@ -113,10 +113,15 @@ weekends of the calendar; the standings a series has of its own in the original 
 ## Weapons and accessories
 
 In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same in quick races and the arcade game. In the career of n2_std they are goods: table
-`Tuningteile`, 19 of them with a number in the engine (`NummerdesTuningteils`), with price (2000 to 25000), full load and price of a shot. A player has eight places (item +0xf0,
-load +0x150). The computer drivers get four fixed ones (tyre repair, mines, rockets, grenades) and four by lot from those with `VerwendetvonGegner`, all loaded (0x4a0a60).
+`Tuningteile`, 19 of them with a number in the engine (`NummerdesTuningteils`), with price (2000 to 25000), full load and price of a shot. A player has a store
+(`ZSA_InPool`) and three sets of eight places (set s, place k: weapon +0xd0 + 0x20 s + 4 k, load +0x130 + 0x20 s + 4 k), one of them for the races
+(+0x1b0, `_NrSetAktiv`); the screen ZSABSTIMMUNG (AbstimmZS.cpp, 0x4f357b .. 0x4f3a13) shows them with the symbols `Abstimm\ZS_Ikons` (44 x 30) and
+writes them back. The computer drivers get four fixed ones (tyre repair, mines, rockets, grenades) and four by lot from those with `VerwendetvonGegner`, all loaded (0x4a0a60).
 
-opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car; a new one comes loaded, what is fired is gone until it is
+opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car. The store holds
+what is bought; three sets of eight places take from it, and only the set for the races comes along. Own: a weapon can stand in several sets (in the
+original each place holds its own object), the load belongs to the weapon, not to the place, and a new weapon goes into a free place of the set for
+the races; the symbols are not drawn yet; a new one comes loaded, what is fired is gone until it is
 bought again. Their weight (`Gewicht`) is only shown, as in the original (the shop adds it up for the text `TuneGesGewicht`, 0x4f49cc; the car's
 +0x108 beside `AutoGewicht` +0x104 is the money put into tuning, 0x48eba5, not a weight). They cannot be sold, as in n2_std,
 whose shop (FTuneZusatz, AbstimmZS) has no sale of weapons.

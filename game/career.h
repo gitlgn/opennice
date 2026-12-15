@@ -31,7 +31,8 @@ typedef struct {
     int ncar;
     career_car car[16];
     int special;                                         /* a special race on offer: row of SpecialTrophys + 1, 0 = none */
-    int item[22];                                        /* weapons and accessories by the engine's number: ammunition + 1, 0 = not bought */
+    int item[22];                                        /* weapons and accessories by the engine's number: ammunition + 1, 0 = not bought (the store) */
+    int set[3][8], active;                               /* three sets of eight places (item + 1, 0 = empty), the one for the races (player +0xf0 .. +0x1b0) */
     int driver;                                          /* the player's figure: row of FahrerDB */
     career_race where;                                   /* its track */
     career_booking book[64];                             /* the newest last */
@@ -84,6 +85,7 @@ int  career_nitro(int car);
 int  career_goods(int item, career_item *t);             /* 0 = is not sold; items 0 .. 21 */
 int  career_armed(void);                                 /* how many the player has, at most 8 */
 int  career_load_cost(int item);                         /* what filling it up costs */
+int  career_set_next(int set, int place);                /* the next of the store not yet in the set, then empty */
 int  career_arm(int item);                               /* buys it loaded, or fills it up as far as the money goes */
 void career_rival_arms(short load[22]);
 int  career_sponsors(void);

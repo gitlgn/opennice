@@ -2690,8 +2690,11 @@ static int start_race(void)
         for (k = 1, o.armed = 1; k < o.ncars; k++)
             career_rival_arms(o.load[k]);
         for (i = 0; i < 22; i++)
-            o.load[0][i] = (short)(g_car_game.item[i] - 1);
-        log_line("weapons of the player: %d", career_armed());
+            o.load[0][i] = -1;
+        for (i = 0; i < 8; i++)                          /* the set for the races (player +0x1b0) */
+            if (g_car_game.set[g_car_game.active][i])
+                k = g_car_game.set[g_car_game.active][i] - 1, o.load[0][k] = (short)(g_car_game.item[k] - 1);
+        log_line("weapons of the player: set %d", g_car_game.active + 1);
     }
     g_armed = o.armed;
     if ((o.death = g_death) != 0) {

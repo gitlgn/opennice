@@ -103,7 +103,7 @@ Collected for the release notes; every package adds its own.
 | Career: numbers | | own ones where the original's are not traced: how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
 | Career: knock-out | | the season ends at once when the player is out |
-| Career: weapons | only for cars of class 9; their weight is only shown; no sale | for every car; no sale |
+| Career: weapons | only for cars of class 9; their weight is only shown; no sale; a store and three sets of eight, each place its own object and load | for every car; no sale; store and three sets, one weapon in several sets, the load per weapon |
 | Career: hired cars | class 9 only, no fee, the firm repairs them | the same; no tuning |
 | Career: repair after a race | free if it could be paid, charged (into debt) if not; the first car of the fleet | the same, switch "Repairs after a race paid": paid and only when affordable; the car of the race |
 | Career: transport costs | first from the sponsor's rest account | from the money (the sponsor pays at once) |

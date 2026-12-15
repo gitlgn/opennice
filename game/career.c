@@ -216,6 +216,10 @@ void career_save(void)
     for (i = 0; i < 22; i++)
         if (g->item[i])
             fprintf(f, "W;%d;%d\n", i, g->item[i]);
+    fprintf(f, "X;%d", g->active);
+    for (i = 0; i < 24; i++)
+        fprintf(f, ";%d", g->set[i / 8][i % 8]);
+    fprintf(f, "\n");
     if (g->special)
         fprintf(f, "S;%d;%s;%s;%d\n", g->special, g->where.dir, g->where.level, g->where.weather);
     fputs("T", f);
@@ -246,7 +250,7 @@ int career_load(const char *file, const char *dir)
     career_game g = {0};
     char line[300];
     char first[20];
-    int cls = -1, d = 0, r = 0, end = 0, good = 1, i, k;
+    int cls = -1, d = 0, r = 0, end = 0, good = 1, sets = 0, i, k;
     FILE *f;
     memset(&g_car_game, 0, sizeof g_car_game);
     g_car_game.races = 8, g.driver = -1, g.use[3] = -1;
@@ -296,7 +300,12 @@ int career_load(const char *file, const char *dir)
             good = sscanf(line, "P;%d", &g.driver) == 1 && in(g.driver, 0, table_rows("FahrerDB") - 1);
         else if (*line == 'W')
             good = sscanf(line, "W;%d;%d", &i, &k) == 2 && in(i, 0, 21) && in(k, 1, 999) && (g.item[i] = k) != 0;
-        else if (*line == 'S')
+        else if (*line == 'X') {
+            const char *p = line + 1;
+            good = sscanf(line, "X;%d", &g.active) == 1 && in(g.active, 0, 2), sets = 1;
+            for (i = 0; good && i < 24; i++)
+                good = (p = strchr(p + 1, ';')) != NULL && in(g.set[i / 8][i % 8] = atoi(p + 1), 0, 22);
+        } else if (*line == 'S')
             good = sscanf(line, "S;%d;%23[^;];%23[^;];%d", &g.special, g.where.dir, g.where.level, &g.where.weather) == 4 && in(g.special, 1, table_rows("SpecialTrophys") + 3) && in(g.where.weather, 0, 7);
         else if (*line == 'Q' && in(cls, 0, 2))
             good = sscanf(line, "Q;%d;%d", &g.c[cls].best, &g.c[cls].best_league) == 2 && in(g.c[cls].best, 0, 8) && in(g.c[cls].best_league, 0, 3);
@@ -333,6 +342,12 @@ int career_load(const char *file, const char *dir)
             good = 0;
     }
     fclose(f);
+    for (i = 0, k = 0; good && !sets && i < 22; i++)      /* a file from before the sets: what was bought makes the first */
+        if (g.item[i] && k < 8)
+            g.set[0][k++] = i + 1;
+    for (i = 0; good && i < 24; i++)
+        if (g.set[i / 8][i % 8] && !g.item[g.set[i / 8][i % 8] - 1])
+            g.set[i / 8][i % 8] = 0;
     good = good && in(g.use[3], -1, g.ncar - 1);
     for (i = 0; i < 3; i++)
         good = good && in(g.use[i], -1, g.ncar - 1) && g.c[i].next < career_races2(&g.c[i], g.races) && g.c[i].plan[career_races2(&g.c[i], g.races) - 1].dir[0];
@@ -902,11 +917,16 @@ int career_arm(int n)
 {
     career_item t;
     int *has = &g_car_game.item[n], k;
-    if (!career_goods(n, &t) || *has > t.full || (!*has && (career_armed() == 8 || !pay(t.price, BOOK_ARMS, t.name))))
+    if (!career_goods(n, &t) || *has > t.full || (!*has && !pay(t.price, BOOK_ARMS, t.name)))
         return 0;
     if (!*has) {
         char s[8], avi[16], path[40];
+        int *slot = g_car_game.set[g_car_game.active];
         *has = t.full + 1;
+        for (k = 0; k < 8 && slot[k]; k++)                /* own: into a free place of the set for the races, else it waits in the store */
+            ;
+        if (k < 8)
+            slot[k] = n + 1;
         snprintf(s, sizeof s, "%d", n);
         table_text("Tuningteile", table_find("Tuningteile", "NummerdesTuningteils", s), "AVIIndex", avi, sizeof avi);
         snprintf(path, sizeof path, "Tune_upS\\TuneAVIs\\%s.avi", avi);
@@ -922,6 +942,24 @@ int career_arm(int n)
     }
     career_save();
     return 1;
+}
+
+int career_set_next(int s, int place)                    /* own form of the drag and drop of ZSAbstimmung (0x4f3470) */
+{
+    int *slot = g_car_game.set[s], i, k, now = slot[place];
+    for (i = 1; i <= 23; i++) {
+        int n = (now + i) % 23;                          /* 1 .. 22 items, 0 empty */
+        if (n && !g_car_game.item[n - 1])
+            continue;
+        for (k = 0; k < 8 && (!n || k == place || slot[k] != n); k++)
+            ;
+        if (k == 8) {
+            slot[place] = n;
+            career_save();
+            return n;
+        }
+    }
+    return now;
 }
 
 void career_rival_arms(short load[22])                   /* 0x4a0a60: four for everybody, four by lot, all loaded */
