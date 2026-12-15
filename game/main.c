@@ -3618,29 +3618,47 @@ static void mark(void)                                   /* the picture as a .bm
     free(p);
 }
 
-static void pace(double dt)                              /* every 10 s of a race: how evenly the pictures come */
+enum { T_INPUT, T_STEP, T_PICTURE, T_SHOW, T_PARTS };       /* where a picture's time goes */
+static double g_part[T_PARTS];
+static void pace(double dt)                              /* every 10 s of a race: how evenly the pictures come, and where the time goes */
 {
-    static double sum, most;
-    static int n, slow;
-    char more[80];
+    static double sum, most, part[T_PARTS], gpu, gpu_most;
+    static int n, slow, gpus;
+    char more[260];
+    int k;
+    float g = draw_gpu_ms();
     if (!g_live || g_menu) {
-        sum = most = n = slow = 0;
+        sum = most = n = slow = gpus = 0, gpu = gpu_most = 0, memset(part, 0, sizeof part);
         return;
     }
     if (n++ || sum > 0) {                                /* the first one waited for the track */
         sum += dt, most = dt > most ? dt : most, slow += dt > 0.033;
+        for (k = 0; k < T_PARTS; k++)
+            part[k] += g_part[k];
+        if (g >= 0)
+            gpu += g, gpus++, gpu_most = g > gpu_most ? g : gpu_most;
     } else
         sum = 1e-9;
     if (sum >= 10) {
-        snprintf(more, sizeof more, ", %.0f fps, slowest %.0f ms, %d over 33 ms", (n - 1) / sum, most * 1000, slow);
+        double m = 1000.0 / (n - 1);
+        snprintf(more, sizeof more, ", %.0f fps, slowest %.0f ms, %d over 33 ms; ms per picture: input %.1f, race %.1f, drawing %.1f, showing %.1f, card %.1f (most %.1f), screen %d Hz",
+                 (n - 1) / sum, most * 1000, slow, part[T_INPUT] * m, part[T_STEP] * m, part[T_PICTURE] * m, part[T_SHOW] * m, gpus ? gpu / gpus : -1, gpu_most, draw_refresh());
         where("drives", more);
-        sum = most = n = slow = 0;
+        sum = most = n = slow = gpus = 0, gpu = gpu_most = 0, memset(part, 0, sizeof part);
     }
+}
+static double since(LARGE_INTEGER *t, LARGE_INTEGER f)  /* seconds since t, and t = now */
+{
+    LARGE_INTEGER now;
+    double s;
+    QueryPerformanceCounter(&now);
+    s = (double)(now.QuadPart - t->QuadPart) / f.QuadPart, *t = now;
+    return s;
 }
 
 static void run(HWND h, draw_view *view)
 {
-    LARGE_INTEGER f, a, b;
+    LARGE_INTEGER f, a, b, c;
     double fps_t = 0;
     char note[32] = "";
     int fps_n = 0, i;
@@ -3651,6 +3669,7 @@ static void run(HWND h, draw_view *view)
     while (!g_quit) {
         MSG m;
         double dt;
+        QueryPerformanceCounter(&c);
         while (PeekMessageA(&m, NULL, 0, 0, PM_REMOVE)) {
             TranslateMessage(&m);
             DispatchMessageA(&m);
@@ -3658,6 +3677,7 @@ static void run(HWND h, draw_view *view)
         QueryPerformanceCounter(&b);
         dt = (double)(b.QuadPart - a.QuadPart) / f.QuadPart, a = b;
         pace(dt);
+        memset(g_part, 0, sizeof g_part);
         dt = dt > 0.1 ? 0.1 : dt;                        /* loading a track is no driving time */
         audio_pause(IsIconic(h) || g_menu || !g_play || (g_pause && !g_live));
         audio_music_step();
@@ -3672,7 +3692,9 @@ static void run(HWND h, draw_view *view)
             continue;
         }
         gamepad(h, dt);
+        g_part[T_INPUT] += since(&c, f);
         step(dt);
+        g_part[T_STEP] += since(&c, f);
         if (g_view == VIEW_FREE && !g_menu && GetForegroundWindow() == h) {
             float s = (float)dt * (GetKeyState(VK_SHIFT) < 0 ? 2000 : 400);
             float z = (float)((GetKeyState('W') < 0) - (GetKeyState('S') < 0)), x = (float)((GetKeyState('D') < 0) - (GetKeyState('A') < 0));
@@ -3683,10 +3705,13 @@ static void run(HWND h, draw_view *view)
             Sleep(20);
             continue;
         }
+        draw_frame_start();
         picture(view, cheat_note() ? cheat_note() : g_set.fps && note[0] ? note : NULL);
         if (g_mark)
             mark();
+        g_part[T_PICTURE] += since(&c, f);
         draw_present(g_set.vsync);
+        g_part[T_SHOW] += since(&c, f);
         fps_t += dt, fps_n++;
         if (fps_t > 0.5) {
             snprintf(note, sizeof note, "%.0f fps", fps_n / fps_t);

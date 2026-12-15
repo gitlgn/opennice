@@ -484,3 +484,7 @@ Checked: all 61 levels load with the same triangle, road point and object counts
 all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
 settings file in a hidden window; races started, driven by keys, paused, restarted and left there, whole races
 of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surround system, full screen, the folder question.
+
+## Where a picture's time goes
+
+Every 10 s of a race `opennice2.log` gets a line `drives ...` with the frame rate, the slowest picture and the mean milliseconds per picture of: input (window messages, gamepad), race (the engine's steps), drawing (what the program hands to the card), showing (`Present`, where it waits when the card or the screen is behind), card (the graphics card's own time for a picture, by timestamp queries read four pictures later) and the screen's refresh rate. Card time near the frame time means the card is the limit; a long showing with a short card time means the window waits for the screen or the desktop.

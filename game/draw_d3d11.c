@@ -1940,8 +1940,61 @@ void draw_ui(const draw_vertex *v, int nv, int tex)      /* after draw_finish: t
         ID3D11DeviceContext_PSSetShaderResources(ctx, 0, 1, &none);
 }
 
+/* the card's own clock around each picture, read some pictures later so that nothing waits for it */
+enum { CLOCKS = 4 };
+static ID3D11Query *clock_all[CLOCKS], *clock_from[CLOCKS], *clock_to[CLOCKS];
+static int clock_at, clock_open;
+static float gpu_ms = -1;
+void draw_frame_start(void)
+{
+    int k = clock_at % CLOCKS, i;
+    if (clock_open || !dev)
+        return;
+    if (!clock_all[0]) {
+        D3D11_QUERY_DESC q = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, t = {D3D11_QUERY_TIMESTAMP, 0};
+        for (i = 0; i < CLOCKS; i++)
+            if (FAILED(ID3D11Device_CreateQuery(dev, &q, &clock_all[i])) || FAILED(ID3D11Device_CreateQuery(dev, &t, &clock_from[i])) || FAILED(ID3D11Device_CreateQuery(dev, &t, &clock_to[i])))
+                return;
+    }
+    ID3D11DeviceContext_Begin(ctx, (ID3D11Asynchronous *)clock_all[k]);
+    ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)clock_from[k]);
+    clock_open = 1;
+}
+static void clock_stop(void)
+{
+    int k = clock_at % CLOCKS, old = (clock_at + 1) % CLOCKS;
+    D3D11_QUERY_DATA_TIMESTAMP_DISJOINT d;
+    UINT64 a, b;
+    if (!clock_open)
+        return;
+    ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)clock_to[k]);
+    ID3D11DeviceContext_End(ctx, (ID3D11Asynchronous *)clock_all[k]);
+    clock_open = 0, clock_at++;
+    if (clock_at > CLOCKS && ID3D11DeviceContext_GetData(ctx, (ID3D11Asynchronous *)clock_all[old], &d, sizeof d, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK && !d.Disjoint && d.Frequency
+        && ID3D11DeviceContext_GetData(ctx, (ID3D11Asynchronous *)clock_from[old], &a, sizeof a, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK
+        && ID3D11DeviceContext_GetData(ctx, (ID3D11Asynchronous *)clock_to[old], &b, sizeof b, D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK)
+        gpu_ms = (float)((double)(b - a) * 1000 / (double)d.Frequency);
+}
+float draw_gpu_ms(void) { return gpu_ms; }
+
+int draw_refresh(void)
+{
+    IDXGIOutput *o = NULL;
+    DXGI_OUTPUT_DESC d;
+    DEVMODEW m = {0};
+    int hz = 0;
+    m.dmSize = sizeof m;
+    if (swap && SUCCEEDED(IDXGISwapChain_GetContainingOutput(swap, &o))) {
+        if (SUCCEEDED(IDXGIOutput_GetDesc(o, &d)) && EnumDisplaySettingsW(d.DeviceName, ENUM_CURRENT_SETTINGS, &m))
+            hz = (int)m.dmDisplayFrequency;
+        IDXGIOutput_Release(o);
+    }
+    return hz;
+}
+
 void draw_present(int vsync)
 {
+    clock_stop();
     if (swap)
     {
         static HRESULT last;

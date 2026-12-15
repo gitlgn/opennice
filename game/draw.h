@@ -118,6 +118,9 @@ void draw_finish(void);                                  /* scene to the window'
 /* flat triangles over the scene: pos x, y from -1, -1 (bottom left) to 1, 1, uv, color, a */
 void draw_ui(const draw_vertex *v, int nv, int tex);
 void draw_present(int vsync);
+void draw_frame_start(void);                            /* before the first drawing of a picture: the card's clock starts */
+float draw_gpu_ms(void);                                /* how long the graphics card worked on a recent picture, -1 = not known */
+int draw_refresh(void);                                 /* Hz of the screen the window is on, 0 = not known */
 int  draw_samples(int n);                                /* multisampling, changeable at any time */
 int  draw_read(uint8_t *rgba, int w, int h);             /* last picture at window size */
 const char *draw_error(void);
