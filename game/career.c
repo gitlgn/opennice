@@ -430,7 +430,7 @@ void career_mode(int ko)
     career_save();
 }
 
-void career_new(int races, int driver, int ko)
+void career_new(int races, int driver, int ko, int league)
 {
     career_game *g = &g_car_game;
     int i;
@@ -438,10 +438,35 @@ void career_new(int races, int driver, int ko)
     g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->sponsor = -1, g->driver = driver;
     g->str[0] = 66, g->str[1] = 64, g->str[2] = 62, g->str[3] = 66;     /* the defaults of n2game.opt (0x47df40) */
     for (i = 0; i < 3; i++)
-        g->use[i] = -1, g->c[i].ko = ko, season(i);
+        g->use[i] = -1, g->c[i].ko = ko, g->c[i].league = league, season(i);
     g->use[3] = -1;
     g_class = 0, g_career_nnews = 0;
     career_clip("SpStartMSchaft");
+    career_save();
+}
+
+void career_cheat(int word)                               /* the career's cheat words (docs/features.md) */
+{
+    career_game *g = &g_car_game;
+    career_car *m = career_mine();
+    int i;
+    if (!g->on)
+        return;
+    if (word == CAREER_HILDEGARD)                         /* 0x4beb72: the player's money + 250 000 */
+        g->money += 250000, book(BOOK_PRIZE, 250000, "HILDEGARD");
+    else if ((word == CAREER_LISELOTTE || word == CAREER_LIKEPAMELA) && m && !m->hired) {      /* 0x5320e0: all parts level 5 and nitro, free */
+        for (i = 0; i < PARTS; i++)
+            m->part[i] = 5;
+        m->nitro = 1;
+    } else if (word == CAREER_LISELOTTE + 100) {          /* 0x4f32f3, the weapons' set-up: every load 99 */
+        for (i = 0; i < 22; i++)
+            if (g->item[i])
+                g->item[i] = 100;
+    } else if (word == CAREER_ARMANDA)                   /* 0x499da0: each class one league up, at most the last */
+        for (i = 0; i < 3; i++)
+            g->c[i].league += g->c[i].league < 3;
+    else
+        return;
     career_save();
 }
 
@@ -832,7 +857,7 @@ int career_armed(void)
 int career_load_cost(int n)
 {
     career_item t;
-    return g_car_game.item[n] && career_goods(n, &t) ? (t.full + 1 - g_car_game.item[n]) * t.ammo : 0;
+    return g_car_game.item[n] && career_goods(n, &t) && g_car_game.item[n] <= t.full ? (t.full + 1 - g_car_game.item[n]) * t.ammo : 0;
 }
 
 int career_arm(int n)

@@ -3595,7 +3595,11 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_KILLFOCUS: memset(g_down, 0, sizeof g_down); return 0;
     case WM_KEYDOWN:
         if (!(l & 1 << 30) && !(g_menu && (menu_typing() || menu_catching())))
+        {
             cheat_key((int)w);                           /* the original's cheats: words typed anywhere */
+            if (g_menu && !g_lan.phase)                  /* and those of the career, each on its screen */
+                menu_career_cheat(cheat_career_key((int)w, menu_screen()));
+        }
         if (g_live && !g_menu && w < 256)
             g_down[w] = 1;
         if (g_live && !g_menu && l & 1 << 30)            /* key repeat */
@@ -4226,7 +4230,7 @@ int main(int argc, char **argv)
         if (g_event == 3 && !g_arc.on && menu_new_arcade())
             return 1;
         if (g_event == 4 && !g_car_game.on)
-            career_new(4, 0, getenv("N2_KO") != NULL), career_buy(car ? car : "CAT", 0);
+            career_new(4, 0, getenv("N2_KO") != NULL, 0), career_buy(car ? car : "CAT", 0);
         if (!start_race())
             return 1;
         g_view = seen;
@@ -4244,6 +4248,8 @@ int main(int argc, char **argv)
         const char *all = "udlreb", *k = strchr(all, *keys);
         if (g_live && !g_menu && *keys >= 'A' && *keys <= 'Z')
             g_down[(uint8_t)*keys] ^= 1;                 /* press or let go */
+        else if (g_menu && *keys >= 'A' && *keys <= 'Z')
+            cheat_key(*keys), menu_career_cheat(cheat_career_key(*keys, menu_screen()));     /* cheat words typed in the menu */
         else if (!g_menu && k)
             key(NULL, VK_ESCAPE);
         else if (k)

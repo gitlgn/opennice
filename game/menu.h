@@ -110,6 +110,8 @@ int  menu_hunter(void);                                  /* the role chosen for 
 int  menu_special(void);                                 /* its track and conditions; class of the cars, 0 = none on offer */
 void menu_career(void);                                  /* track, car and conditions of the next race of the career */
 void menu_new_career(void);
+int  menu_screen(void);
+void menu_career_cheat(int word);                        /* cheat.h CAREER_*; -1 nothing */
 void menu_after_career(void);                            /* the news of career_done above the standings */
 const char *menu_new_arcade(void);                       /* what was chosen on SCREEN_SIGN; a problem or NULL */
 void menu_after(int what, const int *fresh, int nfresh);  /* of arcade_done, for SCREEN_PLACES */

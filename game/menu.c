@@ -802,6 +802,7 @@ static void fame_rows(void)
 enum { DO_TIP = 388, DO_FILM /* row.min: which */, DO_TALK = 390 /* Eddi about the driver */, DO_BIND /* row.min: the action */, DO_BIND_DEFAULT, DO_REPAIR = 400, DO_NITRO, DO_SELL, DO_BUY, DO_SIGN, DO_PART /* + part */, DO_HIRE = 417, DO_TEST, DO_DROP, DO_ITEM /* + item */, DO_SELL_WEAPON_CAR = 460 };      /* done here, not by the program */
 static int g_own[16], g_nown, g_pick_own, g_new_races = 8, g_deal_class, g_deal, g_ndeal, g_offer, g_after_career;
 static int g_dealer[128];                               /* car + 1024 * (used one + 1), 0 = new */
+static int g_carinfo, g_league_choice, g_new_league, g_show_strength;   /* the career's cheats (menu_career_cheat) */
 static int g_new_ko, g_ko, g_new_driver = -1, g_pick_driver, g_talk[32];  /* driver of each row of the standings */
 
 static void driver_name(int d, char *out, int size)
@@ -889,7 +890,28 @@ int menu_special(void)
     return klass;
 }
 
-void menu_new_career(void) { career_new(g_new_races, g_new_driver, g_new_ko); }
+void menu_new_career(void) { career_new(g_new_races, g_new_driver, g_new_ko, g_new_league); }
+int menu_screen(void) { return g_screen; }
+
+void menu_career_cheat(int word)                          /* the career's cheat words (cheat.c), each typed on its screen */
+{
+    static const char *const en[CAREER_WORDS] = {"car info", "choice of the league", "+250,000 $", "the car fully tuned", "every class one league up", "the car fully tuned", "the opponents' strengths"};
+    static const char *const de[CAREER_WORDS] = {"Auto-Info", "Wahl der Liga", "+250.000 $", "das Auto voll getunt", "jede Klasse eine Liga h\xf6her", "das Auto voll getunt", "die St\xe4rken der Gegner"};
+    if (word < 0 || word >= CAREER_WORDS)
+        return;
+    if (word == CAREER_CARINFO)
+        g_carinfo = !g_carinfo;
+    else if (word == CAREER_CLEMENTINE)
+        g_league_choice = 1;
+    else if (word == CAREER_MCCOY)
+        g_show_strength = !g_show_strength;
+    else if (word == CAREER_LISELOTTE && g_screen == SCREEN_ARMS)
+        career_cheat(CAREER_LISELOTTE + 100);
+    else
+        career_cheat(word);
+    cheat_say(T(en, de)[word]);
+    g_fresh = 1;
+}
 void menu_after_career(void) { g_after_career = 1; }
 
 static void money_row(void)
@@ -919,6 +941,10 @@ static void career_new_rows(void)
     snprintf(value(T("Championship", "Meisterschaft"), &g_new_ko, 0, 3, 1, MENU_LIST, g_new_ko & 2 ? ARMS_HELP : g_new_ko ? KO_HELP : T("All drivers stay to the end; you can change this for every season in the standings", "Alle fahren bis zum Schluss; in der Tabelle l\xe4sst sich das f\xfcr jede Saison \xe4ndern"))->shown, 64, "%s", mode_name(g_new_ko));
     if (g_new_ko & 1)
         snprintf(g_row[g_nrow - 2].shown, 64, "7");
+    if (g_league_choice) {                               /* cheat CLEMENTINE (0x4bd151): the button SubD-LigaSwitch, all classes start in the league chosen (0x4bd412) */
+        static const char *const en[4] = {"Rookie", "Amateur", "Pro", "Master"}, *const de[4] = {"Rookie", "Amateur", "Profi", "Meister"};
+        snprintf(value(T("League", "Liga"), &g_new_league, 0, 3, 1, 0, T("Where all three classes start", "Wo alle drei Klassen beginnen"))->shown, 64, "%s", T(en, de)[g_new_league]);
+    }
     go(T("Start the career", "Karriere starten"), GO_DO + MENU_CARNEW, g_car_game.on ? T("This ends the running career!", "Damit endet die laufende Karriere!") : T("Goal: win all twelve keys, four in each class of cars", "Ziel: alle zw\xf6lf Schl\xfcssel, vier in jeder Fahrzeugklasse"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
@@ -1129,6 +1155,20 @@ static void dealer_rows(void)
         snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %d km/h", "%d PS,  %d km/h"), career_fact(car, "Leistung"), career_fact(car, "TopSpeed"));
         info(T("Weight", "Gewicht"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
+        if (g_carinfo) {                                 /* cheat CARINFO (0x4beec2): the car's numbers, as the original's LOGWINDOW */
+            career_car fresh;
+            const career_car *c = used;
+            if (!c) {
+                memset(&fresh, 0, sizeof fresh), snprintf(fresh.car, sizeof fresh.car, "%s", car), c = &fresh;
+            }
+            info(T("New price, sale price", "Neupreis, Verkaufspreis"), "");
+            char b[16];
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s $,  %s $", career_money(a, career_price(car)), career_money(b, career_worth(c)));
+            info(T("Repairs, kilometres", "Reparatur, Kilometer"), "");
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s $,  %d km", career_money(a, career_repair_cost(c)), c->km);
+            info(T("Levels, nitro", "Stufen, Nitro"), "");
+            snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %d,  %s", c->part[0], c->part[1], c->part[2], c->part[3], c->part[4], c->nitro ? T("yes", "ja") : T("no", "nein"));
+        }
         if (g_deal_class != 3)                           /* 0x52d559: the cars of class 9 are only hired (column Mietwagen, 0x48f290) */
             go(T("Buy", "Kaufen"), DO_BUY, deal_price(g_dealer[g_deal]) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten")
            : used ? T("It becomes your car for this class; the workshop can repair it", "Es wird dein Auto f\xfcr diese Klasse; die Werkstatt kann es reparieren") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
@@ -1786,6 +1826,10 @@ static void build(void)
                  g_set.field == 2 ? T("the same as yours", "dasselbe wie deins") : g_set.field ? T("all classes", "alle Klassen") : T("your class", "deine Klasse"));
         strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, T("How fast the opponents drive", "Wie schnell die Gegner fahren"))->shown, " %");
         onoff(T("Adapt strength", "St\xe4rke anpassen"), &g_set.adapt, 0, T("After each race the opponents become faster or slower, between 50 and 100 %", "Nach jedem Rennen werden die Gegner schneller oder langsamer, zwischen 50 und 100 %"));
+        if (g_show_strength && g_car_game.on) {          /* cheat MCCOY (0x51af7d): the sliders of the classes' strengths, shown */
+            info(T("Career: Premium, Classic, Bonsai, others", "Karriere: Premium, Classic, Bonsai, andere"), "");
+            snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %%", g_car_game.str[0], g_car_game.str[1], g_car_game.str[2], g_car_game.str[3]);
+        }
         onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Not in the original: the opponents of a class get faster after good races and slower after bad ones, within the league's limits", "Nicht im Original: Die Gegner einer Klasse werden nach guten Rennen schneller, nach schlechten langsamer, in den Grenzen der Liga"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));

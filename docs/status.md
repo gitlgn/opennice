@@ -11,7 +11,7 @@ Updated after every package; last: 2026-12-15 (HD add-on: the game makes its pic
 | Sound | cars, track, music of N.I.C.E. 1 and 2 or of an own folder, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
-| Around it | the German and the English game (*BreakNeck*, both 1.0.4), menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats ([features.md](features.md#cheats)) |
+| Around it | the German and the English game (*BreakNeck*, both 1.0.4), menus in German and English, replays, best laps, tour of a track, cars of the 1998 demo, a score card of each car, the original's cheats, also the seven of the career ([features.md](features.md#cheats)) |
 
 ## Begun
 
@@ -122,4 +122,5 @@ Collected for the release notes; every package adds its own.
 | Figures and plants | some lie unused in the files | stand in for some of their like on Hawaii, Italy, Corsica; crickets at dusk and night in Austria, Italy, Canada (with "Nature") |
 | Cars | | those of the 1998 demo can be added, with new driving values; their looks are further paints of the car, and opponents get either look by lot |
 | Cheats | a typed word only switches on, ALLOFF all off; they also work in network games; BUGGYBOY has 19 keys | typed again = off; only in races on one computer, ignored in a LAN; such a race sets no best lap and no ghost; of BUGGYBOY's keys W, A, 9 and 6 |
+| Career cheats | seven words, each on one screen; CARINFO a log window, MCCOY enables sliders, CLEMENTINE a button that cycles the start league, LISELOTTE in the weapon sets | the same seven words and screens; CARINFO and MCCOY show rows, CLEMENTINE a row "League", LISELOTTE fills every weapon owned (no sets) |
 | Funny Car (`Autos\cheat`) | loaded like every car; no exception found in the car lists | never an opponent, never drawn by lot; in a LAN only if the host allows it ("Funny Car allowed", off at first) |

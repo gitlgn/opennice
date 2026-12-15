@@ -97,7 +97,18 @@ compares one lower-case letter after the other (0x51ff90 .. 0x5206xx, state in 0
 CARINFO (dealer, 0x4beec2), CLEMENTINE (sign-on, 0x4bd151: opens the league switch that otherwise comes only after "master of all classes"),
 HILDEGARD (0x4beb66: +250 000 $ for the player), LISELOTTE (workshop 0x4ee381: all parts at level 5 and nitro, free, 0x5320e0; also in the set-up
 0x4f32f3), ARMANDA (choice of a new championship, 0x499da0: each class one league higher, at most 4), LIKEPAMELA (main menu 0x4ec5cb: the same full set as
-LISELOTTE) and MCCOY (game options, 0x51af7d: the four difficulty sliders). NALICE is in none of the files. opeNice2 does not have these yet.
+LISELOTTE) and MCCOY (game options, 0x51af7d: the four difficulty sliders). NALICE is in none of the files.
+
+What they do in detail: CARINFO opens the `LOGWINDOW` with the car's numbers (repairs, condition, sale, buying and new price, for each part level, damage,
+repair cost and worth, two performance indices; 0x4bef60 .. 0x4c0cbf). CLEMENTINE sets the game's progress +0x1c0 to 4 (2 = "MeisterAllerKlassen", 0x465a62),
+which shows the button `SubD-LigaSwitch` on the sign-on screen; each press moves the start league +0x1c4 one on (wrapping) and gives it to all classes
+(0x4bd412). LISELOTTE in the weapons' set-up `ZSAbstimmung` sets the load of every slot to 99 (0x4f3303 .. 0x4f3424). MCCOY enables the four sliders of the
+game options: the first is the fixed strength (+0x58, the same for the three classes), the others show the dynamic strengths of the classes (+0x18 .. +0x20);
+their values are never read back (0x51b5d0), so it only shows them.
+
+opeNice2 (`cheat_career_key`, `menu_career_cheat`, `career_cheat`): all seven, each on the matching screen (dealer, new career, dealer, workshop and weapons,
+standings, career menu, race options). Differences: CARINFO and MCCOY switch rows on the screen instead of a window and the sliders; CLEMENTINE gives the new
+career a row "League" (Rookie .. Master); LISELOTTE's 99 shots go to every weapon owned, as opeNice2 has no sets of weapons. HILDEGARD is booked as prize money.
 
 opeNice2 (`game/cheat.c`): the same buffer and words, but a word typed again switches its cheat off, and keys held down do not count twice. A note at
 the top right says what happened; the log names every word. Cheats only work in races on one computer: in a LAN game they are ignored, so the race

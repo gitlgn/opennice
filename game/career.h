@@ -51,7 +51,8 @@ extern int g_career_nnews, g_career_ended;               /* ended: the race was 
 
 int  career_load(const char *file, const char *game_dir);              /* 0 = the career is not possible: no nice_2.dat */
 int  career_possible(void);
-void career_new(int races, int driver, int ko);
+void career_new(int races, int driver, int ko, int league);
+void career_cheat(int word);                              /* cheat.h CAREER_*: what changes the career; + 100: LISELOTTE in the weapons */
 int  career_races(const career_class *c);                /* of the season */
 int  career_left(const career_class *c);                 /* drivers still in */
 void career_mode(int ko);                                /* before the first race of a season */

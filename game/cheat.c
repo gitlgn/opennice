@@ -76,6 +76,7 @@ int cheat_key(int vk)
 }
 
 int cheat_bits(void) { return g_bits; }
+void cheat_say(const char *text) { say(text, text); }
 void cheat_clear(int bits) { g_bits &= ~bits; }
 
 const char *cheat_note(void) { return g_note[0] && GetTickCount64() < g_note_until ? g_note : NULL; }
@@ -88,6 +89,37 @@ void cheat_begin(int together)
 
 int cheat_used(void) { return g_used; }
 int cheat_is_car(const char *dir) { return dir && !_stricmp(dir, "cheat"); }
+
+/* The career front end of n2_std has seven more words, not stored as text: each is a state machine of lower-case letters
+   (0x51ff90 .. 0x5206xx, state 0x65f560 .. 0x65f57c), fed by the characters of one screen. Here one buffer for them, on
+   the screen of each (menu.h); what they do: menu_career_cheat. */
+int cheat_career_key(int vk, int screen)
+{
+    static const char *const word[CAREER_WORDS] = {"CARINFO", "CLEMENTINE", "HILDEGARD", "LISELOTTE", "ARMANDA", "LIKEPAMELA", "MCCOY"};
+    static const int on[CAREER_WORDS] = {SCREEN_DEALER, SCREEN_CARNEW, SCREEN_DEALER, SCREEN_SHOP, SCREEN_SEASON, SCREEN_CAREER, SCREEN_OPTIONS};
+    static char typed[16];
+    static int n;
+    int w, fits = 0;
+    if (vk < 'A' || vk > 'Z' || n >= (int)sizeof typed - 1) {
+        n = 0;
+        return -1;
+    }
+    typed[n++] = (char)vk, typed[n] = 0;
+    for (w = 0; w < CAREER_WORDS; w++) {
+        int k = 0;
+        while (word[w][k] && typed[k] && word[w][k] == typed[k])
+            k++;
+        if (!word[w][k] && (screen == on[w] || (w == CAREER_LISELOTTE && screen == SCREEN_ARMS))) {      /* LISELOTTE also in the weapons' set-up (0x4f32f3) */
+            n = 0;
+            log_line("career cheat %s", word[w]);
+            return w;
+        }
+        fits |= !typed[k];
+    }
+    if (!fits)
+        n = 0;
+    return -1;
+}
 
 int cheat_race_key(int vk)
 {

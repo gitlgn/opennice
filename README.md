@@ -90,6 +90,22 @@ Cheats only count in races on one computer; in a LAN game they do nothing. A rac
 leaves no ghost. The Funny Car can also be chosen in the car list, but it never drives as an opponent; in a LAN game
 only when the host allows it ("Funny Car allowed"). Details: [docs/features.md](docs/features.md#cheats).
 
+### Career cheats
+
+The career of the original has seven more words. Each works only on its own screen of the career; type it there the same way.
+What they change in the career is saved with it.
+
+| Word | Where | What it does |
+|---|---|---|
+| `HILDEGARD` | Car dealer | You get 250,000 $. Works every time. |
+| `CARINFO` | Car dealer | Shows the numbers of the car on offer: new price, sale price, repairs, kilometres, levels of the parts, nitro. Type it again to hide them. |
+| `LISELOTTE` | Workshop | Your car of this class gets every part at level 5 and nitro, free. |
+| `LISELOTTE` | Weapons | Every weapon you own is loaded with 99 shots. |
+| `LIKEPAMELA` | Career menu | The same as `LISELOTTE` in the workshop. |
+| `ARMANDA` | Standings | Each of the three classes goes one league up (at most Master). |
+| `CLEMENTINE` | New career | Adds the row "League": all three classes start in the league you choose. |
+| `MCCOY` | Race options | Shows the opponents' strength of each career class. Type it again to hide it. |
+
 ## Python tools and viewer
 
 ```
