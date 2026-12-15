@@ -250,7 +250,7 @@ static void put_race(block *m, const race_options *o)
     int c;
     ws(m, o->track, 12), ws(m, o->level, 12), w(m, o->weather, 1), w(m, o->laps, 1), w(m, o->strength, 2), w(m, o->ncars, 1), w(m, o->people, 1);
     w(m, o->damage | o->items << 1 | o->reversed << 2 | o->mirrored << 3 | o->nitro << 4 | o->trees << 5 | o->realistic << 6 | o->alone << 7, 1);
-    w(m, o->gravity, 2), w(m, o->grip, 2), w(m, o->seed, 4), w(m, o->hunt ? 1 : o->death ? 2 : 0, 1);
+    w(m, o->gravity, 2), w(m, o->grip, 2), w(m, o->seed, 4), w(m, (o->hunt ? 1 : o->death ? 2 : 0) | (o->n1plain != 0) << 2, 1);
     for (c = 0; c < o->ncars; c++)
         ws(m, o->car[c].car, 12), w(m, o->car[c].paint, 1), w(m, o->grid[c], 1), w(m, o->gears_by_hand[c] | o->pedals_apart[c] << 1, 1), ws(m, o->name[c], LAN_NAME);
     w(m, o->armed, 1);
@@ -265,7 +265,7 @@ static void get_race(block *m, race_options *o)
     rs(m, o->track, 12, 1), rs(m, o->level, 12, 1), o->weather = within(m, 1, 0, 7), o->laps = within(m, 1, 1, 99), o->strength = within(m, 2, 0, 120);
     o->ncars = within(m, 1, 2, RACE_CARS), o->people = within(m, 1, 1, (1 << o->ncars) - 1), bits = (int)rd(m, 1);
     o->damage = bits & 1, o->items = bits >> 1 & 1, o->reversed = bits >> 2 & 1, o->mirrored = bits >> 3 & 1, o->nitro = bits >> 4 & 1, o->trees = bits >> 5 & 1;
-    o->realistic = bits >> 6 & 1, o->alone = bits >> 7 & 1, o->gravity = none_or(m, 2, 100, 300), o->grip = none_or(m, 2, 20, 100), o->seed = rd(m, 4), bits = within(m, 1, 0, 2), o->hunt = bits == 1, o->death = bits == 2;
+    o->realistic = bits >> 6 & 1, o->alone = bits >> 7 & 1, o->gravity = none_or(m, 2, 100, 300), o->grip = none_or(m, 2, 20, 100), o->seed = rd(m, 4), bits = within(m, 1, 0, 6), o->n1plain = bits >> 2, bits &= 3, o->hunt = bits == 1, o->death = bits == 2;
     for (c = 0; c < o->ncars; c++) {
         rs(m, name, 12, 1), snprintf(o->car[c].car, sizeof o->car[c].car, "%s", name), o->car[c].paint = within(m, 1, 0, 255);
         o->grid[c] = within(m, 1, 1, o->ncars), grids |= 1 << o->grid[c], bits = within(m, 1, 0, 3), o->gears_by_hand[c] = bits & 1, o->pedals_apart[c] = bits >> 1;

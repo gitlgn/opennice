@@ -12,9 +12,11 @@
 #include "cheat.h"
 #include "log.h"
 #include "audio.h"
+#include "n1track.h"
 #include "../engine/world.h"
 #include "../engine/items_ai.h"
 #include "../engine/items_fire.h"
+#include "../engine/items_proj.h"
 #include "../engine/race.h"
 #include "../engine/road.h"
 #include "../engine/sound.h"
@@ -597,6 +599,106 @@ static int guard(EXCEPTION_POINTERS *e)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+/* ---- N.I.C.E. 1's jumps and loops: N2's physics stays as it is, this helps after each of its steps (only on N1 tracks,
+ * the same on every computer). In the gap of a jump the air carries a car (gravity there N1_LIFT of the race's); a car that
+ * fell into it is put behind it. Through a loop a car is led along the road (lead). Switched off with n1plain. */
+#define N1_LIFT 0.55f
+static signed char *g_zone;
+static int *g_land, g_nzone, g_n1cars;
+
+static void n1_ready(const char *track, const char *level, int cars, int plain)
+{
+    g_n1cars = cars;
+    free(g_zone), free(g_land), g_zone = NULL, g_land = NULL;
+    g_nzone = n2_i32(ROAD_COUNT);
+    if (plain || g_nzone <= 0 || (g_zone = malloc((size_t)g_nzone)) == NULL || (g_land = malloc(sizeof *g_land * (size_t)g_nzone)) == NULL ||
+        !n1_zones(track, level, g_nzone, g_zone, g_land))
+        free(g_zone), free(g_land), g_zone = NULL, g_land = NULL;
+    else {
+        int i, jump = 0, loop = 0;
+        for (i = 0; i < g_nzone; i++)
+            jump += g_zone[i] == N1_JUMP, loop += g_zone[i] == N1_LOOP;
+        log_line("N.I.C.E. 1 track: %d road points over jumps, %d in loops", jump, loop);
+    }
+}
+
+static float rf(uint32_t a) { return (float)n2_f32(a); }
+static void wf32(uint32_t a, float v) { n2_put_f32(a, v); }
+
+/* Through a loop a car is led along the road: from where it is (along, across, above the road) on at its speed, at least
+ * N1_LOOP_MIN, its frame the road's. Nothing is kept outside the engine's memory, so going back (LAN) stays right. */
+#define N1_LOOP_MIN 30.0f                                /* 108 km/h */
+static void lead(uint32_t car, int seg, float dt)
+{
+    uint32_t road = n2_u32(ROAD_BASE), p = road + ROAD_SIZE * (uint32_t)seg, q;
+    float d[3], along = 0, side = 0, above = 0, v = 0, t, at[3], m[9];
+    int k, i = seg;
+    for (k = 0; k < 3; k++) {
+        d[k] = rf(car + 4 * (POS + (unsigned)k)) - rf(p + 4 * (unsigned)k);
+        along += d[k] * rf(p + 0xc + 4 * (3 * (unsigned)k + 2)), side += d[k] * rf(p + 0xc + 12 * (unsigned)k), above += d[k] * rf(p + 0xc + 4 * (3 * (unsigned)k + 1));
+        v += rf(car + 4 * (VEL + (unsigned)k)) * rf(car + 4 * (VEL + (unsigned)k));
+    }
+    v = sqrtf(v) < N1_LOOP_MIN ? N1_LOOP_MIN : sqrtf(v);
+    above = above < 3 ? 3 : above > 12 ? 12 : above;
+    along += 10 * v * dt;                                /* the velocity is in 0.1 units a second */
+    for (;;) {                                           /* the road point it reaches */
+        uint32_t a = road + ROAD_SIZE * (uint32_t)i, b = road + ROAD_SIZE * (uint32_t)((i + 1) % g_nzone);
+        float len = 0;
+        for (k = 0; k < 3; k++)
+            len += (rf(b + 4 * (unsigned)k) - rf(a + 4 * (unsigned)k)) * (rf(b + 4 * (unsigned)k) - rf(a + 4 * (unsigned)k));
+        len = sqrtf(len);
+        if (along <= len || len <= 0)
+            break;
+        along -= len, i = (i + 1) % g_nzone;
+    }
+    p = road + ROAD_SIZE * (uint32_t)i, q = road + ROAD_SIZE * (uint32_t)((i + 1) % g_nzone);
+    {
+        float len = 0;
+        for (k = 0; k < 3; k++)
+            len += (rf(q + 4 * (unsigned)k) - rf(p + 4 * (unsigned)k)) * (rf(q + 4 * (unsigned)k) - rf(p + 4 * (unsigned)k));
+        t = sqrtf(len) > 0 ? along / sqrtf(len) : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+    }
+    for (k = 0; k < 9; k++)
+        m[k] = rf(p + 0xc + 4 * (unsigned)k) * (1 - t) + rf(q + 0xc + 4 * (unsigned)k) * t;
+    for (k = 0; k < 3; k++)
+        at[k] = rf(p + 4 * (unsigned)k) * (1 - t) + rf(q + 4 * (unsigned)k) * t + m[3 * k] * side + m[3 * k + 1] * above;
+    for (k = 0; k < 3; k++) {
+        wf32(car + 4 * (POS_PREV + (unsigned)k), rf(car + 4 * (POS + (unsigned)k)));
+        wf32(car + 4 * (POS + (unsigned)k), at[k]);
+        wf32(car + 4 * (VEL + (unsigned)k), m[3 * k + 2] * v);
+        wf32(car + 4 * (0x48 + (unsigned)k), 0);         /* no turning of its own */
+    }
+    {
+        double o[9];
+        for (k = 0; k < 9; k++)
+            o[k] = m[k];
+        n2_orthonormalize(o);                            /* as the engine keeps a car's frame */
+        for (k = 0; k < 9; k++)
+            wf32(car + 4 * (ROT_PREV + (unsigned)k), rf(car + 4 * (ROT + (unsigned)k))), wf32(car + 4 * (ROT + (unsigned)k), (float)o[k]);
+    }
+    n2_put_u32(car + 4 * 0x3b, (uint32_t)i);
+}
+
+static void n1_help(float dt)
+{
+    float g = 9.81f * n2_i16(0x4d3e58) / 100.0f;         /* the engine's gravity on a car in the air (phys_wheel.c), 0.1 units / s^2 */
+    uint32_t c, road = n2_u32(ROAD_BASE);
+    for (c = 0; c < (uint32_t)g_n1cars && c < RACE_CARS; c++) {
+        uint32_t car = CARS + CAR_SIZE * c, p;
+        int seg = n2_i32(car + 4 * 0x3b), ground = (n2_u32(car + 4 * FLAGS) & 0xf) != 0;
+        if (seg < 0 || seg >= g_nzone || !g_zone[seg])
+            continue;
+        p = road + ROAD_SIZE * (uint32_t)seg;
+        if (g_zone[seg] == N1_LOOP)
+            lead(car, seg, dt);
+        else if (rf(car + 4 * (POS + 1)) < rf(p + 4) - 40)      /* down in the gap: behind it */
+            n2_grid_place(car, g_land[seg]);
+        else if (!ground)
+            wf32(car + 4 * (VEL + 1), rf(car + 4 * (VEL + 1)) + (1 - N1_LIFT) * g * dt);
+    }
+}
+
 static void tune(int c, int spring, int gears, int tyres)       /* the F12 window, 0x4246d8..0x4248bb */
 {
     uint32_t d = N2_DRIVERS + 372u * (uint32_t)c;
@@ -684,6 +786,7 @@ static const char *set_up(const char *dir, const race_options *o)
     g_into = sums ? &g_files.track : NULL;
     if (!n2_build_track(o->track, level))
         return "the track cannot be loaded for the race";
+    n1_ready(o->track, level, o->ncars, o->n1plain);
     n2_world_reset();
     n2_put_u32(0x4c5afc, 0x40c90fdbu);                   /* 2 pi */
     n2_put_u32(0x4e2cf8, 1);                             /* dust and sparks */
@@ -1031,6 +1134,8 @@ int race_step(const race_input *in)
         n2_put_u8(0x4d4658, (uint8_t)(cheat_bits() & CHEAT_IMPACT));
     __try {
         n2_race_frame(1.0f / RACE_RATE);
+        if (g_zone)
+            n1_help(1.0f / RACE_RATE);
         feel();
         if (g_rec && !record())
             g_error = "not enough memory";

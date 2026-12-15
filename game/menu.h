@@ -37,6 +37,7 @@ typedef struct {
     int arms[8];                                         /* own: the eight weapons when items is 2 (item + 1, 0 none) */
     int paid_repair;                                     /* own: the repair after a race is paid, and only when the money is enough (0 = as the original, career.c after_race) */
     int vol;                                             /* own: light of the sun in the air as beams through openings (0 = as before) */
+    int n1plain;                                         /* own: N.I.C.E. 1's tracks without the help over jumps and through loops (0 = with it) */
 } menu_settings;
 extern menu_settings g_set;
 

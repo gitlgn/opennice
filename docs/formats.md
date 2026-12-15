@@ -812,7 +812,7 @@ lists the seven pages and the land, the pages come from `TXPAGES` as they are (1
 are not needed). The sky is a ball of 16 sides built there, the N1 picture four times round.
 
 Package 2 (2026-12-15), to drive: five N2 road points per 2048 N1 units (34 N2 units apart, as N2's own; twenty over a
-jump's gap) on a Catmull-Rom spline through N1's, the right side level, kept the same way round over the top of a loop; the
+jump's gap) on a Catmull-Rom spline through N1's, the right side level, carried along through a loop (package 3); the
 racing line from the `.idl` (/12, along the right side); curve hints as for `austria4` (computed with sines, no angle
 functions, so the same on every computer); tunnels where the road has page 4; road faces (`0x8000`) take copies of their
 page named `N1ROAD_0..6`, which `TXExtra.txt` gives N2's asphalt (`80,0,0.4`), the land grass, Arctic's snow. The faces a car
@@ -831,7 +831,24 @@ Driven with computer drivers (`--race`, Phantom): the road, racing line and curv
 at gravity 100, both ways. Jumps need about 208 km/h at the ramp's edge with N2's gravity 180, the computer cars come with
 about 194 and fall into the gap; a car that falls there is put back on the road point above the gap and falls again, for
 ever. At gravity 100 (a setting of the game) they jump. Loops: a car at 212 km/h climbs some 400 of the 853 units and rolls
-back; N2's physics does not go round them. Open: what to do with loops and jumps (owner's decision).
+back; N2's physics does not go round them.
+
+Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of the engine, which stays as it is
+(`race.c`, `n1_help`), only on N1 tracks, switchable (`nice1plain=1`: plain N2 physics; sent along over LAN):
+* `n1_zones` marks the road points: a jump's gap (an N1 segment above the ground and longer than 4096: 8192) and a loop (a run
+  of points above the ground that reaches 5000, one point more each side); found in the geometry, no table per track;
+* over a gap a car in the air feels 55 % of the race's gravity (the engine's own on a wheel in the air: 9.81 x setting / 100
+  in its 0.1-unit velocity), so it clears the gap from about 150 km/h; one that falls into it anyway is put on the road three
+  points behind the gap (`n2_grid_place`, as the engine's reset);
+* in a loop a car is led along the road: from its place along, across and above the road on, at its speed (at least
+  108 km/h), its frame and velocity the road's. Tried first: gravity towards the road, as the proposal had it; the cars
+  still went back and forth near the top, so the guided way was taken.
+Two things of package 2 had to change for it: in a loop the right side is now carried along from point to point (before
+it was computed level from the direction, which turned sideways where a loop leans 0.1 to the side near the vertical);
+and faces and vertices now take the N1 point nearest in space, not on the map (on the map the road after a loop was
+nearest to the loop's points, its faces landed in their lists, and the cars fell through behind the loop).
+Measured with four computer cars (Phantom, gravity 180, 300 s): on all 24 tracks (12 and the reversed twins) every car
+in its second lap or further, none stuck; with `nice1plain=1` all stay at the first jump of Egypt I.
 
 The simulation (`engine/`) reads only N2 files, so N1 content would have to be turned into them, the way `game/alps4.c`
 builds Austria 4 while it is read: a `.LVL` (vertices, faces with at most 4 corners, road points every ~33 units with their

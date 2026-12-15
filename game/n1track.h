@@ -9,3 +9,7 @@ const char *n1_dir(void);                                /* "" = none found */
 int n1_is_track(const char *path);                       /* a path below one of the N1 track folders */
 uint8_t *n1_file(const char *path, size_t *size);        /* NULL = not there */
 int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 0..11, for the menus; 0 = no N1 folder */
+enum { N1_JUMP = 1, N1_LOOP = 2 };
+/* Per road point of a level of N1 (as the engine numbers them): N1_JUMP over a jump's gap (land: where a fallen car goes),
+ * N1_LOOP in a loop, else 0. 0 = not a track of N1. */
+int n1_zones(const char *track, const char *level, int n, signed char *zone, int *land);

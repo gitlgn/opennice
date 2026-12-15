@@ -51,7 +51,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
-    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
+    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
@@ -1886,6 +1886,10 @@ static void build(void)
                  64, "%s", g_set.realistic ? T("realistic", "realistisch") : T("tuned", "ver\xe4ndert"));
         strcat(value(T("Gravity", "Schwerkraft"), &g_set.gravity, 100, 300, 10, 0, T("Normal is 180 %; with less the cars fly further", "Normal sind 180 %; mit weniger fliegen die Autos weiter"))->shown, " %");
         strcat(value(T("Grip", "Haftung"), &g_set.grip, 20, 100, 5, 0, T("Normal is 100 %; with less the cars slide", "Normal sind 100 %; mit weniger rutschen die Autos"))->shown, " %");
+        snprintf(value(T("N.I.C.E. 1 jumps and loops", "N.I.C.E. 1: Spr\xfcnge und Loopings"), &g_set.n1plain, 0, 1, 1, 0,
+                       T("Help: the air carries the cars over the gaps, and the loops lead them round; without it most cars stay behind",
+                         "Hilfe: die Luft tr\xe4gt die Autos \xfc" "ber die L\xfc" "cken, die Loopings f\xfchren sie herum; ohne bleiben die meisten Autos h\xe4ngen"))->shown,
+                 64, "%s", g_set.n1plain ? T("plain N.I.C.E. 2 physics", "reine N.I.C.E.-2-Physik") : T("with help", "mit Hilfe"));
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres of your car", "Fahrwerk, Getriebe und Reifen deines Autos"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;

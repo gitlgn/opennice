@@ -109,7 +109,7 @@ typedef struct {                                         /* an N1 track as read 
     char *tunnel;                                        /* per N1 point: its road has the tunnel's page */
     float *idl;
 } source;
-typedef struct { float pos[3], line, dist, mat[9]; unsigned vis[5]; int curve; char tunnel; } point;
+typedef struct { float pos[3], line, dist, mat[9]; unsigned vis[5]; int curve, land; char tunnel, zone; } point;
 
 static float n1c(const source *t, int i, int k) { return (float)(int32_t)rd32(t->raw + 8 + 16 * (size_t)(((i % t->nroad) + t->nroad) % t->nroad) + 4 * k); }
 
@@ -155,12 +155,13 @@ static void page_size(const char *name, int *w, int *h)
     free(b);
 }
 
-static int nearest(const source *t, int from, int to, float x, float z, float *d2)        /* N1 points from..to, also round the loop */
+/* N1 points from..to, also round the loop; in space, so that a loop's points stay apart from the road below it */
+static int nearest(const source *t, int from, int to, float x, float y, float z, float *d2)
 {
     int i, best = from;
     float d = 3e38f;
     for (i = from; i <= to; i++) {
-        float dx = n1c(t, i, 0) - x, dz = n1c(t, i, 2) - z, e = dx * dx + dz * dz;
+        float dx = n1c(t, i, 0) - x, dy = n1c(t, i, 1) - y, dz = n1c(t, i, 2) - z, e = dx * dx + dy * dy + dz * dz;
         if (e < d)
             d = e, best = i;
     }
@@ -169,25 +170,26 @@ static int nearest(const source *t, int from, int to, float x, float z, float *d
     return ((best % t->nroad) + t->nroad) % t->nroad;
 }
 
-static void middle(const source *t, const cell *c, const uint8_t *f, float *x, float *z)  /* of a face, in N1 units */
+static void middle(const source *t, const cell *c, const uint8_t *f, float *x, float *y, float *z)  /* of a face, in N1 units */
 {
     int k, n = (int)rd16(f);
     const uint8_t *v = c->mesh + 24;
-    *x = *z = 0;
+    *x = *y = *z = 0;
     for (k = 0; k < n; k++) {
         const uint8_t *q = v + 12 * (size_t)rd16(f + 20 + 8 * (size_t)k);
-        *x += rdf(q) / (float)n, *z += rdf(q + 8) / (float)n;
+        *x += rdf(q) / (float)n, *y += rdf(q + 4) / (float)n, *z += rdf(q + 8) / (float)n;
     }
     *x += (float)c->cx * CELL, *z += (float)c->cz * CELL;
     (void)t;
 }
 
-static int near_road(const source *t, const cell *c, const uint8_t *f)  /* a car can reach it: within REACH of the centre line */
+static int face_point(const source *t, const cell *c, const uint8_t *f)  /* its N1 point; -1: no car can reach it (REACH) */
 {
-    float x, z, d2;
-    middle(t, c, f, &x, &z);
-    nearest(t, c->point - WIN, c->point + WIN, x, z, &d2);
-    return d2 < (float)REACH * REACH;
+    float x, y, z, d2;
+    int a;
+    middle(t, c, f, &x, &y, &z);
+    a = nearest(t, 0, t->nroad - 1, x, y, z, &d2);
+    return d2 < (float)REACH * REACH ? a : -1;
 }
 
 static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->idl), memset(t, 0, sizeof *t); }
@@ -220,7 +222,7 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
                 goto bad;
             t->c[t->ncell].cx = rd16s(t->raw + e), t->c[t->ncell].cz = rd16s(t->raw + e + 2);
             t->c[t->ncell].mesh = t->raw + base + 2 * (size_t)rd32(t->raw + e + 4);
-            t->c[t->ncell].point = nearest(t, 0, t->nroad - 1, (float)t->c[t->ncell].cx * CELL, (float)t->c[t->ncell].cz * CELL, NULL);
+            t->c[t->ncell].point = nearest(t, 0, t->nroad - 1, (float)t->c[t->ncell].cx * CELL, 0, (float)t->c[t->ncell].cz * CELL, NULL);
             t->ncell++;
         }
     }
@@ -239,9 +241,9 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
             t->gx0 = min(t->gx0, t->c[i].cx), gx1 = max(gx1, t->c[i].cx), t->gz0 = min(t->gz0, t->c[i].cz), gz1 = max(gz1, t->c[i].cz);
             for (k = 0, e = t->c[i].mesh + 24 + 12 * (size_t)cv; k < cf; k++, e += 20 + 8 * (size_t)rd16(e))
                 if ((rd32(e + 4) & 0x8020) == 0x8020 && (rd32(e + 4) >> 16 & 0xff) == 4) {    /* road with the tunnel's page */
-                    float x, z;
-                    middle(t, &t->c[i], e, &x, &z);
-                    t->tunnel[nearest(t, t->c[i].point - WIN, t->c[i].point + WIN, x, z, NULL)] = 1;
+                    float x, y, z;
+                    middle(t, &t->c[i], e, &x, &y, &z);
+                    t->tunnel[nearest(t, 0, t->nroad - 1, x, y, z, NULL)] = 1;
                 }
         }
         t->gx0 -= MARGIN, t->gz0 -= MARGIN, t->gw = gx1 + MARGIN - t->gx0 + 1, t->gh = gz1 + MARGIN - t->gz0 + 1;
@@ -253,7 +255,7 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
     for (i = 0; i < t->gw * t->gh; i++)                  /* land: by the N1 point nearest to its middle; far away = -1 */
     {
         float d2;
-        t->tile[i] = nearest(t, 0, t->nroad - 1, (float)(t->gx0 + i % t->gw) * CELL, (float)(t->gz0 + i / t->gw) * CELL, &d2);
+        t->tile[i] = nearest(t, 0, t->nroad - 1, (float)(t->gx0 + i % t->gw) * CELL, GROUND_Y, (float)(t->gz0 + i / t->gw) * CELL, &d2);
         if (d2 > (float)(REACH + CELL) * (REACH + CELL))
             t->tile[i] = -1;
         t->order[i] = i;
@@ -278,6 +280,28 @@ static float spline(float a, float b, float c, float d, float u)        /* Catmu
 static float slope(float a, float b, float c, float d, float u)
 {
     return 0.5f * (c - a + u * (2 * (2 * a - 5 * b + 4 * c - d) + 3 * u * (3 * (b - c) + d - a)));
+}
+
+/* What N1 point a's segment (to a + 1) is: the gap of a jump (8192 long, above the ground), part of a loop (a run of points
+ * above the ground that reaches 5000; one point more to each side), or nothing. */
+static int zone_of(const source *t, int a)
+{
+    float dx = n1c(t, a + 1, 0) - n1c(t, a, 0), dz = n1c(t, a + 1, 2) - n1c(t, a, 2);
+    int lo, hi, k;
+    float top = 0;
+    if (n1c(t, a, 1) > 0 && n1c(t, a + 1, 1) > 0 && dx * dx + dz * dz > 4096.0f * 4096)
+        return N1_JUMP;
+    for (k = a - 1; k <= a + 2 && n1c(t, k, 1) <= 0; k++)
+        ;
+    if (k > a + 2)
+        return 0;
+    for (lo = k; lo > k - 40 && n1c(t, lo - 1, 1) > 0; lo--)
+        ;
+    for (hi = k; hi < k + 40 && n1c(t, hi + 1, 1) > 0; hi++)
+        ;
+    for (; lo <= hi; lo++)
+        top = n1c(t, lo, 1) > top ? n1c(t, lo, 1) : top;
+    return top > 5000 ? N1_LOOP : 0;
 }
 
 /* Curve hints as alps4.c gives them, without angle functions (the same on every computer): the arrow comes some 22 points
@@ -334,12 +358,18 @@ static point *road(const source *t, int back, int *count)
             fw[k] /= l > 0 ? l : 1;
         right[0] = fw[2], right[1] = 0, right[2] = -fw[0];          /* (0,1,0) x forward */
         l = sqrtf(right[0] * right[0] + right[2] * right[2]);
-        if (l < 0.05f && i)                              /* straight up or down in a loop: the side stays */
-            right[0] = f[i - 1].mat[0], right[2] = f[i - 1].mat[6];
-        else
+        f[i].zone = (char)zone_of(t, a);
+        if (i && (f[i].zone == N1_LOOP || l < 0.05f)) {  /* in a loop the side is carried along: upside down at the top */
+            float d = 0;
+            for (k = 0; k < 3; k++)
+                right[k] = f[i - 1].mat[3 * k], d += right[k] * fw[k];
+            for (k = 0; k < 3; k++)
+                right[k] -= d * fw[k];
+            l = sqrtf(right[0] * right[0] + right[1] * right[1] + right[2] * right[2]);
+            for (k = 0; k < 3; k++)
+                right[k] /= l > 0 ? l : 1;
+        } else
             right[0] /= l, right[2] /= l;
-        if (i && right[0] * f[i - 1].mat[0] + right[2] * f[i - 1].mat[6] < 0)  /* over the top of a loop: upside down */
-            right[0] = -right[0], right[2] = -right[2];
         up[0] = fw[1] * right[2] - fw[2] * right[1], up[1] = fw[2] * right[0] - fw[0] * right[2], up[2] = fw[0] * right[1] - fw[1] * right[0];
         for (k = 0; k < 3; k++)
             f[i].mat[3 * k] = right[k], f[i].mat[3 * k + 1] = up[k], f[i].mat[3 * k + 2] = fw[k];
@@ -358,6 +388,12 @@ static point *road(const source *t, int back, int *count)
         }
     }
     free(f);
+    for (i = 0; i < n; i++)                              /* where a car that fell into a jump's gap is put back: behind it */
+        if (r[i].zone == N1_JUMP) {
+            for (k = 1; k < n && r[(i + k) % n].zone == N1_JUMP; k++)
+                ;
+            r[i].land = (i + k + 2) % n;
+        }
     hints(r, n);
     *count = n;
     return r;
@@ -373,17 +409,13 @@ static uint8_t *face(uint8_t *o, unsigned flags, unsigned tex, unsigned color, i
     return o;
 }
 
-static uint8_t *cell_faces(uint8_t *o, const source *t, const cell *c, const int *map, unsigned v0, int want_near, const int *pw, const int *ph, int *count)
+static uint8_t *one_face(uint8_t *o, const uint8_t *e, const int *map, unsigned v0, const int *pw, const int *ph, int *count)
 {
-    int cv = (int)rd16(c->mesh), cf = (int)rd16(c->mesh + 2), k;
-    const uint8_t *e = c->mesh + 24 + 12 * (size_t)cv;
-    for (k = 0; k < cf; k++, e += 20 + 8 * (size_t)rd16(e)) {
+    {
         int corners = (int)rd16(e), word = (int)rd16(e + 2), page = (int)(rd32(e + 4) >> 16 & 0xff), from;
         uint32_t fl = rd32(e + 4);
         int tex = (fl & 0x20) && page < PAGES ? page : -1;
         float nrm[3] = {rdf(e + 8), rdf(e + 12), rdf(e + 16)};
-        if (near_road(t, c, e) != want_near)
-            continue;
         for (from = 1; from + 1 < corners; from += 2) {  /* corner 0 with the next two or three */
             int take = corners - from >= 3 ? 3 : 2, q, u[4], w[4];
             unsigned v[4];
@@ -412,6 +444,13 @@ static uint8_t *land(uint8_t *o, const source *t, int i, const int *map, unsigne
     return face(o, 0x20, GROUND_TEX, 0xffff, 204, up, 4, v, u, w);
 }
 
+typedef struct { int point, order; unsigned v0; const uint8_t *e; } near_face;
+static int cmp_near(const void *a, const void *b)       /* by N1 point (far ones first), else as they came */
+{
+    const near_face *x = a, *y = b;
+    return x->point != y->point ? (x->point < y->point ? -1 : 1) : (x->order > y->order) - (x->order < y->order);
+}
+
 static const int *g_key;
 static int cmp_key(const void *a, const void *b)
 {
@@ -425,7 +464,7 @@ static int along(const point *r, int nr, int n1, int back, const float *x, int s
     float d = 3e38f;
     for (i = c - span * SUB; i <= c + span * SUB; i++) {
         const point *p = &r[(i % nr + nr) % nr];
-        float dx = p->pos[0] - x[0], dz = p->pos[2] - x[2], e = dx * dx + dz * dz;
+        float dx = p->pos[0] - x[0], dy = p->pos[1] - x[1], dz = p->pos[2] - x[2], e = dx * dx + dy * dy + dz * dz;
         if (e < d)
             d = e, best = (i % nr + nr) % nr;
     }
@@ -440,7 +479,8 @@ static uint8_t *level(int s, int second, int back, size_t *size)
     source t;
     point *r = NULL;
     uint8_t *out = NULL, *o, *vo;
-    int nr = 0, i, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL;
+    int nr = 0, i, j, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL, nnear = 0;
+    near_face *nfc = NULL;
     float *xyz = NULL;
     unsigned v0 = 0, grid;
     *size = 0;
@@ -450,7 +490,10 @@ static uint8_t *level(int s, int second, int back, size_t *size)
         page_size(g_scen[s].page[k], &pw[k], &ph[k]);
     ff = malloc(sizeof *ff * (size_t)t.nroad), lf = malloc(sizeof *lf * (size_t)t.nroad), key = malloc(sizeof *key * (size_t)t.nv),
         sorted = malloc(sizeof *sorted * (size_t)t.nv), map = malloc(sizeof *map * (size_t)t.nv), xyz = malloc(sizeof *xyz * 3 * (size_t)t.nv);
-    if (!ff || !lf || !key || !sorted || !map || !xyz || (r = road(&t, back, &nr)) == NULL || (out = calloc(1, 12 + 16 * (size_t)t.nv + 48 * (size_t)t.nf + 76 * (size_t)nr + 56)) == NULL)
+    for (i = 0; i < t.ncell; i++)
+        nnear += (int)rd16(t.c[i].mesh + 2);
+    nfc = malloc(sizeof *nfc * (size_t)(nnear + 1)), nnear = 0;
+    if (!nfc || !ff || !lf || !key || !sorted || !map || !xyz || (r = road(&t, back, &nr)) == NULL || (out = calloc(1, 12 + 16 * (size_t)t.nv + 48 * (size_t)t.nf + 76 * (size_t)nr + 56)) == NULL)
         goto done;
     o = out;
     w16(&o, (unsigned)t.nv), w16(&o, (unsigned)t.nf), w16(&o, (unsigned)nr), w16(&o, 1), w16(&o, 0), w16(&o, 0);
@@ -464,7 +507,7 @@ static uint8_t *level(int s, int second, int back, size_t *size)
             const uint8_t *q = c->mesh + 24 + 12 * (size_t)k;
             float *x = xyz + 3 * (size_t)(v0 + (unsigned)k);
             x[0] = (rdf(q) + (float)c->cx * CELL) * SCALE, x[1] = rdf(q + 4) * SCALE, x[2] = (rdf(q + 8) + (float)c->cz * CELL) * SCALE;
-            key[v0 + (unsigned)k] = along(r, nr, c->point, back, x, WIN + 1);
+            key[v0 + (unsigned)k] = along(r, nr, nearest(&t, 0, t.nroad - 1, x[0] / SCALE, x[1] / SCALE, x[2] / SCALE, NULL), back, x, 2);
         }
         v0 += (unsigned)cv;
     }
@@ -473,7 +516,7 @@ static uint8_t *level(int s, int second, int back, size_t *size)
         for (i = 0; i <= t.gw; i++, v0++) {
             float *x = xyz + 3 * (size_t)v0;
             x[0] = ((float)(t.gx0 + i) * CELL - CELL / 2) * SCALE, x[1] = GROUND_Y * SCALE, x[2] = ((float)(t.gz0 + k) * CELL - CELL / 2) * SCALE;
-            key[v0] = along(r, nr, nearest(&t, 0, t.nroad - 1, x[0] / SCALE, x[2] / SCALE, NULL), back, x, 2);
+            key[v0] = along(r, nr, nearest(&t, 0, t.nroad - 1, x[0] / SCALE, x[1] / SCALE, x[2] / SCALE, NULL), back, x, 2);
         }
     /* The engine gives every vertex its road point by walking from the last vertex's (at most 128 points, 0x4169d0):
      * they are written in the order of their nearest point, so that the walk always arrives. */
@@ -485,10 +528,20 @@ static uint8_t *level(int s, int second, int back, size_t *size)
         map[sorted[i]] = i;
         w16(&vo, 256), w16(&vo, 0), wf(&vo, x[0]), wf(&vo, x[1]), wf(&vo, x[2]);
     }
-    for (i = 0, k = 0, v0 = 0, g = 0; g < t.nroad; g++) {          /* near: cells and land of each N1 point */
+    for (i = 0, v0 = 0, nnear = 0; i < t.ncell; v0 += rd16(t.c[i].mesh), i++) {   /* each face by its own N1 point */
+        const uint8_t *e = t.c[i].mesh + 24 + 12 * (size_t)rd16(t.c[i].mesh);
+        for (k = 0; k < (int)rd16(t.c[i].mesh + 2); k++, e += 20 + 8 * (size_t)rd16(e)) {
+            nfc[nnear].point = face_point(&t, &t.c[i], e), nfc[nnear].e = e, nfc[nnear].v0 = v0;
+            nfc[nnear].order = nnear, nnear++;
+        }
+    }
+    qsort(nfc, (size_t)nnear, sizeof *nfc, cmp_near);
+    for (i = 0, k = 0, j = 0, g = 0; g < t.nroad; g++) {          /* near: faces and land of each N1 point */
         int before = nf;
-        for (; i < t.ncell && t.c[i].point == g; v0 += rd16(t.c[i].mesh), i++)
-            o = cell_faces(o, &t, &t.c[i], map, v0, 1, pw, ph, &nf);
+        for (; j < nnear && nfc[j].point < g; j++)
+            ;
+        for (; j < nnear && nfc[j].point == g; j++)
+            o = one_face(o, nfc[j].e, map, nfc[j].v0, pw, ph, &nf);
         for (; k < t.gw * t.gh && t.tile[t.order[k]] < g; k++)
             ;
         for (; k < t.gw * t.gh && t.tile[t.order[k]] == g; k++)
@@ -496,8 +549,8 @@ static uint8_t *level(int s, int second, int back, size_t *size)
         if (nf > before)
             ff[g] = before, lf[g] = nf - 1;
     }
-    for (i = 0, v0 = 0; i < t.ncell; v0 += rd16(t.c[i].mesh), i++)  /* far */
-        o = cell_faces(o, &t, &t.c[i], map, v0, 0, pw, ph, &nf);
+    for (j = 0; j < nnear && nfc[j].point < 0; j++)       /* far */
+        o = one_face(o, nfc[j].e, map, nfc[j].v0, pw, ph, &nf);
     for (k = 0; k < t.gw * t.gh; k++)
         if (t.tile[t.order[k]] < 0)
             o = land(o, &t, t.order[k], map, grid), nf++;
@@ -526,7 +579,7 @@ static uint8_t *level(int s, int second, int back, size_t *size)
 done:
     if (out && !*size)
         free(out), out = NULL;
-    free(r), free(ff), free(lf), free(key), free(sorted), free(map), free(xyz);
+    free(r), free(ff), free(lf), free(key), free(sorted), free(map), free(xyz), free(nfc);
     forget(&t);
     return out;
 }
@@ -666,6 +719,42 @@ static uint8_t *palette_page(const char *file, size_t *size)
     free(b);
     *size = 18 + 768 + 65536;
     return out;
+}
+
+static int level_of(int s, const char *name, int *second, int *back)    /* N1Egypt1, R1Egypt2 ...; 0 = another name */
+{
+    size_t n = strlen(g_scen[s].dir);
+    *back = (*name | 32) == 'r';
+    if (_strnicmp(name + 1, g_scen[s].dir + 1, n - 1) || (!*back && (*name | 32) != 'n') || (name[n] != '1' && name[n] != '2'))
+        return 0;
+    *second = name[n] == '2';
+    return 1;
+}
+
+int n1_zones(const char *track, const char *level, int n, signed char *zone, int *land)
+{
+    char name[32], *m;
+    const char *rest;
+    int s, second, back, count = 0, i, ok = 0;
+    source t;
+    point *r;
+    snprintf(name, sizeof name, "%s\\", track);
+    if ((s = scenario_of(name, &rest)) < 0)
+        return 0;
+    snprintf(name, sizeof name, "%s", level);
+    if ((m = strstr(name, "-m")) != NULL)               /* mirrored: the same points */
+        *m = 0;
+    if (strlen(name) != strlen(g_scen[s].dir) + 1 || !level_of(s, name, &second, &back) || !read_track(s, second, &t))
+        return 0;
+    r = road(&t, back, &count);
+    forget(&t);
+    if (r && count == n) {
+        for (i = 0; i < n; i++)
+            zone[i] = r[i].zone, land[i] = r[i].land;
+        ok = 1;
+    }
+    free(r);
+    return ok;
 }
 
 uint8_t *n1_file(const char *path, size_t *size)

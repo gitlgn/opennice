@@ -2630,7 +2630,7 @@ static int start_race(void)
     o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items != 0;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     o.reversed = g_set.reverse & 1, o.mirrored = g_set.reverse >> 1, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
-    o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
+    o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip, o.n1plain = g_set.n1plain;
     o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
     if (ALONE) {                                         /* alone, and always comparable */
         o.ncars = 1, o.endless = g_event != 2;
