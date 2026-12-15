@@ -4,8 +4,8 @@
 #ifndef N2_CAREER_H
 #define N2_CAREER_H
 
-enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_BODY, PARTS };
-typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12], hired; } career_car;   /* part: level 0 .. 5; wear: percent */
+enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_SUSPENSION, PART_BODY, PARTS };       /* the original's numbers (AStufe...); the race reads part k at driver +0x4a + 2k */
+typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12], hired; } career_car;   /* part: level 0 .. 5; wear: percent, by the engine's twelve damages */
 typedef struct { char dir[24], level[24]; int weather; } career_race;
 typedef struct { char track[40]; int place, points, standing, prize; } career_race_done;          /* a race of the season, as the table SpielerSaison of the original */
 enum { BOOK_BUY, BOOK_SELL, BOOK_TEST, BOOK_HIRE, BOOK_REPAIR, BOOK_TUNE, BOOK_NITRO, BOOK_ARMS, BOOK_ARMS_SOLD, BOOK_PRIZE, BOOK_SPONSOR, BOOK_BONUS,

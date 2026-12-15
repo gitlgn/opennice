@@ -26,7 +26,7 @@ typedef struct {
     char name[8][18];                    /* "" = the original's choice */
     int armed;                           /* weapons: load says who has which */
     short load[8][22];                   /* ammunition of each item, -1 = not there */
-    int part[4], wear[12];               /* car 0: levels 0 .. 5 of engine, tyres, brakes, body; damage in percent as race_damage counts it */
+    int part[5], wear[12];               /* car 0: levels 0 .. 5 of engine, tyres, brakes, suspension, body (driver +0x4a + 2k); damage in percent as race_damage counts it */
     unsigned seed;
     n2d_driver car[RACE_CARS];           /* 0 = the player */
     int grid[RACE_CARS];                 /* starting place, 1 = front */

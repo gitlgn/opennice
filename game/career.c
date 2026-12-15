@@ -184,7 +184,7 @@ void career_save(void)
     snprintf(part, sizeof part, "%s.new", g_file);
     if ((f = fopen(part, "w")) == NULL)
         return;
-    fprintf(f, "G;1;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->skill, g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
+    fprintf(f, "G;2;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->skill, g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
     for (i = 0; i < 3; i++) {
         const career_class *c = &g->c[i];
         fprintf(f, "C;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed);
@@ -206,7 +206,7 @@ void career_save(void)
     }
     for (i = 0; i < g->ncar; i++) {
         const career_car *c = &g->car[i];
-        fprintf(f, "A;%s;%d;%d;%d;%d;%d;%d;%d", c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->nitro, c->km);
+        fprintf(f, "A;%s;%d;%d;%d;%d;%d;%d;%d;%d", c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->part[4], c->nitro, c->km);
         for (k = 0; k < 12; k++)
             fprintf(f, ";%d", c->wear[k]);
         fprintf(f, ";%d\n", c->hired);
@@ -227,7 +227,7 @@ void career_save(void)
         fprintf(f, "U;%u\n", g->seed);
     for (i = 0; i < g->nused; i++) {
         const career_car *c = &g->used[i];
-        fprintf(f, "O;%d;%s;%d;%d;%d;%d;%d;%d;%d", g->used_age[i], c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->nitro, c->km);
+        fprintf(f, "O;%d;%s;%d;%d;%d;%d;%d;%d;%d;%d", g->used_age[i], c->car, c->paint, c->part[0], c->part[1], c->part[2], c->part[3], c->part[4], c->nitro, c->km);
         for (k = 0; k < 12; k++)
             fprintf(f, ";%d", c->wear[k]);
         fputc('\n', f);
@@ -256,7 +256,7 @@ int career_load(const char *file, const char *dir)
     while (good && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         if (*line == 'G')
-            good = sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.skill, &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 9
+            good = !strncmp(line, "G;2;", 4) && sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.skill, &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 9 && (g.on = 1) != 0
                    && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1) && in(g.skill, 0, 100);
         else if (*line == 'C' && ++cls < 3) {
             career_class *c = &g.c[cls];
@@ -278,8 +278,8 @@ int career_load(const char *file, const char *dir)
         } else if (*line == 'A' && g.ncar < 16) {
             career_car *c = &g.car[g.ncar++];
             int *w = c->wear;
-            good = sscanf(line, "A;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2], &c->part[3],
-                          &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11, &c->hired) >= 20;       /* hired: not in older files */
+            good = sscanf(line, "A;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2], &c->part[3],
+                          &c->part[4], &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11, &c->hired) == 22;
             for (k = 0; k < PARTS; k++)
                 good = good && in(c->part[k], 0, 5);
             for (k = 0; k < 12; k++)
@@ -314,8 +314,8 @@ int career_load(const char *file, const char *dir)
             career_car *c = &g.used[g.nused];
             int *w = c->wear;
             memset(c, 0, sizeof *c);
-            good = sscanf(line, "O;%d;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.used_age[g.nused], c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2],
-                          &c->part[3], &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11) == 21 && in(g.used_age[g.nused], 0, 8);
+            good = sscanf(line, "O;%d;%31[^;];%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.used_age[g.nused], c->car, &c->paint, &c->part[0], &c->part[1], &c->part[2],
+                          &c->part[3], &c->part[4], &c->nitro, &c->km, w, w + 1, w + 2, w + 3, w + 4, w + 5, w + 6, w + 7, w + 8, w + 9, w + 10, w + 11) == 22 && in(g.used_age[g.nused], 0, 8);
             for (k = 0; k < 12; k++)
                 good = good && in(w[k], 0, 100);
             g.nused += good;
@@ -468,7 +468,7 @@ int career_standing(int d)
 /* ---- money ---- */
 static double part_worth(const career_car *c, int part, int level)     /* 0x48ebe0 */
 {
-    static const double rise[PARTS] = {0.100, 0.020, 0.005, 0.010};
+    static const double rise[PARTS] = {0.100, 0.005, 0.010, 0.020, 0.010};     /* 0x5848a8 by the part's number */
     return career_price(c->car) * (pow(1 + rise[part], level) - 1);
 }
 
@@ -481,7 +481,8 @@ int career_nitro_cost(const career_car *c) { return c->nitro ? 0 : (int)(career_
 
 int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
 {
-    static const int rate[12] = {35, 7, 5, 0, 25, 0, 0, 12, 12, 0, 0, 0}, part[12] = {PART_ENGINE, PART_TYRES, PART_BRAKES, -1, PART_BODY, -1, -1, -1, -1, -1, -1, -1};
+    static const int rate[12] = {35, 5, 12, 7, 25, 0, 12, 7, 16, 0, 0, 0},       /* 0x5848c0 and the jump table 0x48ee8c, by damage */
+                     part[12] = {PART_ENGINE, PART_TYRES, PART_BRAKES, PART_SUSPENSION, PART_BODY, -1, -1, PART_SUSPENSION, -1, -1, -1, -1};
     double sum = 0, price = career_price(c->car);
     int k;
     for (k = 0; k < 12; k++)
@@ -537,7 +538,7 @@ static int lot(int n)
 
 static void used_make(const char *car)                   /* 0x48f830 with "used" */
 {
-    static const int lo[6] = {0, 0, 20, 30, 40, 50}, span[6] = {20, 20, 10, 10, 10, 49}, slot[6] = {0, 1, 2, 4, 7, 8};
+    static const int lo[6] = {0, 0, 20, 30, 40, 50}, span[6] = {20, 20, 10, 10, 10, 49}, slot[6] = {0, 1, 2, 3, 4, 8};     /* 0x48fa60..0x48fd8c */
     career_game *g = &g_car_game;
     career_car *c = &g->used[g->nused];
     int band[6] = {0, 1, 2, 3, 4, 5}, k;
@@ -549,6 +550,9 @@ static void used_make(const char *car)                   /* 0x48f830 with "used"
     }
     for (k = 0; k < 6; k++)
         c->wear[slot[k]] = lo[band[k]] + span[band[k]] * lot(101) / 100;
+    c->wear[7] = c->wear[3];                             /* both damages of the suspension */
+    for (k = 0; k < PARTS; k++)                          /* the parts a level of 0 .. 5 each */
+        c->part[k] = lot(6);
     c->nitro = lot(2);
     c->km = value(c, 0.9) * (lot(10) + 1) / 50;          /* 0x48fdb4 */
     g->used_age[g->nused++] = 0;
@@ -701,7 +705,7 @@ int career_repair(int n)
 
 int career_tune(int n, int part)
 {
-    static const char *const clip[PARTS] = {"v8", "reifen", "bremse", "armor"};
+    static const char *const clip[PARTS] = {"v8", "reifen", "bremse", "fahrwerk", "armor"};
     career_car *c = &g_car_game.car[n];
     char s[64];
     if (c->hired || c->part[part] > 4 || !pay(career_part_cost(c, part), BOOK_TUNE, car_title(c->car)))

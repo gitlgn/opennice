@@ -32,7 +32,8 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   The nitro booster is part 6 with the one level 1 (0x4a30b4): rate 10, so 1 % of the car's price; it counts when the car is sold (0x48f0a9).
 * **Repair** (0x48ecf0): nine damage items; (car price + worth of the item's part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate
   (0x5848c0) and part by item: 0 engine 35, 1 tyres 5, 2 brakes 12, 3 suspension 7, 4 body 25, 5 none, 6 12 without a part, 7 7 with the suspension's
-  worth, 8 16 without a part. Which race damage fills which item is not yet traced.
+  worth, 8 16 without a part. The car object holds twelve levels (+0x3c) and twelve damages (+0x6c) beside each other, as the driver record holds the twelve
+  tuning words (+0x4a) and the engine's twelve damages (+0x62); opeNice2 takes damage k of the race as item k. The exact copy after a race of std was not traced.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
 * **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks
@@ -55,7 +56,8 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   weapon cars of class 9, too; F1, trucks, monster trucks and karts (4, 6, 7, 8) are only lent for the special races. The opponents get cars of any class but 5
   (`ZuteilAutos`, `Klasse#5`), and the car lists of the quick race leave class 5 out (0x4ddd60). The Funny Car comes only with the cheat MACHTHREE.
   Used cars of the original (0x48c390 after a race, 0x48f830): an offer grows one race older each time and goes after `Angebotsdauer` (8 unless set); the six
-  rated parts get their damage each from its own band, shuffled (two 0-20 %, then 20-30, 30-40, 40-50, 50-99 %), nitro by lot, kilometres = the used price
+  rated items 0 to 4 and 8 get their damage each from its own band, shuffled (two 0-20 %, then 20-30, 30-40, 40-50, 50-99 %), item 7 the same as 3 (both
+  the suspension), the parts 0 to 4 a level of 0 to 5 by lot (0x48fa60..0x48fd8c), nitro by lot, kilometres = the used price
   without them x (1 .. 10) / 50; the price is 90 % of price and tuning - kilometres / 2 - repair (`Kauf%`).
   opeNice2's dealer: classes 1 to 3 and the weapon cars of class 9, every car new, and the used ones made as above; own: each race a model brings a used one
   with the chance `Seltenheitswert` / 20 (empty = 5, not rare), at most two of a model, 80 in all; the first look fills the market as after 8 races;
@@ -130,13 +132,13 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 "start race", car, workshop, dealer, sponsor and standings; the season runs race by race, without a calendar.
 
 * As read: points, prize pot without the untraced track value (the league factor is applied directly), shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
-  and repair, sale. Parts act through the engine's own driver fields: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
+  and repair, sale. Parts act through the engine's own driver fields, as the original's tuning window names them: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 suspension, +0x52 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
   not repaired goes into the next race.
 * Own numbers: how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
-* Missing: transport costs. Wrong until fixed (found 2026-12-15): opeNice2 sells four parts and writes the body's level into +0x50, which is the suspension; the suspension cannot be bought, the body protects from nothing, and the rates of tyres and brakes are swapped with others (ours: tyres 20, brakes 5). The cheats: [features.md](features.md#cheats).
+* Missing: transport costs. Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 

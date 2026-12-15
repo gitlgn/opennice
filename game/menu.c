@@ -1003,8 +1003,9 @@ static void career_rows(void)
 
 static void shop_rows(void)
 {
-    static const char *const en[PARTS] = {"Engine", "Tyres", "Brakes", "Body"}, *const de[PARTS] = {"Motor", "Reifen", "Bremsen", "Karosserie"};
-    static const char *const en2[PARTS] = {"More power", "More grip", "Shorter braking", "Takes more before it breaks"}, *const de2[PARTS] = {"Mehr Leistung", "Mehr Haftung", "K\xfcrzerer Bremsweg", "H\xe4lt mehr aus"};
+    static const char *const en[PARTS] = {"Engine", "Tyres", "Brakes", "Suspension", "Body"}, *const de[PARTS] = {"Motor", "Reifen", "Bremsen", "Fahrwerk", "Karosserie"};
+    static const char *const en2[PARTS] = {"More power", "More grip", "Shorter braking", "Slides less", "Less damage from hits"},
+                             *const de2[PARTS] = {"Mehr Leistung", "Mehr Haftung", "K\xfcrzerer Bremsweg", "Rutscht weniger", "Weniger Schaden bei Treffern"};
     const career_car *m;
     char a[16];
     int k, cost;

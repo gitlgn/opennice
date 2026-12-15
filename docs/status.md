@@ -17,7 +17,7 @@ Updated after every package; last: 2026-12-15 (HD add-on: the game makes its pic
 
 | Area | There | Missing |
 |---|---|---|
-| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series, statistics and account | suspension and gearbox as tuning parts (the engine of `n2_arc` knows no levels for them) |
+| Career ([career.md](career.md)) | leagues, points, prize money, sponsors, dealer, tuning, repairs, drivers, clips, special races, knock-out, ladder, weapons to buy, test drives, hired cars, race series, statistics and account | nothing of the rules; transport costs and the calendar are left out on purpose |
 | Statistics | best laps; career: races, wins, places 1 to 3, prize money, seasons, best place per class, the course of this season and the one before, the last 64 bookings | records of the opponents, the statistics outside the career |
 | Multiplayer ([multiplayer.md](multiplayer.md)), LAN only for now | races, fox hunts and death matches for up to 8 in a LAN, several races with points, visible lobby, check of versions and files; the computer drives for who is gone, way back also after a restart, another computer takes over from the host; encrypted, with a password if wanted | a test on two real computers; online |
 

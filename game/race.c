@@ -674,7 +674,7 @@ static const char *set_up(const char *dir, const race_options *o)
     for (c = 0; c < o->ncars; c++)
         if (!c || o->people >> c & 1)
             tune(c, o->spring, o->gears, o->tyres);
-    for (c = 0; c < 4; c++)
+    for (c = 0; c < 5; c++)                              /* the order of the original's tuning window (0x57d840 in std): +0x50 suspension, +0x52 body */
         n2_put_i16(N2_DRIVERS + 0x4a + 2u * (uint32_t)c, (int16_t)o->part[c]);
     for (c = !o->people; c < o->ncars && c < 8; c++) {
         size_t i, n = strlen(o->name[c]);
