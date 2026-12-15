@@ -22,11 +22,17 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 ## Money
 
 * Start: `STARTKAPITAL`.
-* **Tuning** (0x48ebe0): six parts with levels 0 to 5. A part at level L is worth car price x ((1 + r)^L - 1), r in thousandths (0x5848f8): engine 100, brakes 5,
-  suspension 10, tyres 20, body 10, gearbox 10. The change of a level costs the difference.
+* **Tuning** (0x48ebe0): five parts with levels 0 to 5, by number: 0 engine, 1 tyres, 2 brakes, 3 suspension, 4 body (the columns `AStufeMotor`,
+  `AStufeReifen`, `AStufeBremsen`, `AStufeFahrwerk`, `AStufeKarosse`, written by 0x4a20f0..0x4a2352); number 5 has no worth (0x48ec26). A part at level L is worth
+  car price x ((1 + r)^L - 1), r in thousandths (0x5848a8, by number): 100, 5, 10, 20, 10, -, nitro 10. The change of a level costs the difference.
+  Checked 2026-12-15. The race reads them as the driver words +0x4a + 2 x number, the order of the original's own tuning window (table 0x57d840 in std,
+  the same in arc: Motor, Reifen, Bremsen, Fahrwerk, Karosse, Panzerung, Nitro, then the set-up Daempfer +0x58, Uebersetz +0x5a, Profil +0x5c): engine = torque,
+  tyres = grip, brakes = brake grip, suspension (+0x50) = the slip term `#GRIP` 1 divided by 1.0 .. 1.5, body (+0x52) = damage of a hit divided by 1 + 0.2 x level
+  (0x439a30). Panzerung (+0x54) is read by nothing. There is no gearbox part: "gearbox" and "suspension" of the career menu's set-up are Uebersetz and Daempfer.
   The nitro booster is part 6 with the one level 1 (0x4a30b4): rate 10, so 1 % of the car's price; it counts when the car is sold (0x48f0a9).
-* **Repair** (0x48ecf0): (car price + worth of the part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate (0x584910): engine 35, brakes 5,
-  suspension 12, tyres 7, body 25, then 12, 7, 16 for the rest.
+* **Repair** (0x48ecf0): nine damage items; (car price + worth of the item's part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate
+  (0x5848c0) and part by item: 0 engine 35, 1 tyres 5, 2 brakes 12, 3 suspension 7, 4 body 25, 5 none, 6 12 without a part, 7 7 with the suspension's
+  worth, 8 16 without a part. Which race damage fills which item is not yet traced.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
 * **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks
@@ -130,7 +136,7 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
-* Missing: transport costs, suspension and gearbox parts (n2_arc's engine reads no level for them). The cheats: [features.md](features.md#cheats).
+* Missing: transport costs. Wrong until fixed (found 2026-12-15): opeNice2 sells four parts and writes the body's level into +0x50, which is the suspension; the suspension cannot be bought, the body protects from nothing, and the rates of tyres and brakes are swapped with others (ours: tyres 20, brakes 5). The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 
