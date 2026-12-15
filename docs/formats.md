@@ -699,3 +699,77 @@ but loose files instead of SYN archives. Differences:
   is another model) have no counterpart.
 * Tracks: arizona1, austral2, egypt3 and Melbourn (later AustKang), same road points as the final ones, 1 to 3 % fewer faces, fewer objects (egypt3 506 instead of 607).
 * The engine's car table holds 64 types; the final game fills 47.
+
+## N.I.C.E. 1
+
+Checked 2026-12-15 on the GOG build "Have a N.I.C.E. day!" (English, `nice1.exe`, 481 KB, Watcom C, DirectDraw software
+renderer with 8 bit palettes and 16 bit pages). Reader: `tools/n1.py` (`check` reads all 12 tracks and 26 meshes, each ends
+exactly; `obj` writes a mesh as OBJ). Nothing of N.I.C.E. 1 is used by the game. **No format is the one of N.I.C.E. 2**:
+no SYN archives, no `!SSM`, no `.LVL`/`.OIF`/`.TXI`/`.OBI`/`.SND`, no car text files. Only TGA, WAV and AVI are shared.
+
+| Folder | What | Format |
+|---|---|---|
+| `LvlMaps\test1..12.rda` | 12 tracks (exe also names `test13`, not shipped) | own, see below |
+| `idls\*.idl` | racing line of the computer drivers, one per track | `i16` per road point, see below |
+| `Objects\*.TBO` | 3 cars (Hellcat, Impala, Mustang) in 3 detail levels, shadow, cockpit views; weapons and pick-ups | own, see below |
+| `TXPAGES\`, `BackDrops\`, `Div\`, `M\`, `PANELS\` | texture pages (512 px wide), skies, menus, dials, cockpits; car paints in `TXPAGES\<car>\` (23, 24, 23) | TGA, mostly type 2 at 16 bit, some type 1 (8 bit palette) |
+| `PALETTEN\*.ACT`, `*.IPL` | 768-byte palettes and 32 KB light tables per scenario and time of day (`%d_%d.act`, `_n` = night) | only for the 8 bit renderer |
+| `Sounds\*.WAV` | 39 sounds (engine, brakes, weapons) | PCM 22050 Hz, mono, 16 bit |
+| `A\*.FLI`, `VIDEOS\*.AVI` | animations of the shop, films | FLI, AVI |
+
+The exe names the tracks only by number; the lengths of the `.idl` files pair them: test1 Aegypten, 2 Maya, 3 Arktik,
+4 Chicago, 5 Kaktus, 6 China, 7..12 the same scenarios' second tracks (`Aegypten2` ... `China2`), each with its own list of
+texture pages in the exe (ground, road, lights, sprites, signs, tunnel, scenery; `N` = night copies).
+
+### `.rda` track
+
+Little endian, read whole into a buffer (loader 0x41b2d8, at most 0x16e360 bytes). Units: the road points lie exactly 2048
+apart; a car is about 760 long and the road 896 wide, so one N1 unit is roughly 1/15 of an N2 unit (a lap is 0.9 to 1.1
+million units, about 6 to 7 km). Y is up, as in N.I.C.E. 2.
+
+```
+u32 n                    road points
+u32 pvsBytes             size of the visibility block
+road[n], 16 bytes:       i32 x, y, z (centre line), u32 w: w >> 8 = byte offset of the point's visibility list,
+                         w & 0xff = a flag of the point (0 at 85 %, values 1..13; read by the lap code 0x40af00, not decoded)
+visibility block, one list per road point:
+                         u16 count, i16 cell x, i16 cell z, count x (i8 dx, i8 dz): the cells to draw, far ones first
+cell table:              u32 k (the cell meshes start at table + 4k);
+                         256 buckets of 8 bytes at table + 8h; a bucket holds its entry count at +4; entries (i16 cell x,
+                         i16 cell z, u32 offset in u16 words from the mesh start, u32 length) follow at a distance
+                         of (length + 2) x 4 bytes each; bucket = (cell x + 0x13d x cell z) & 0xff (lookup 0x40d18c)
+cell meshes:             header 24 bytes: u16 nVerts, u16 nFaces, i16 cell x, i16 cell z, f32 x 4 (a bounding sphere?),
+                         then vertices and faces as in .TBO
+```
+
+Cells are 4096 square; vertex x and z are relative to the cell (`world = local + cell x 4096`), y is absolute. 650 to
+1300 cells, 11,000 to 18,500 faces per track. No light values are stored (the 8 bit renderer shades by the palette
+tables). The flat ground outside the cells is not in the file: a tiled 64 x 64 texture (`ground_*.tga`) and a sky
+(`BackDrops`). No track crosses itself, there are no bridges over the road.
+
+### `.TBO` mesh
+
+```
+u16 nVerts, u16 nFaces, u32 0
+vertex[nVerts]  f32 x, y, z
+face[nFaces]    u16 corners (3..12), u16 ? (0 in most cars, varies in others), u32 flags, f32 normal x, y, z,
+                corners x (u16 vertex, u16 u, u16 v, u16 0)
+```
+
+u and v go up to about 8180 on 512 px pages, so probably 1/16 pixel. How a face chooses its page (the high half of the
+flags takes values 0..6 in tracks, the second word 0..45) is not traced yet. `view1`/`view2` are the high-detail car shifted
+up and down (cockpit and mirror?).
+
+### `.idl` racing line
+
+One `i16` per road point (the count equals the track's), values about -1170..1110: probably the lateral offset of the
+racing line in N1 units (the road's half width is 448, so a scale or a wider driving area is open). Loaded into 0x4d360c.
+
+### What N.I.C.E. 2's simulation would need
+
+The simulation (`engine/`) reads only N2 files, so N1 content would have to be turned into them, the way `game/alps4.c`
+builds Austria 4 while it is read: a `.LVL` (vertices, faces with at most 4 corners, road points every ~33 units with their
+frames, draw ranges, curve hints and speed caps, lane lists come from the faces), `.TXI`/`.OBI`, `TXExtra.txt` (surfaces),
+`.SND`/`Sounds.txt` and the level text (tunnels, pit lane). Racing line: from `.idl`. Light: computed (none stored).
+The cars have no physics values in any file: they live in `nice1.exe`, in another model than N2's. An N1 car in N2 would
+need a `<car>.txt` with N2 values (own or borrowed from a similar N2 car) and its mesh as `.OIF`.
