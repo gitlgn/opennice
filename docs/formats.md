@@ -712,7 +712,7 @@ no SYN archives, no `!SSM`, no `.LVL`/`.OIF`/`.TXI`/`.OBI`/`.SND`, no car text f
 | `LvlMaps\test1..12.rda` | 12 tracks (exe also names `test13`, not shipped) | own, see below |
 | `idls\*.idl` | racing line of the computer drivers, one per track | `i16` per road point, see below |
 | `Objects\*.TBO` | 3 cars (Hellcat, Impala, Mustang) in 3 detail levels, shadow, cockpit views; weapons and pick-ups | own, see below |
-| `TXPAGES\`, `BackDrops\`, `Div\`, `M\`, `PANELS\` | texture pages (512 px wide), skies, menus, dials, cockpits; car paints in `TXPAGES\<car>\` (23, 24, 23) | TGA, mostly type 2 at 16 bit, some type 1 (8 bit palette) |
+| `TXPAGES\`, `BackDrops\`, `Div\`, `M\`, `PANELS\` | texture pages (512 px wide), skies, menus, dials, cockpits; car paints in `TXPAGES\<car>\` (23, 24, 23 files: 21, 23, 20 paints and the wheel pictures) | TGA, mostly type 2 at 16 bit, some type 1 (8 bit palette) |
 | `PALETTEN\*.ACT`, `*.IPL` | 768-byte palettes and 32 KB light tables per scenario and time of day (`%d_%d.act`, `_n` = night) | only for the 8 bit renderer |
 | `Sounds\*.WAV` | 39 sounds (engine, brakes, weapons) | PCM 22050 Hz, mono, 16 bit |
 | `A\*.FLI`, `VIDEOS\*.AVI` | animations of the shop, films | FLI, AVI |
@@ -859,7 +859,11 @@ levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's work
 
   `R_<code>.OIF` is made: a disc of ten sides, the first picture of the wheel sheet on both sides (texture `<code>W`), a dark
   tread. One size for all four wheels (N2 has one wheel mesh).
-* **Paints:** the pictures of `TXPAGES\<car>` but `reifen*`, by name, the first 8 (N1 has 21, 23, 20).
+* **Paints:** all pictures of `TXPAGES\<car>` but `reifen*`, by name: 21, 23, 20. Room for them: the engine's car record keeps
+  10 names of `#TEXT` (0x140 + 12 each, up to `#LITS` at 0x1b8; only for its texture handle, nothing of the race depends on
+  it, and it is not changed), the game's own car (`n2d_car`) 32 instead of 16, the menu's paint row every one instead of 8
+  (N2's cars have 8, the bus 1, so nothing changes for them). A driver's paint from 16 on (`OLD_PAINT`) is a look of the 1998
+  demo only for cars that have one; for the others it is their own paint. Replays keep the paint as 32 bits, LAN as a byte.
 * `colli.OIF`: the body's box. Sounds (`motor`, `motor2`, `hupe`): the template's files.
 
 Measured alone on the track (`--check-race`, best lap of two): Austria 1 Impala 84.2 s (Phantom 84.0, Eagle 83.4), Mustang

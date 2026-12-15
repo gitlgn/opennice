@@ -293,7 +293,7 @@ static int add_car(const char *dir)
     memset(c, 0, sizeof *c);
     snprintf(c->dir, sizeof c->dir, "%s", dir);
     snprintf(c->title, sizeof c->title, "%s", info.title[0] ? info.title : dir);
-    c->paints = info.npaints < 8 ? info.npaints : 8, c->klass = info.klass;
+    c->paints = info.npaints, c->klass = info.klass;     /* all: 8 for N2's cars, up to 24 for N.I.C.E. 1's */
     if (old && n2d_car_load(old, &info))
         c->old_paints = info.npaints, snprintf(c->old_title, sizeof c->old_title, "%s", info.title);
     return 1;

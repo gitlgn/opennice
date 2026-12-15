@@ -8,7 +8,7 @@
  *   R_<code>.OIF       a wheel: N1 has none (the wheels are painted on the sides and drawn as sprites out of reifen.tga),
  *                      so a disc of ten sides is made here with the sprite's first picture on its sides
  *   colli.OIF          the box around the body
- *   Textures           the paints of TXPAGES\<car>, the wheel picture
+ *   Textures           all paints of TXPAGES\<car> (the engine keeps the first ten of #TEXT, the game all), the wheel picture
  *   *.wav              the template car's sounds
  * Always the same for the same files, so that a race over the network agrees. */
 #define _CRT_SECURE_NO_WARNINGS
@@ -23,7 +23,7 @@
 #include <string.h>
 
 #define SCALE (1.0 / 12)                                 /* an N1 unit is about 8.3 mm, an N2 unit about 10 cm */
-enum { SIDES = 10, MAXPAINT = 8, MAXTOK = 24, MAXSEC = 16, MAXCORNER = 10 };
+enum { SIDES = 10, MAXPAINT = 32, MAXTOK = 32, MAXSEC = 16, MAXCORNER = 10 };      /* paints: n2d_car holds 32 */
 
 typedef struct {
     const char *dir, *code, *title;                      /* folder below Autos, the text's code and name */
@@ -227,7 +227,7 @@ static int measure(const n1car *c, carfile *f, geometry *g)
     return 1;
 }
 
-/* ---- the paints: the pictures of TXPAGES\<car>, but the wheel sprites, in the order of their names ---- */
+/* ---- the paints: all pictures of TXPAGES\<car> but the wheel sprites, in the order of their names ---- */
 static int by_name(const void *a, const void *b) { return _stricmp((const char *)a, (const char *)b); }
 
 static int paints(const n1car *c, char name[][12])

@@ -481,7 +481,7 @@ static int car_load(const char *code, n2d_car *c)
             while (*f == ' ' || *f == '"' || *f == '\t')
                 f++;
             f[strcspn(f, " \"\t")] = 0;
-            if (key == 2 && i < 16 && *f)
+            if (key == 2 && i < (int)(sizeof c->paint / sizeof *c->paint) && *f)
                 snprintf(c->paint[c->npaints++].name, 33, "%s", f);
             if (key == 4 && !i)
                 c->klass = atoi(f);
