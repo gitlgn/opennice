@@ -228,7 +228,7 @@ static int g_speaker, g_around, g_call;                  /* the track's sounds a
 static int g_boost = -1;
 static float g_boost_loud;
 static double g_heard;                                   /* recordings: time of the last frame */
-static int g_channel[32], g_inside;                      /* voices of the recording's channels, + 1 */
+static int g_channel[32], g_channel_sound[32], g_inside; /* voices of the recording's channels, + 1, and what they play */
 
 int n2_load_sample(const char *path, int always)
 {
@@ -1105,6 +1105,17 @@ void race_listen(void)
 }
 
 void race_watch(int c) { n2_put_u32(0x4af498, (uint32_t)c); }
+static void stop(uint32_t a);
+void race_quiet(void)                                    /* own: the live race's loops (items that hum on 0x740..0x754, tyres) would go on into the replay */
+{
+    int c, k;
+    for (c = 0; n2_base && !g_error && c < n2_i32(CAR_COUNT); c++)
+        for (k = 0x738; k <= 0x754; k += 4)
+            stop(car(c) + (uint32_t)k);
+    for (k = 0; k < 32; k++)
+        if (g_channel[k])
+            audio_stop(g_channel[k] - 1), g_channel[k] = 0;
+}
 int race_people_left(void)
 {
     int c, n = 0;
@@ -1188,8 +1199,10 @@ static void play_recording(const n2d_replay *r, double frame, int follow, int in
     }
     for (k = 0; k < 32; k++) {
         const n2d_noise *e = state[k] < 0 ? NULL : &r->noise[state[k]];
+        if (e && g_channel[k] && g_channel_sound[k] != e->sound)      /* the voice went on to another sound, the end of the first was not seen */
+            audio_stop(g_channel[k] - 1), g_channel[k] = 0;
         if (e && !g_channel[k] && e->sound < g_nhandle) {
-            g_channel[k] = audio_play(g_handle[e->sound], 1, AUDIO_PLACED, 1) + 1;
+            g_channel[k] = audio_play(g_handle[e->sound], 1, AUDIO_PLACED, 1) + 1, g_channel_sound[k] = e->sound;
             audio_range(g_channel[k] - 1, 60);
         } else if (!e && g_channel[k])
             audio_stop(g_channel[k] - 1), g_channel[k] = 0;

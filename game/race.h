@@ -66,6 +66,7 @@ void race_heard(int step);               /* before steps are computed again: sou
 void race_mute(int on);                  /* steps that are made up for are not heard */
 void race_listen(void);                  /* after it: the sounds that go on, once a tick */
 void race_watch(int car);                /* whose sounds and messages */
+void race_quiet(void);                   /* the race is over: the cars' lasting sounds end (items that hum, tyres) */
 int race_people_left(void);              /* persons who still race: neither through nor out */
 int race_people(void);                   /* who still drives by hand */
 void race_eye(int seat, int car, float *height, float *forward);   /* where the camera on the bonnet sits */

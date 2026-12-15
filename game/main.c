@@ -2976,6 +2976,7 @@ static void results(void)
         g_time_up = 0;
         lan_end_race(), lan_over();
     }
+    race_quiet();
     g_live = 0, g_frame = 0, g_view = VIEW_CHASE;
     memset(g_behind, 0, sizeof g_behind);
     g_menu = 1, menu_open(SCREEN_RESULT);
