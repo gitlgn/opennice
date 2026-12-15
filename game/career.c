@@ -886,17 +886,6 @@ int career_arm(int n)
     return 1;
 }
 
-int career_disarm(int n)
-{
-    career_item t;
-    if (!g_car_game.item[n] || !career_goods(n, &t))
-        return 0;
-    g_car_game.money += (int)(t.price * 0.6), g_car_game.item[n] = 0;      /* as for cars */
-    book(BOOK_ARMS_SOLD, (int)(t.price * 0.6), t.name);
-    career_save();
-    return 1;
-}
-
 void career_rival_arms(short load[22])                   /* 0x4a0a60: four for everybody, four by lot, all loaded */
 {
     static const int fixed[4] = {9, 5, 6, 8};

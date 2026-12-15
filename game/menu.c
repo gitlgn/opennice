@@ -1079,13 +1079,12 @@ static void shop_rows(void)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
-static int g_drop;
-static void arms_rows(void)
+static void arms_rows(void)                               /* no sale of weapons: the shop of n2_std has none */
 {
-    static char name[22][40], help[22][130], own[64];
+    static char name[22][40], help[22][130];
     career_item t;
-    char a[16], b[16];
-    int i, n = career_armed(), k = 0, pick = -1, has, cost;
+    char a[16];
+    int i, n = career_armed(), has, cost;
     money_row();
     for (i = 0; i < 22; i++) {
         if (!career_goods(i, &t))
@@ -1104,17 +1103,6 @@ static void arms_rows(void)
             snprintf(g_row[g_nrow - 1].shown, 64, T("yours, %d of %d", "deins, %d von %d"), has - 1, t.full);
         }
         g_row[g_nrow - 1].does = has > 0;
-    }
-    g_drop = n && g_drop >= n ? n - 1 : g_drop;
-    for (i = 0; i < 22; i++)
-        if (g_car_game.item[i] && k++ == g_drop)
-            pick = i;
-    if (pick >= 0 && career_goods(pick, &t)) {
-        snprintf(own, sizeof own, "%.40s", t.name);
-        snprintf(value(T("To sell", "Abgeben"), &g_drop, 0, n - 1, 1, MENU_LIST, T("Choose one of yours", "Eine von deinen w\xe4hlen"))->shown, 64, "%s", own);
-        go(T("Sell it", "Verkaufen"), DO_DROP, T("Enter sells it at once", "Enter verkauft es sofort"));
-        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(b, (int)(t.price * 0.6)));
-        g_talk[g_nrow - 1] = pick;
     }
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
@@ -1400,8 +1388,6 @@ static void career_do(int what)
         career_sell(g_car_game.use[3]);
     else if (what >= DO_ITEM)
         career_arm(what - DO_ITEM);
-    else if (what == DO_DROP)
-        career_disarm(g_talk[g_at]);
     else if (what == DO_SIGN)
         career_sign(g_offer);
     else if (at >= 0)

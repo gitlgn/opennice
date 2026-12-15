@@ -85,7 +85,6 @@ int  career_goods(int item, career_item *t);             /* 0 = is not sold; ite
 int  career_armed(void);                                 /* how many the player has, at most 8 */
 int  career_load_cost(int item);                         /* what filling it up costs */
 int  career_arm(int item);                               /* buys it loaded, or fills it up as far as the money goes */
-int  career_disarm(int item);                            /* sells it */
 void career_rival_arms(short load[22]);
 int  career_sponsors(void);
 void career_offer(int sponsor, career_sponsor *s);       /* amounts for the class that is looked at */

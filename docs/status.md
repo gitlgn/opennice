@@ -103,7 +103,7 @@ Collected for the release notes; every package adds its own.
 | Career: numbers | | own ones where the original's are not traced: how opponents follow the player, the sponsor's factor for Bonsai cars, when the contract bonus is due |
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
 | Career: knock-out | | the season ends at once when the player is out |
-| Career: weapons | only for cars of class 9; their weight counts | for every car; no weight; they sell for 60 % |
+| Career: weapons | only for cars of class 9; their weight is only shown; no sale | for every car; no sale |
 | Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: used cars | new and used offers come and go; how many of a model by rules not yet read in full | new cars always there; used ones as in the original (damage, kilometres, price, 8 races), how many by own rule from the rarity ([career.md](career.md#unlocking)) |

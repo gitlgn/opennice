@@ -115,8 +115,8 @@ load +0x150). The computer drivers get four fixed ones (tyre repair, mines, rock
 
 opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car; a new one comes loaded, what is fired is gone until it is
 bought again. Their weight (`Gewicht`) is only shown, as in the original (the shop adds it up for the text `TuneGesGewicht`, 0x4f49cc; the car's
-+0x108 beside `AutoGewicht` +0x104 is the money put into tuning, 0x48eba5, not a weight). Own: they sell for 60 %; no sale of weapons was found in the shop of
-n2_std (FTuneZusatz, AbstimmZS).
++0x108 beside `AutoGewicht` +0x104 is the money put into tuning, 0x48eba5, not a weight). They cannot be sold, as in n2_std,
+whose shop (FTuneZusatz, AbstimmZS) has no sale of weapons.
 
 ## Fox hunting
 
