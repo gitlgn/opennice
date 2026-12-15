@@ -2706,6 +2706,8 @@ static int start_race(void)
         o.alone = 1, g_hunt_end = 0;
         log_line("fox hunting, the player is %s", g_hunt == 1 ? "the fox" : "a hunter");
     }
+    if (g_event >= 4 && (o.hunt || o.death))             /* career: as n2_std, the engine drives these modes at 100 % (0x46d254) */
+        o.strength = 100;
     o.laps = ALONE ? g_set.triallaps : menu_laps();
     if (g_lan.phase == LAN_LOBBY && g_lan.host) {        /* goes to everybody; lan_load brings it back */
         int kind, fox, races;

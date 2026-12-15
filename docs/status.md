@@ -95,7 +95,7 @@ Collected for the release notes; every package adds its own.
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |
 | Career opponents | dynamic difficulty: a strength per class, only clamped to the league | the same; switch "Adapt in the career" (off by default) also moves it after each race: first +10, 2 and 3 +4, 6 to 8 -8 % of the league's span |
-| Opponents | one strength per class; 100 % in a fox hunt and a death match | one setting for all classes, there too |
+| Opponents | one strength per class; 100 % in a fox hunt and a death match | quick race: one setting for all classes, there too (the career keeps 100 %) |
 | Conditions | day, night, rain, snow | also fog, evening, morning, rainy night |
 | Replays | `.rpy` | reads those, writes a format of its own |
 | Career: season | calendar | race by race; special races as an offer after every second race |

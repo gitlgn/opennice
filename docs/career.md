@@ -83,10 +83,12 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 A kind of championship (data field `KnockOut`, names like "Knock Out - Modus", also with weapons and "3x"). After a race the driver on place 8 - races driven is marked as out
 (standings entry +0xd0, n2_std 0x4687b9..0x468874); out drivers are left out of the next field. With the flag 0x65902a, which only a single player
 game sets (0x4d3638, 0x4d3e75; cleared for several players, 0x4d68e6), the number of races is divided by three; presumably because the three classes take turns. When the player
-himself is out, `KnockOutKO` = "Aus" opens the dialog `KOGameOver` (0x47c2f6..0x47c371).
+himself is out, `KnockOutKO` = "Aus": the remaining races of the season are run without him (0x4ba9d1..0x4bab4e: results 0x4651b0, next race 0x465290), then the
+dialog `KOGameOver` (0x4bac2e, 0x47c2f6..0x47c371); the season ends as any other.
 
 opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
-(1 + .. + n). Own: the season ends at once when the player is out and his place decides about the league as in a points season (1 to 3 up); a new season follows.
+(1 + .. + n). When the player is out the season ends at once and his place decides about the league as in a points season (1 to 3 up); a new season follows. The original runs
+the remaining races without him first; for him that changes nothing, as an out driver's place is fixed.
 
 ## Death match
 
@@ -94,8 +96,8 @@ Engine mode 4, kind of race 5. Laps do not count; a wrecked car is out (flag 0x2
 from 8 s after the start, in all other races from 15 s. The computer drivers choose a victim by the damage it has (0x41fad8, 0x42a0c8). Pot `DMRENNPRAEMIEFKZ9` (90000), not multiplied
 by the laps. The original gives weapons only to the six cars of class 9, which are meant to be hired for such races (`readmetp.txt`).
 
-opeNice2: as kind of race in the quick race, with any car and all 19 weapons; in the career among the special races with a lent car of class 9 that is armed like the others. Own: the
-strength setting counts here, too (the engine drives at 100 %).
+opeNice2: as kind of race in the quick race, with any car and all 19 weapons; in the career among the special races with a lent car of class 9 that is armed like the others. In the
+career the opponents drive at 100 % as in the original (engine 0x46d254 for modes other than 0); own, in the quick race only: the strength setting counts.
 
 ## Race series
 
@@ -112,7 +114,9 @@ In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x
 load +0x150). The computer drivers get four fixed ones (tyre repair, mines, rockets, grenades) and four by lot from those with `VerwendetvonGegner`, all loaded (0x4a0a60).
 
 opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car; a new one comes loaded, what is fired is gone until it is
-bought again. Own: they sell for 60 %, their weight does not count.
+bought again. Their weight (`Gewicht`) is only shown, as in the original (the shop adds it up for the text `TuneGesGewicht`, 0x4f49cc; the car's
++0x108 beside `AutoGewicht` +0x104 is the money put into tuning, 0x48eba5, not a weight). Own: they sell for 60 %; no sale of weapons was found in the shop of
+n2_std (FTuneZusatz, AbstimmZS).
 
 ## Fox hunting
 
@@ -120,8 +124,8 @@ Engine mode 5 (n2_arc has it, only n2_std's menus offer it). The car on grid pos
 fox is not the first its own clock runs (car +0x48, back to 0 with the lead); at 30 s it is taken out of the race and the race ends (0x4270a5). The fox wins when it finishes as the first
 (0x4237a8). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
 
-opeNice2: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. Own: the opponents' strength setting counts (the engine drives
-at 100 % in this mode); a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; the Shoot Out has the pot `FHRENNPRAEMIEFKZ9` for all classes (race kind 4, 0x488c06).
+opeNice2: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. In the career the opponents drive at 100 % as in the
+original; own, in the quick race only: the strength setting counts; a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; the Shoot Out has the pot `FHRENNPRAEMIEFKZ9` for all classes (race kind 4, 0x488c06).
 
 ## Drivers
 
