@@ -30,7 +30,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Horn | | yes |
 | Pit stop: tyres, fuel, repair | | engine; nothing to set |
 | Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents are not drawn |
-| Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; bought one by one in the career |
+| Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; bought one by one in the career; in a quick race and over LAN off, all, or eight chosen (own) |
 | Force feedback | | gamepads shake (strength in the menu); no wheels, no pull on the steering |
 
 ## Race options

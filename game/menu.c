@@ -40,7 +40,7 @@ static char g_file[300];
 static const struct { const char *name; int *value, min, max; } setting[] = {
     {"track", &g_set.track, 0, 999}, {"car", &g_set.car, 0, 999}, {"paint", &g_set.paint, 0, 15}, {"weather", &g_set.weather, 0, 7},
     {"laps", &g_set.laps, 1, 24}, {"opponents", &g_set.opponents, 0, 7}, {"strength", &g_set.strength, 20, 120},
-    {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 1}, {"hunt", &g_set.hunt, 0, 3}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
+    {"damage", &g_set.damage, 0, 1}, {"items", &g_set.items, 0, 2}, {"arms1", &g_set.arms[0], 0, 22}, {"arms2", &g_set.arms[1], 0, 22}, {"arms3", &g_set.arms[2], 0, 22}, {"arms4", &g_set.arms[3], 0, 22}, {"arms5", &g_set.arms[4], 0, 22}, {"arms6", &g_set.arms[5], 0, 22}, {"arms7", &g_set.arms[6], 0, 22}, {"arms8", &g_set.arms[7], 0, 22}, {"hunt", &g_set.hunt, 0, 3}, {"fullscreen", &g_set.full, 0, 1}, {"scale", &g_set.scale, 2, 16},
     {"antialiasing", &g_set.aa, 0, 3}, {"vsync", &g_set.vsync, 0, 1}, {"fps", &g_set.fps, 0, 1}, {"menuvolume", &g_set.sounds, 0, 100},
     {"german", &g_set.german, 0, 1}, {"manualgears", &g_set.manual, 0, 1},
     {"effects", &g_set.effects, 0, 100}, {"othercars", &g_set.others, 0, 100}, {"tracksounds", &g_set.track_sounds, 0, 100},
@@ -557,6 +557,7 @@ static const char *title_of(int s)
     case SCREEN_SHOP: return T("Workshop", "Werkstatt");
     case SCREEN_DEALER: return T("Car dealer", "Autohaus");
     case SCREEN_ARMS: return T("Weapons", "Waffen");
+    case SCREEN_PICK: return T("Your weapons", "Deine Waffen");
     case SCREEN_SERIES: return T("Race series", "Rennserie");
     case SCREEN_SPONSOR: return "Sponsor";
     case SCREEN_HUNT: return career_hunt() > 1 ? "Shoot Out - Fox Hunting" : "Fox Hunting";
@@ -1078,6 +1079,27 @@ static void shop_rows(void)
 }
 
 static int g_edit_set;                                   /* the set shown on the weapons' screen */
+static void pick_rows(void)                              /* own: the eight weapons of a race (option "eight chosen") */
+{
+    static int was[8];
+    static char label[8][24];
+    career_item t;
+    int k;
+    for (k = 0; k < 8; k++) {
+        int *a = &g_set.arms[k], step = *a < was[k] ? -1 : 1, i, taken = 1;
+        while (*a > 0 && taken) {                        /* numbers without a weapon and those chosen already are passed over the way it was going */
+            for (i = 0, taken = !career_goods(*a - 1, &t); i < 8 && !taken; i++)
+                taken = i != k && g_set.arms[i] == *a;
+            if (taken)
+                *a = *a + step > 22 ? 0 : *a + step;
+        }
+        was[k] = *a;
+        snprintf(label[k], sizeof label[k], T("Weapon %d", "Waffe %d"), k + 1);
+        snprintf(value(label[k], a, 0, 22, 1, MENU_LIST, T("Left and right: the next one; it comes fully loaded", "Links und rechts: die n\xe4" "chste; sie kommt voll geladen"))->shown, 64, "%.40s",
+                 *a && career_goods(*a - 1, &t) ? t.name : "-");
+    }
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
 static void arms_rows(void)                               /* no sale of weapons: the shop of n2_std has none */
 {
     static char name[22][40], help[22][130];
@@ -1602,6 +1624,8 @@ static void lobby(void)
         value(T("Computer drivers", "Computergegner"), &g_set.opponents, 0, RACE_CARS - n, 1, 0, T("They take the free places", "Sie nehmen die freien Pl\xe4tze"));
         go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Opponents, damage, weapons, nitro, driving physics", "Gegner, Schaden, Waffen, Nitro, Fahrphysik"));
     } else {
+        if (g_lan.choice.items == 2 && g_lan.choice.kind != 2)
+            go(T("Choose the weapons", "Waffen w\xe4hlen"), SCREEN_PICK, T("The host lets everybody pick eight", "Der Host l\xe4sst jeden acht w\xe4hlen"));
         const char *t = lan_track(g_lan.choice.dir, g_lan.choice.level);
         start(g_lan.seat[g_lan.me].ready ? T("Ready: waiting for the host", "Bereit: warte auf den Start") : T("I am ready", "Ich bin bereit"), GO_DO + MENU_READY, T("The host starts when all are ready", "Der Veranstalter startet, wenn alle bereit sind"), "");
         if (g_ncars) {
@@ -1646,6 +1670,7 @@ void menu_lan_step(void)
         snprintf(s->car, sizeof s->car, "%s", g_cars[g_set.car].dir), s->paint = menu_paint(g_set.car, g_set.paint);
     snprintf(s->name, sizeof s->name, "%.15s", menu_lan_name());
     s->gears = g_set.manual, s->pedals = !g_set.brakeback;
+    memcpy(s->arms, g_set.arms, sizeof s->arms);
     if (g_lan.host) {
         lan_choice *o = &g_lan.choice;
         snprintf(o->dir, sizeof o->dir, "%s", g_levels[g_set.track].dir), snprintf(o->level, sizeof o->level, "%s", g_levels[g_set.track].level);
@@ -1828,14 +1853,19 @@ static void build(void)
             info(T("Career: Premium, Classic, Bonsai, others", "Karriere: Premium, Classic, Bonsai, andere"), "");
             snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %%", g_car_game.str[0], g_car_game.str[1], g_car_game.str[2], g_car_game.str[3]);
         }
-        onoff(T("Repairs after a race paid", "Reparatur nach dem Rennen bezahlt"), &g_set.paid_repair, 0, T("The original repairs your car after each race: free if you could pay, charged if you could not. Switched on: paid, and only if the money is enough", "Das Original repariert dein Auto nach jedem Rennen: gratis, wenn du zahlen k\xf6nntest, verrechnet, wenn nicht. Eingeschaltet: bezahlt, und nur wenn das Geld reicht"));
+        onoff(T("Paid repairs", "Reparatur bezahlt"), &g_set.paid_repair, 0, T("The original repairs your car after each race: free if you could pay, charged if you could not. Switched on: paid, and only if the money is enough", "Das Original repariert dein Auto nach jedem Rennen: gratis, wenn du zahlen k\xf6nntest, verrechnet, wenn nicht. Eingeschaltet: bezahlt, und nur wenn das Geld reicht"));
         onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Not in the original: the opponents of a class get faster after good races and slower after bad ones, within the league's limits", "Nicht im Original: Die Gegner einer Klasse werden nach guten Rennen schneller, nach schlechten langsamer, in den Grenzen der Liga"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
         if (in_arcade())
             info(T("Weapons", "Waffen"), T("only with cars of class 9", "nur mit Autos der Klasse 9"));
         else
-            onoff(T("Weapons", "Waffen"), &g_set.items, 0, T("From 15 seconds after the start, for all cars", "Ab 15 Sekunden nach dem Start, f\xfcr alle Autos"));
+        {
+            static const char *const en[3] = {"off", "all", "eight chosen"}, *const de[3] = {"aus", "alle", "acht gew\xe4hlt"};
+            snprintf(value(T("Weapons", "Waffen"), &g_set.items, 0, 2, 1, MENU_LIST, T("From 15 seconds after the start. All: every car has every weapon. Eight chosen: you pick eight, the computer drivers get four fixed and four by lot", "Ab 15 Sekunden nach dem Start. Alle: jedes Auto hat jede Waffe. Acht gew\xe4hlt: du w\xe4hlst acht, die Computerfahrer bekommen vier feste und vier ausgeloste"))->shown, 64, "%s", T(en, de)[g_set.items]);
+            if (g_set.items == 2)
+                go(T("Choose the weapons", "Waffen w\xe4hlen"), SCREEN_PICK, T("The eight that come along, fully loaded", "Die acht, die mitfahren, voll geladen"));
+        }
         onoff("Nitro", &g_set.nitro, 0, T("For all cars; three times the power while N or Shift is held, but the engine gets hot", "F\xfcr alle Autos; dreifache Kraft, solange N oder Umschalt gehalten wird, aber der Motor wird hei\xdf"));
         onoff(T("Solid trees", "Feste B\xe4ume"), &g_set.trees, 0, T("Off: cars drive through trees, as the original does by default", "Aus: Autos fahren durch B\xe4ume hindurch, wie im Original voreingestellt"));
         snprintf(value(T("Race length", "Rennl\xe4nge"), &g_set.bykm, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.bykm ? T("in kilometres", "in Kilometern") : T("in laps", "in Runden"));
@@ -1874,6 +1904,7 @@ static void build(void)
     case SCREEN_SHOP: shop_rows(); break;
     case SCREEN_DEALER: dealer_rows(); break;
     case SCREEN_ARMS: arms_rows(); break;
+    case SCREEN_PICK: pick_rows(); break;
     case SCREEN_SERIES: series_rows(); break;
     case SCREEN_SPONSOR: sponsor_rows(); break;
     case SCREEN_SEASON: season_rows(); break;
@@ -2528,6 +2559,22 @@ static void arms_panel(void)                             /* own form of ZSABSTIM
         }
 }
 
+static void pick_panel(void)                             /* the eight chosen as symbols */
+{
+    static const float all[4] = {0, 0, 1, 1}, full[4] = {1, 1, 1, 1};
+    const float iw = 44, ih = 30, gap = 4, wide = 8 * (iw + gap) + 12, x = g_wide - wide - 14 - (g_wide - 960) * 0.25f, y = 122;
+    int k, tx;
+    box(x - 3, y + 22, wide, ih + 10, -1, 0.03f, 0.05f, 0.1f, 0.85f);
+    for (k = 0; k < 8; k++) {
+        float px = x + 3 + k * (iw + gap), py = y + 27;
+        if (g_at == k)
+            box(px - 2, py - 2, iw + 4, ih + 4, -1, cyan[0], cyan[1], cyan[2], 0.9f);
+        box(px, py, iw, ih, -1, 0.12f, 0.13f, 0.16f, 1);
+        if (g_set.arms[k] && (tx = arms_icon(g_set.arms[k] - 1)) >= 0)
+            box4(px, py, iw, ih, all, tx, full, full);
+    }
+}
+
 static void card(void)                                   /* the car's values of AutoDB as bars, right of the list */
 {
     const char *car = g_cars[g_set.car].dir;
@@ -2666,6 +2713,8 @@ void menu_draw(int w, int h)
         card();
     if (g_screen == SCREEN_ARMS && g_car_game.on)
         arms_panel();
+    if (g_screen == SCREEN_PICK)
+        pick_panel();
     if (g_screen == SCREEN_CARNEW)
         figure(g_new_driver);
     if (g_screen == SCREEN_CAREER && !menu_shows_car())

@@ -14,7 +14,7 @@
 #include "rollback.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
-#define LAN_PROTO 5
+#define LAN_PROTO 6
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };
@@ -30,6 +30,7 @@ typedef struct {
     int here, ready, silent;             /* silent: seconds since the last message */
     char name[LAN_NAME + 2], car[12];
     int paint, gears, pedals;            /* changes gears by hand, brake without reverse */
+    int arms[8];                         /* the weapons chosen when choice.items is 2 (item + 1) */
     int missing;                         /* bits: 1 this player lacks the track, 2 << c the car of seat c */
     int loaded;                          /* the number of the race it has loaded */
     race_files files;

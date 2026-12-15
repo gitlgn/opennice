@@ -219,7 +219,7 @@ static void put_choice(block *m, const lan_choice *c)
 {
     ws(m, c->dir, 12), ws(m, c->level, 12), w(m, c->reverse, 1), w(m, c->weather, 1), w(m, c->laps, 1), w(m, c->opponents, 1), w(m, c->strength, 2);
     w(m, c->items | c->damage << 1 | c->nitro << 2 | c->trees << 3 | c->wait << 4 | c->funny << 5, 1), w(m, c->gravity, 2), w(m, c->grip, 2), w(m, c->field, 1);
-    w(m, c->kind, 1), w(m, c->fox, 1), w(m, c->races, 1);
+    w(m, c->kind, 1), w(m, c->fox, 1), w(m, c->races, 1), w(m, c->items, 1);
 }
 static void get_choice(block *m, lan_choice *c)
 {
@@ -228,17 +228,22 @@ static void get_choice(block *m, lan_choice *c)
     c->opponents = within(m, 1, 0, 7), c->strength = within(m, 2, 0, 120), bits = within(m, 1, 0, 63);
     c->items = bits & 1, c->damage = bits >> 1 & 1, c->nitro = bits >> 2 & 1, c->trees = bits >> 3 & 1, c->wait = bits >> 4 & 1, c->funny = bits >> 5;
     c->gravity = none_or(m, 2, 100, 300), c->grip = none_or(m, 2, 20, 100), c->field = within(m, 1, 0, 2);
-    c->kind = within(m, 1, 0, 2), c->fox = within(m, 1, 0, RACE_CARS), c->races = within(m, 1, 0, 20);
+    c->kind = within(m, 1, 0, 2), c->fox = within(m, 1, 0, RACE_CARS), c->races = within(m, 1, 0, 20), c->items = within(m, 1, 0, 2);
 }
 static void put_seat(block *m, const lan_seat *s)
 {
+    int k;
     ws(m, s->name, LAN_NAME), ws(m, s->car, 12), w(m, s->paint, 1), w(m, s->ready | s->gears << 1 | s->pedals << 2, 1), w(m, s->missing, 2), w(m, s->loaded, 2);
+    for (k = 0; k < 8; k++)
+        w(m, s->arms[k], 1);
 }
 static void get_seat(block *m, lan_seat *s)
 {
     int bits;
     rs(m, s->name, LAN_NAME, 0), rs(m, s->car, 12, 1), s->paint = within(m, 1, 0, 255), bits = within(m, 1, 0, 7), s->missing = within(m, 2, 0, 0x1ff), s->loaded = within(m, 2, 0, 0xffff);
     s->ready = bits & 1, s->gears = bits >> 1 & 1, s->pedals = bits >> 2;
+    for (bits = 0; bits < 8; bits++)
+        s->arms[bits] = within(m, 1, 0, 22);
 }
 static void put_race(block *m, const race_options *o)
 {
@@ -248,6 +253,9 @@ static void put_race(block *m, const race_options *o)
     w(m, o->gravity, 2), w(m, o->grip, 2), w(m, o->seed, 4), w(m, o->hunt ? 1 : o->death ? 2 : 0, 1);
     for (c = 0; c < o->ncars; c++)
         ws(m, o->car[c].car, 12), w(m, o->car[c].paint, 1), w(m, o->grid[c], 1), w(m, o->gears_by_hand[c] | o->pedals_apart[c] << 1, 1), ws(m, o->name[c], LAN_NAME);
+    w(m, o->armed, 1);
+    for (c = 0; c < o->ncars * 22 && o->armed; c++)      /* who has which: the host has drawn them */
+        w(m, o->load[c / 22][c % 22] + 1, 2);
 }
 static void get_race(block *m, race_options *o)
 {
@@ -267,6 +275,9 @@ static void get_race(block *m, race_options *o)
     }
     if (grids != (2 << o->ncars) - 2)                    /* every place once */
         m->bad = 1;
+    o->armed = within(m, 1, 0, 1);
+    for (c = 0; c < o->ncars * 22 && o->armed; c++)
+        o->load[c / 22][c % 22] = (short)(within(m, 2, 0, 1000) - 1);
 }
 
 /* ---- the host ---- */

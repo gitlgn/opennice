@@ -2363,6 +2363,17 @@ static double seconds(void)
 
 static void lan_end_race(void) { roll_close(g_roll), g_roll = NULL; }
 
+static void chosen_arms(short load[22], const int arms[8])     /* own: the weapons a player chose, full */
+{
+    career_item t;
+    int i;
+    for (i = 0; i < 22; i++)
+        load[i] = -1;
+    for (i = 0; i < 8; i++)
+        if (arms[i] > 0 && arms[i] <= 22 && career_goods(arms[i] - 1, &t))
+            load[arms[i] - 1] = (short)t.full;
+}
+
 static void lan_seats(race_options *o, int klass, int same)        /* host: seats become cars, the computer gets the free ones */
 {
     int c, i, n = 0, last = 0, human = 0, place[RACE_CARS], tries;
@@ -2608,7 +2619,7 @@ static int start_race(void)
     if (g_set.random && (g_event < 3 || g_event == 6))
         g_set.weather = rand() % WEATHERS;
     snprintf(o.track, sizeof o.track, "%s", l->dir), snprintf(o.level, sizeof o.level, "%s", l->level);
-    o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items;
+    o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items != 0;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     o.reversed = g_set.reverse & 1, o.mirrored = g_set.reverse >> 1, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
     o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip;
@@ -2686,6 +2697,11 @@ static int start_race(void)
         g_lap_points = g_lap_seen = 0;
         log_line("career: special race of class %d", klass);
     }
+    if (g_event == 0 && g_set.items == 2 && o.items) {   /* own: the eight chosen, the computer as in the career (0x4a0a60) */
+        for (k = 1, o.armed = 1; k < RACE_CARS; k++)
+            career_rival_arms(o.load[k]);
+        chosen_arms(o.load[0], g_set.arms);
+    }
     if (o.items && g_event >= 4) {                       /* what was bought, not everything */
         for (k = 1, o.armed = 1; k < o.ncars; k++)
             career_rival_arms(o.load[k]);
@@ -2720,6 +2736,11 @@ static int start_race(void)
             o.damage = o.items = 1;
         o.alone |= kind != 0;
         lan_seats(&o, klass, same);
+        for (k = 0, o.armed = !o.death && g_set.items == 2 && o.items; k < o.ncars && o.armed; k++)
+            if (g_lan.seat[k].here)
+                chosen_arms(o.load[k], g_lan.seat[k].arms);
+            else
+                career_rival_arms(o.load[k]);
         g_lan.choice.weather = g_set.weather;
         return lan_start(&o);
     }
