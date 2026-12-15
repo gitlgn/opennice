@@ -92,8 +92,12 @@ there anyway.
 
 Also found, without a way to it: the table `SV` of `nice_2.dat` has a column `WertbeiCheat` (starting money 800 000 instead of 200 000, sponsors'
 factors 50 and 100 instead of 8 and 16), but neither `n2_std.exe` nor `nice_2.dat` names that column anywhere else; `n2_std` only shows the line
-"CHEATS: NOT HERE MY FRIEND". Other words that are told about this game (NALICE, LIKEPAMELA, LISELOTTE, CLEMENTINE, MCCOY) are in none of these
-files, neither as text nor backwards, nor in the readmes or the archived Synetic site; they may belong to another version and are not built.
+"CHEATS: NOT HERE MY FRIEND". The career front end of `n2_std` has more words, which are not stored as text: each is a small state machine that
+compares one lower-case letter after the other (0x51ff90 .. 0x5206xx, state in 0x65f560 .. 0x65f57c), fed by the character messages of one screen each:
+CARINFO (dealer, 0x4beec2), CLEMENTINE (sign-on, 0x4bd151: opens the league switch that otherwise comes only after "master of all classes"),
+HILDEGARD (0x4beb66: +250 000 $ for the player), LISELOTTE (workshop 0x4ee381: all parts at level 5 and nitro, free, 0x5320e0; also in the set-up
+0x4f32f3), ARMANDA (choice of a new championship, 0x499da0: each class one league higher, at most 4), LIKEPAMELA (main menu 0x4ec5cb: the same full set as
+LISELOTTE) and MCCOY (game options, 0x51af7d: the four difficulty sliders). NALICE is in none of the files. opeNice2 does not have these yet.
 
 opeNice2 (`game/cheat.c`): the same buffer and words, but a word typed again switches its cheat off, and keys held down do not count twice. A note at
 the top right says what happened; the log names every word. Cheats only work in races on one computer: in a LAN game they are ignored, so the race
