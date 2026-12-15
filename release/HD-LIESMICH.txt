@@ -1,0 +1,35 @@
+opeNice2 HD-Zusatz
+==================
+
+Mit diesem Zusatz vergroessert opeNice2 alle Bilder (Texturen) des Spiels auf deinem
+Computer viermal mit dem KI-Modell 4x-HDCube. Die Bilder entstehen nur bei dir,
+aus deiner eigenen Installation; verteilt wird nichts davon.
+
+
+Installation
+------------
+1. Den Ordner "hdtool" aus diesem ZIP in den Ordner von opeNice2 legen, also neben
+   opennice2.exe (dort entsteht spaeter auch der Ordner "hd").
+2. opeNice2 starten: Einstellungen > Bild > "HD-Texturen erstellen".
+3. Der erste Lauf rechnet alle rund 850 Bilder: je nach Grafikkarte etwa eine halbe
+   Stunde bis einige Stunden. Er laeuft auch weiter, waehrend du faehrst; Enter auf
+   derselben Zeile haelt ihn an, Fertiges bleibt, ein neuer Lauf macht nur, was fehlt.
+4. Danach "HD-Texturen" einschalten. Es wirkt ab der naechsten Strecke.
+
+Noetig: eine Grafikkarte mit Vulkan (jede aktuelle von AMD, Nvidia oder Intel) und
+etwa 3 GB freier Platz fuer den Ordner "hd".
+
+
+Was darin ist
+-------------
+hdtool\realesrgan-ncnn-vulkan.exe, vcomp140.dll, realesrgan-x4plus.param
+    aus Real-ESRGAN-ncnn-vulkan v0.2.5.0 von Xintao Wang, unveraendert
+    (MIT-Lizenz, LICENSE-Real-ESRGAN-ncnn-vulkan.txt)
+    https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
+hdtool\4x_HDCube_200k.pth
+    das Modell 4x-HDCube von Venomalia, unveraendert
+    (HDcube Model License, LICENSE-HDCube.txt)
+    https://github.com/Venomalia/HDcube
+
+Wer lieber selbst laedt: dieselben vier Dateien von den beiden Seiten oben in einen
+Ordner "hdtool" neben opennice2.exe legen.

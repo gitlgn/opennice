@@ -3877,6 +3877,10 @@ static int start_fails(const char *both)                 /* "English|Deutsch": a
 static int ask_game(char *dir)                           /* first start: where is the original game? */
 {
     int first = !is_game(dir);
+    DWORD len = MAX_PATH;
+    if (first && RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1238184378", "path", RRF_RT_REG_SZ, NULL, dir, &len) == ERROR_SUCCESS
+        && is_game(dir))                                 /* own: the game of GOG.com is found without asking */
+        log_line("start: the game of GOG.com in %s", dir);
     while (!is_game(dir)) {
         BROWSEINFOA b = {0};
         LPITEMIDLIST id;

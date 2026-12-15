@@ -4,9 +4,43 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: playable, not released.** `opennice2.exe` (Windows, Direct3D 11) has quick races, training, time attack
-with ghosts, the arcade game, a career, fox hunting and replays, with the original's physics and computer drivers.
+**Status: version 1.0.0.** `opennice2.exe` (Windows, Direct3D 11) has quick races, training, time attack
+with ghosts, the arcade game, a career, fox hunting, LAN games and replays, with the original's physics and computer drivers.
 Done, begun, open and the differences from the original: **[docs/status.md](docs/status.md)**.
+
+## Download and play
+
+1. **Get the original game.** opeNice2 contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English
+   (*BreakNeck*), as sold DRM-free by GOG: **[gog.com/en/game/nice_2](https://www.gog.com/en/game/nice_2)**.
+   Install it as usual.
+2. **Download `opeNice2-1.0.0.zip`** from the [releases](../../releases), unpack it to a folder you can write to
+   (for example `Documents\opeNice2`, not `C:\Program Files`) and start `opennice2.exe`. That is all: a GOG installation
+   is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
+   Windows may warn because the program is not signed: "More info" > "Run anyway".
+
+Optional:
+
+* **Cars of the 1998 demo.** The demo of April 1998 has two cars the final game lacks and the original names and paints
+  of 19 others. It is kept by the Internet Archive: **[archive.org/details/nice-2-demo](https://archive.org/details/nice-2-demo)**
+  ([the ISO](https://archive.org/download/nice-2-demo/NICE2%20Demo.iso), 24 MB). Settings > "Add demo cars of 1998"
+  takes the ISO or the item's ZIP as it is; the first start also asks for it.
+* **Music.** opeNice2 plays the soundtracks of both games when Steam has them installed; they are free additions to the
+  games on Steam, so they need the game there:
+  [*Have a N.I.C.E day!* Soundtrack](https://store.steampowered.com/app/1285980/Have_a_NICE_day_Soundtrack/)
+  (N.I.C.E. 1, needs [the game](https://store.steampowered.com/app/844940/)) and
+  [*N.I.C.E. 2* Soundtrack](https://store.steampowered.com/app/1286440/NICE_2_Soundtrack/)
+  (needs [the game](https://store.steampowered.com/app/853330/)). A folder `Music` in the game's folder counts as well,
+  and any folder of your own music (Settings > Sound > Titles and folder).
+* **HD textures.** `opeNice2-HD-1.0.0.zip` beside it in the releases is the HD add-on: the upscaler
+  [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN) and the model [4x-HDCube](https://github.com/Venomalia/HDcube),
+  both unchanged and with their own licences. Put its folder `hdtool` beside `opennice2.exe` and choose
+  Settings > Picture > "Make HD textures": the **first run makes all of about 850 pictures once on your computer**
+  (half an hour up to some hours, depending on the graphics card; it needs Vulkan and about 3 GB of space), then switch
+  "HD textures" on. Nothing upscaled is ever handed out.
+
+**Windows N editions** (Europe, without Media Player) lack *Media Foundation*. opeNice2 starts anyway, but plays music
+only from WAV files then: the Steam soundtracks bring WAV, MP3 of your own need the
+*Media Feature Pack* (Settings > Apps > Optional features > Add a feature > "Media Feature Pack").
 
 ## What is in here
 
@@ -61,7 +95,7 @@ This repository contains only our own code and format documentation. You need
 a legal copy of N.I.C.E. 2 (for example from GOG). Never commit extracted
 assets or decompiled code.
 
-## Build and start
+## Build it yourself
 
 With Visual Studio 2022 and the Windows SDK:
 
@@ -70,7 +104,8 @@ game\build.cmd
 game\build\opennice2.exe
 ```
 
-The program asks for the folder of the game the first time. It only reads there; settings and saved games lie beside the program.
+The program only reads the game's folder; settings and saved games lie beside the program. `tools\release.ps1` builds both
+release ZIPs into `local\release`.
 
 ## Cheats
 

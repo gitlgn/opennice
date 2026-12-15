@@ -6,7 +6,8 @@ title BreakNeck) for today's Windows. Physics and computer drivers are the origi
 graphics, sound, menus and the LAN game are new.
 
 The game itself is NOT included. You need your own installation of N.I.C.E. 2 or
-BreakNeck, version 1.0.4 (the GOG.com version, German or English).
+BreakNeck, version 1.0.4 (the GOG.com version, German or English):
+https://www.gog.com/en/game/nice_2
 
 
 Requirements
@@ -28,13 +29,29 @@ Installation
    "Documents\opeNice2". Not into "C:\Program Files": opeNice2 keeps settings, career,
    best laps and replays beside the exe.
 2. Start opennice2.exe.
-3. On the first start it asks for the folder of the original: choose the folder that holds
-   n2_arc.exe, Strecken.txt and the folder Autos.
+3. opeNice2 finds the GOG installation by itself. Otherwise it asks on the first start for
+   the folder of the original: choose the folder that holds n2_arc.exe, Strecken.txt and
+   the folder Autos.
 
 Windows may warn on the first start ("Windows protected your PC") because the exe is not
 signed: "More info" > "Run anyway".
 
 The original is only read, never changed.
+
+
+Optional
+--------
+* Cars of the 1998 demo: the Internet Archive keeps the demo of April 1998,
+  https://archive.org/details/nice-2-demo (the ISO, 24 MB). Settings > "Add demo cars of
+  1998" takes the ISO or the item's ZIP as it is.
+* Music: opeNice2 plays the soundtracks of both games when Steam has them installed. They
+  are free additions to the games on Steam and need the game there:
+  https://store.steampowered.com/app/1285980/ (N.I.C.E. 1, game: app/844940)
+  https://store.steampowered.com/app/1286440/ (N.I.C.E. 2, game: app/853330)
+  Your own music: Settings > Sound > Titles and folder.
+* HD textures: the HD add-on opeNice2-HD-<version>.zip on the same page as this ZIP, see
+  HD-README.txt in it. The first run makes all pictures once on your computer (half an
+  hour up to some hours).
 
 
 Controls

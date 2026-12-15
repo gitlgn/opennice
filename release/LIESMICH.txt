@@ -6,7 +6,8 @@ fuer heutiges Windows. Physik und Computerfahrer sind die des Originals, Grafik,
 und LAN-Spiel sind neu.
 
 Das Spiel selbst ist NICHT enthalten. Du brauchst deine eigene Installation von N.I.C.E. 2
-oder BreakNeck, Version 1.0.4 (die Fassung von GOG.com, deutsch oder englisch).
+oder BreakNeck, Version 1.0.4 (die Fassung von GOG.com, deutsch oder englisch):
+https://www.gog.com/en/game/nice_2
 
 
 Voraussetzungen
@@ -29,13 +30,29 @@ Installation
    zum Beispiel "Dokumente\opeNice2". Nicht nach "C:\Programme": opeNice2 legt
    Einstellungen, Spielstaende, Bestzeiten und Wiederholungen neben die Exe.
 2. opennice2.exe starten.
-3. Beim ersten Start nach dem Ordner des Originals gefragt: den Ordner waehlen, in dem
-   n2_arc.exe, Strecken.txt und der Ordner Autos liegen.
+3. Die Installation von GOG findet opeNice2 selbst. Sonst fragt es beim ersten Start nach
+   dem Ordner des Originals: den Ordner waehlen, in dem n2_arc.exe, Strecken.txt und der
+   Ordner Autos liegen.
 
 Windows warnt beim ersten Start eventuell ("Der Computer wurde durch Windows geschuetzt"),
 weil die Exe nicht signiert ist. "Weitere Informationen" > "Trotzdem ausfuehren".
 
 Das Original wird nur gelesen, nie veraendert.
+
+
+Wahlweise
+---------
+* Autos der Demo von 1998: Die Demo vom April 1998 bewahrt das Internet Archive auf,
+  https://archive.org/details/nice-2-demo (das ISO, 24 MB). Einstellungen > "Demo-Autos
+  1998 laden" nimmt das ISO oder das ZIP des Eintrags, wie es ist.
+* Musik: Die Soundtracks beider Spiele spielt opeNice2, wenn Steam sie installiert hat.
+  Sie sind freie Zusaetze zu den Spielen auf Steam und brauchen das Spiel dort:
+  https://store.steampowered.com/app/1285980/ (N.I.C.E. 1, Spiel: app/844940)
+  https://store.steampowered.com/app/1286440/ (N.I.C.E. 2, Spiel: app/853330)
+  Eigene Musik: Einstellungen > Ton > Titel und Ordner.
+* HD-Texturen: der HD-Zusatz opeNice2-HD-<Version>.zip auf derselben Seite wie dieses
+  ZIP, siehe HD-LIESMICH.txt darin. Der erste Lauf rechnet einmalig alle Bilder auf
+  deinem Computer (eine halbe Stunde bis einige Stunden).
 
 
 Bedienung

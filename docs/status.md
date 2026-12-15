@@ -1,6 +1,6 @@
 # Where the project stands
 
-Updated after every package; last: 2026-12-15 (film mode beside the game; HD add-on: the game makes its pictures larger on the player's computer; HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
+Updated after every package; last: 2026-12-15 (release: README with where to get the game, the demo and the soundtracks, the GOG installation found without asking, the HD add-on as a second ZIP; film mode beside the game; HD add-on: the game makes its pictures larger on the player's computer; HD textures out of a folder beside the program; relief out of the pictures; film look; heat shimmer; spray behind the wheels; mud and rain on the cars; release ZIP with start check, version 1.0.0 and symbol; the English game *BreakNeck*, also over LAN with the German one; eye adaptation in tunnels, the glow seen at last, rain with calm edges; motion blur and calm edges far away; keys and gamepad can be assigned; score card of the cars; demo looks in the paint row; the original's cheats; music of N.I.C.E. 1 and 2; statistics and account of the career; weapon cars at the dealer). The comparison with the original, function by function, is in [features.md](features.md).
 
 ## Done
 
@@ -81,6 +81,9 @@ Multiplayer: two real computers, WLAN, the sounds during such a race. Only drive
 
 * Version 1.0.0 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998 (`game/opennice2.ico`)
 * `tools/release.ps1` builds and packs `local/release/opeNice2-<version>.zip`: exe, map, `LIESMICH.txt` / `README.txt` (from `release/`), licence
+* Beside it `opeNice2-HD-<version>.zip`, the HD add-on: folder `hdtool` with Real-ESRGAN-ncnn-vulkan 0.2.5.0 and the model 4x-HDCube, both unchanged and downloaded by the script from their makers' pages, with their licences and `HD-LIESMICH.txt` / `HD-README.txt`
+* The README says where to get the game (GOG), the demo of 1998 (Internet Archive) and the soundtracks (Steam, free additions that need the games there), and what the N editions of Windows lack
+* First start: the GOG installation (`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\1238184378`, `path`) is taken without asking; otherwise the folder is asked for
 * Start check with a window instead of a silent end: game folder, `n2_arc.exe` of 1.0.4 (German or English), `d3dcompiler_47.dll`, a graphics card of Direct3D 11. Media Foundation is loaded only when there (missing on the N editions of Windows): then own music only as WAV
 
 * The list below, complete, in the release notes
