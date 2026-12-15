@@ -2741,6 +2741,25 @@ void menu_hud(int w, int h, const char *s)
     text_at(&g_text, g_wide - text_width(&g_text, s, 22) - 12, 8, 22, s, white, 0.9f);
 }
 
+#ifdef N2_MOVIE
+/* for the film mode beside the game (movie/movie.c): window size w x h, places in 720 high units, x 0 .. menu_movie_wide */
+float menu_movie_wide(int w, int h) { measure(w, h); return g_wide; }
+float menu_movie_text(int w, int h, float x, float y, float size, int align, int title, const char *s, const float *rgb, float a)
+{
+    const face *f = title ? &g_title : &g_text;
+    float tw;
+    measure(w, h);
+    tw = text_width(f, s, size);
+    text_at(f, x - (align == 1 ? tw / 2 : align == 2 ? tw : 0), y, size, s, rgb, a);
+    return tw;
+}
+void menu_movie_box(int w, int h, float x, float y, float bw, float bh, int tex, const float uv[4], const float rgba[4])
+{
+    measure(w, h);
+    box4(x, y, bw, bh, uv, tex, rgba, rgba);
+}
+#endif
+
 static void centered(const face *f, float y, float size, const char *s, const float *rgb)
 {
     text_at(f, (g_wide - text_width(f, s, size)) / 2, y, size, s, rgb, 1);

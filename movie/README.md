@@ -29,7 +29,7 @@ One command per line, `#` starts a comment. Units of the game: 10 are a metre.
 | `record file.n2r Track level car,car,... seconds` | a race of computer drivers, kept as replay; only when the file is not there yet. `car:3` = paint 3, `car:o` = the look of the 1998 demo (needs `set democars=1` and `--demo`). Other race settings with `set` before it, e.g. `laps=1` |
 | `replay file.n2r` | the recording the following shots show |
 | `shot seconds` | a new shot |
-| `black seconds` | black |
+| `black seconds` | black; texts and pictures can lie on it like on a shot. It runs on the replay before it |
 
 In a shot:
 
@@ -51,6 +51,18 @@ A point:
 * `at T N dx dy dz`: a fixed point: where car N is at the replay's second T, with that offset (a camera at the side of
   the road that waits for the field).
 * `world x y z`: a point of the track.
+
+Over the picture (places and sizes in % of the picture's height and width, 0 0 = top left; any number of lines):
+
+| Line | |
+|---|---|
+| `text "..." x y size` | a line of text, the menus' fonts. Then, in any order: `left`, `center` (the default) or `right` of x; `title` = the title font; `box` = dark letters on a white board; `color r g b` (0 .. 1); `move dx dy` (% a second); `show t0 t1` (seconds of the shot, faded in and out over 0.3 s). The script may be UTF-8: umlauts and „quotes“ are turned into the fonts' Windows-1252. The size is that of a line, the letters are about a third of it |
+| `picture Track name u0 v0 u1 v1 x y height` | a part of a picture of the game (`Track\Textures\name.TGA`, then `Div\Textures`; pixels of a 256 x 256 picture), x its middle, y its top; `move`, `show` and `color` as for texts |
+| `dim 0.5` | darkens the picture under the texts; `show` as for texts |
+
+`N2_MOVIE_SCAN=1` in the environment reads the script's first replay and prints when cars jump (with how long and how
+high above the ground) and when weapons are used, instead of making the film. A number above 1 is the height that counts
+as a jump, in units (default 10 = 1 m).
 
 ## Example
 
@@ -74,5 +86,5 @@ A point:
 
 ## Not yet
 
-Text and title pictures, a shop window for single objects (weapons, cars turning), the burnout stage of the 1998
+A shop window for single objects (weapons, cars turning), the burnout stage of the 1998
 trailer.

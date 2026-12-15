@@ -6,6 +6,7 @@
 
 #define MV_KEYS 24
 #define MV_SHOTS 256
+#define MV_ITEMS 32
 
 enum { MV_WORLD, MV_CAR, MV_AT };                        /* a point: fixed, on a car now, where a car is at a moment */
 
@@ -19,9 +20,18 @@ typedef struct {
     mv_point eye, look;
 } mv_key;
 
+enum { MV_TEXT, MV_PICTURE, MV_DIM };
+
+typedef struct {                                         /* something over the picture; places and sizes in % of the picture */
+    int kind, align, title, boxed;
+    char text[120], dir[24], tex[32];
+    float x, y, size, rgb[3], uv[4], move[2], t0, t1, a;
+} mv_item;
+
 typedef struct {
     char replay[260];
-    int black;
+    int black, nitems;
+    mv_item item[MV_ITEMS];
     float len, from, speed, fade_in, fade_out, roll;
     int view, follow, weather, nkeys;                    /* view -1: the keys */
     mv_key key[MV_KEYS];
@@ -64,6 +74,74 @@ static char *mv_word(char **s)                           /* next word; "quoted t
     if (**s)
         *(*s)++ = 0;
     return w;
+}
+
+static void mv_latin1(char *t)                          /* the script may be UTF-8: the fonts know Windows-1252 */
+{
+    unsigned char *r = (unsigned char *)t, *w = r;
+    for (; *r; r++)
+        if ((r[0] == 0xc2 || r[0] == 0xc3) && (r[1] & 0xc0) == 0x80)
+            *w++ = (unsigned char)((r[0] & 3) << 6 | (r[1] & 0x3f)), r++;
+        else if (r[0] == 0xe2 && r[1] == 0x80 && r[2]) { /* quotes and dashes */
+            static const unsigned char from[] = {0x9e, 0x9c, 0x9d, 0x98, 0x99, 0x9a, 0x93, 0x94, 0xa6}, to[] = {0x84, 0x93, 0x94, 0x91, 0x92, 0x82, 0x96, 0x97, 0x85};
+            const unsigned char *k = memchr(from, r[2], sizeof from);
+            *w++ = k ? to[k - from] : '?', r += 2;
+        } else
+            *w++ = *r;
+    *w = 0;
+}
+
+static int mv_item_read(char *s, mv_item *it, int kind)
+{
+    char *w;
+    memset(it, 0, sizeof *it);
+    it->kind = kind, it->rgb[0] = it->rgb[1] = it->rgb[2] = 1, it->t1 = 1e9f, it->a = 1;
+    if (kind == MV_DIM) {
+        if ((w = mv_word(&s)) != NULL)
+            it->a = (float)atof(w);
+    } else if (kind == MV_TEXT) {                        /* text "..." x y size */
+        if (!(w = mv_word(&s)))
+            return 0;
+        snprintf(it->text, sizeof it->text, "%s", w), mv_latin1(it->text);
+        it->size = 6, it->align = 1;
+        if ((w = mv_word(&s)) != NULL)
+            it->x = (float)atof(w);
+        if ((w = mv_word(&s)) != NULL)
+            it->y = (float)atof(w);
+        if ((w = mv_word(&s)) != NULL)
+            it->size = (float)atof(w);
+    } else {                                             /* picture Track name u0 v0 u1 v1 x y height (pixels of the picture, % of the screen) */
+        int i;
+        char *d = mv_word(&s), *n = mv_word(&s);
+        if (!d || !n)
+            return 0;
+        snprintf(it->dir, sizeof it->dir, "%s", d), snprintf(it->tex, sizeof it->tex, "%s", n);
+        for (i = 0; i < 4; i++)
+            if ((w = mv_word(&s)) != NULL)
+                it->uv[i] = (float)atof(w);
+        if ((w = mv_word(&s)) != NULL)
+            it->x = (float)atof(w);
+        if ((w = mv_word(&s)) != NULL)
+            it->y = (float)atof(w);
+        if ((w = mv_word(&s)) != NULL)
+            it->size = (float)atof(w);
+    }
+    while ((w = mv_word(&s)) != NULL)
+        if (!strcmp(w, "left") || !strcmp(w, "center") || !strcmp(w, "right"))
+            it->align = w[0] == 'l' ? 0 : w[0] == 'c' ? 1 : 2;
+        else if (!strcmp(w, "title"))
+            it->title = 1;
+        else if (!strcmp(w, "box"))
+            it->boxed = 1;
+        else if (!strcmp(w, "color") || !strcmp(w, "move") || !strcmp(w, "show")) {
+            float *to = w[0] == 'c' ? it->rgb : w[0] == 'm' ? it->move : &it->t0;
+            int i, n = w[0] == 'c' ? 3 : 2;
+            for (i = 0; i < n; i++)
+                if ((w = mv_word(&s)) != NULL)
+                    to[i] = (float)atof(w);
+        } else
+            return 0;
+    return 1;
 }
 
 static int mv_point_read(char **s, mv_point *p)          /* car N dx dy dz | at T N dx dy dz | world x y z */
@@ -178,6 +256,13 @@ static int movie_load(const char *file, int *aa)
                 ;
             if (sh->view == 8)
                 return mv_fail("view chase|top|tv|hood|seat");
+        } else if (!strcmp(w, "text") || !strcmp(w, "picture") || !strcmp(w, "dim")) {
+            int kind = w[0] == 't' ? MV_TEXT : w[0] == 'p' ? MV_PICTURE : MV_DIM;
+            if (sh->nitems == MV_ITEMS)
+                return mv_fail("too many texts and pictures in the shot");
+            if (!mv_item_read(s, &sh->item[sh->nitems++], kind))
+                return mv_fail("text \"...\" x y size [left|center|right] [title] [box] [color r g b] [move dx dy] [show t0 t1]; "
+                               "picture Track name u0 v0 u1 v1 x y height [move dx dy] [show t0 t1]; dim strength [show t0 t1]");
         } else if (!strcmp(w, "key")) {                  /* key T eye <point> look <point> [fov F] */
             mv_key *k;
             if (sh->nkeys == MV_KEYS)
@@ -434,6 +519,89 @@ static void mv_dark(uint8_t *p, float a)                 /* a = 0: black, 1: as 
         p[i] = (i & 3) == 3 ? p[i] : (uint8_t)(p[i] * m >> 8);
 }
 
+static void mv_items(const mv_shot *sh, float t, float fade)       /* after draw_scene, before draw_present */
+{
+    float wide = menu_movie_wide(g_w, g_h), sx = wide / 100, sy = 7.2f;
+    int i;
+    for (i = 0; i < sh->nitems; i++) {
+        const mv_item *it = &sh->item[i];
+        float a = it->a * fade, x = (it->x + it->move[0] * (t - it->t0)) * sx, y = (it->y + it->move[1] * (t - it->t0)) * sy;
+        if (t < it->t0 || t > it->t1)
+            continue;
+        a *= fminf(fminf((t - it->t0) / 0.3f, (it->t1 - t) / 0.3f), 1);
+        if (it->kind == MV_DIM) {
+            const float c[4] = {0, 0, 0, fminf(a, 1)};
+            menu_movie_box(g_w, g_h, 0, 0, wide, 720, -1, NULL, c);
+        } else if (it->kind == MV_TEXT) {
+            float size = it->size * sy, black[3] = {0, 0, 0};
+            if (it->boxed) {                             /* a white board, dark letters */
+                float tw = menu_movie_text(g_w, g_h, -1e5f, 0, size, 0, it->title, it->text, black, 0);
+                float left = x - (it->align == 1 ? tw / 2 : it->align == 2 ? tw : 0), c[4] = {0.92f, 0.92f, 0.9f, a};
+                menu_movie_box(g_w, g_h, left - size * 0.3f, y - size * 0.15f, tw + size * 0.6f, size * 1.3f, -1, NULL, c);
+                menu_movie_text(g_w, g_h, x, y, size, it->align, it->title, it->text, black, a);
+            } else
+                menu_movie_text(g_w, g_h, x, y, size, it->align, it->title, it->text, it->rgb, a);
+        } else {
+            int tex = texture_as(it->dir, it->tex, 0);
+            float uv[4] = {it->uv[0] / 256, it->uv[1] / 256, it->uv[2] / 256, it->uv[3] / 256}, c[4] = {it->rgb[0], it->rgb[1], it->rgb[2], a};
+            float h = it->size * sy, w = h * (it->uv[2] - it->uv[0]) / fmaxf(it->uv[3] - it->uv[1], 1);
+            if (tex >= 0)
+                menu_movie_box(g_w, g_h, x - w / 2, y, w, h, tex, uv, c);
+        }
+    }
+}
+
+static int mv_cmp_float(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
+
+static float mv_height(int car, int f)                   /* above the ground under the car */
+{
+    n2d_pose p = pose_at(car, f);
+    int faces[512], n = near_floor(p.pos, 30, faces, 512);
+    float h = ground_y(faces, n, p.pos[0], p.pos[1] + 12, p.pos[2], -1e9f);
+    return h > -1e8f ? p.pos[1] - h : 0;
+}
+
+static void mv_scan(void)                                /* N2_MOVIE_SCAN: when the replay has jumps and shots */
+{
+    static const char *names[SHOTS] = {"oil", "nails", "tracer", "rocket", "mine", "grenade", "explosion", "lightning", "beam"};
+    float rest[16], more = atof(getenv("N2_MOVIE_SCAN")) > 1 ? (float)atof(getenv("N2_MOVIE_SCAN")) : 10;
+    int f, c, k, was[16][SHOTS] = {0}, air[16] = {0};
+    float top[16] = {0};
+    for (c = 0; c < g_rep->ncars && c < 16; c++) {       /* resting height: the most common one, roughly the lowest tenth */
+        float h[64] = {0};
+        int m = 0;
+        for (f = 60; f < g_rep->nframes && m < 64; f += max(g_rep->nframes / 64, 1))
+            h[m++] = mv_height(c, f);
+        qsort(h, m, sizeof *h, mv_cmp_float);
+        rest[c] = m ? h[m / 4] : 0;
+    }
+    for (f = 0; f < g_rep->nframes; f++) {
+        int now[16][SHOTS] = {0};
+        for (c = 0; c < g_rep->ncars && c < 16; c++) {
+            float h = mv_height(c, f) - rest[c];
+            if (h > more)
+                air[c]++, top[c] = fmaxf(top[c], h);
+            else {
+                if (air[c] >= 12)                        /* a fifth of a second and more */
+                    printf("%7.2f s  car %d jumped: %.2f s in the air, %.1f m high\n", replay_time(f - air[c]), c, air[c] / (double)rate(), top[c] / 10);
+                air[c] = 0, top[c] = 0;
+            }
+        }
+        if (g_rep->shot_at && f + 1 < g_rep->nframes)
+            for (k = g_rep->shot_at[f]; k < g_rep->shot_at[f + 1]; k++) {
+                const n2d_shot *s = &g_rep->shot[k];
+                if (s->car >= 0 && s->car < 16 && s->kind >= 0 && s->kind < SHOTS)
+                    now[s->car][s->kind] = 1;
+            }
+        for (c = 0; c < 16; c++)
+            for (k = 0; k < SHOTS; k++) {
+                if (now[c][k] && !was[c][k])
+                    printf("%7.2f s  car %d: %s\n", replay_time(f), c, names[k]);
+                was[c][k] = now[c][k];
+            }
+    }
+}
+
 static int movie_run(draw_view *view)
 {
     uint8_t *p = malloc((size_t)g_w * g_h * 4);
@@ -448,7 +616,15 @@ static int movie_run(draw_view *view)
             printf("track %s %s  %s\n", g_levels[s].dir, g_levels[s].level, g_levels[s].title);
         return 0;
     }
-    if (!p || !mv_do_record() || !mv_open())
+    if (!p || !mv_do_record())
+        return 1;
+    if (getenv("N2_MOVIE_SCAN")) {
+        if (!g_mv.shot[0].replay[0] || !open_replay(g_mv.shot[0].replay))
+            return 1;
+        mv_scan();
+        return 0;
+    }
+    if (!mv_open())
         return 1;
     for (s = 0; s < g_mv.nshots; s++)
         all += g_mv.shot[s].len;
@@ -474,7 +650,7 @@ static int movie_run(draw_view *view)
             if (sh->fade_out > 0)
                 a = fminf(a, (sh->len - t) / sh->fade_out);
             a = fmaxf(a, 0);
-            if (sh->black || !g_rep)
+            if (!g_rep)
                 memset(p, 0, (size_t)g_w * g_h * 4);
             else {
                 double frame;
@@ -491,6 +667,11 @@ static int movie_run(draw_view *view)
                 shadows(view, frame);
                 surroundings(view, frame);
                 draw_scene(view, frame);
+                if (sh->black) {
+                    const float c[4] = {0, 0, 0, 1};
+                    menu_movie_box(g_w, g_h, 0, 0, menu_movie_wide(g_w, g_h), 720, -1, NULL, c);
+                }
+                mv_items(sh, t, 1);
                 draw_present(0);
                 draw_read(p, g_w, g_h);
             }
