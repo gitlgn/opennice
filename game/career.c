@@ -542,7 +542,7 @@ int career_buy(const char *car, int paint)
 {
     career_game *g = &g_car_game;
     int cls = class_of(car), price = career_price(car);
-    if (price <= 0 || !in(cls, 0, 3) || (cls == 3 && g->use[3] >= 0) || g->ncar == 16 || !pay(price, BOOK_BUY, car_title(car)))
+    if (price <= 0 || !in(cls, 0, 2) || g->ncar == 16 || !pay(price, BOOK_BUY, car_title(car)))      /* class 9 is only hired (0x52d559) */
         return 0;
     memset(&g->car[g->ncar], 0, sizeof *g->car);
     snprintf(g->car[g->ncar].car, sizeof g->car[0].car, "%s", car), g->car[g->ncar].paint = paint;
@@ -659,7 +659,7 @@ int career_hire(const char *car, int paint)
 {
     career_game *g = &g_car_game;
     int cls = class_of(car);
-    if (career_price(car) <= 0 || !in(cls, 0, 3) || (cls == 3 && g->use[3] >= 0) || g->ncar == 16)
+    if (career_price(car) <= 0 || cls != 3 || g->use[3] >= 0 || g->ncar == 16)       /* only class 9: column Mietwagen = 0x48f290 */
         return 0;
     if (career_fee(car) > g->money) {
         career_answer("keinMoos");

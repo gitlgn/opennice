@@ -41,8 +41,9 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   The repair total (0x48e0cf) adds the items 0, 1, 2, 4, 3, 8 and 6, each cut to whole $; item 7 is not in it.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
-* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks
-  some in `Fahrzeugmarkt`, column `Mietwagen`).
+* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`; the fee is 80 % `Mietanteil` and 20 % `Vollkasko-Anteil`, 0x48ad50).
+  Only the cars of class 9 are hired, and they are only hired: the dealer's list sets the column `Mietwagen` for every car whose class is not 0 .. 3 or 5 (0x48f290 / 0x490520),
+  and the deal hires such a car and buys every other one (0x52d559). Own: a hired car cannot be tuned.
 * **Sponsor** (table `Sponsoren`, contract object of N2Sponsor 0x495060): the table holds the Bonsai amounts; Classic and Premium get them x `SPONFAKTCLASSIC` (9) and
   x `SPONFAKTPREMIUM` (15), whole numbers (0x4c1fd0 .. 0x4c300d). The basic amount is paid when a class's season begins with the contract (0x4959a0, from N2Saison), a bonus
   after each championship race for place 1, 2 to 3, 4 to 5 (0x495c30). A race counts as good when its place is at most `Rennplazierung` (0x4963a2); the contract bonus is paid once,

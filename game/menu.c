@@ -1129,13 +1129,17 @@ static void dealer_rows(void)
         snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %d km/h", "%d PS,  %d km/h"), career_fact(car, "Leistung"), career_fact(car, "TopSpeed"));
         info(T("Weight", "Gewicht"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
-        go(T("Buy", "Kaufen"), DO_BUY, deal_price(g_dealer[g_deal]) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten") : g_deal_class == 3 ? T("It drives your death matches", "Es f\xe4hrt deine Death Matches")
+        if (g_deal_class != 3)                           /* 0x52d559: the cars of class 9 are only hired (column Mietwagen, 0x48f290) */
+            go(T("Buy", "Kaufen"), DO_BUY, deal_price(g_dealer[g_deal]) > g_car_game.money ? T("You cannot afford this one", "Das kannst du dir nicht leisten")
            : used ? T("It becomes your car for this class; the workshop can repair it", "Es wird dein Auto f\xfcr diese Klasse; die Werkstatt kann es reparieren") : T("It becomes your car for this class", "Es wird dein Auto f\xfcr diese Klasse"));
-        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, deal_price(g_dealer[g_deal])));
+        if (g_deal_class != 3)
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, deal_price(g_dealer[g_deal])));
     }
-    if (g_ndeal && !deal_used(g_dealer[g_deal])) {
+    if (g_ndeal && !deal_used(g_dealer[g_deal]) && g_deal_class == 3) {
         go(T("Hire", "Mieten"), DO_HIRE, T("You pay for each race you drive with it, repairs included; no tuning. Give it back any time", "Du zahlst f\xfcr jedes Rennen damit, Reparatur inklusive; kein Tuning. R\xfc" "ckgabe jederzeit"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(car)));
+    }
+    if (g_ndeal && !deal_used(g_dealer[g_deal])) {
         go(T("Test drive", "Probefahrt"), DO_TEST, T("Alone on a track chosen by lot, as long as you like", "Allein auf einer ausgelosten Strecke, so lange du willst"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_fee(car)));
     }
