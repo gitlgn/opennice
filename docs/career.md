@@ -41,7 +41,10 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   The repair total (0x48e0cf) adds the items 0, 1, 2, 4, 3, 8 and 6, each cut to whole $; item 7 is not in it.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
-* **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`; the fee is 80 % `Mietanteil` and 20 % `Vollkasko-Anteil`, 0x48ad50).
+* **Hired car**: costs nothing. 0x48f2f0 (`Leihpreis` 10 of 1000, 1 % of the price, split into 80 % `Mietanteil` and 20 % `Vollkasko-Anteil`) only fills the
+  columns of the market's table (0x48adee .. 0x48b508); the one function that would charge it (player method 0x4a4210) is never called, and the car's flag
+  "hired" (+0x1d) is never set (only cleared in 0x48e5f2 and copied in 0x48f8c1). The firm repairs it after every race, free (0x49e77d); `readmetp.txt`
+  speaks of a fee for each race, the program asks none.
   Only the cars of class 9 are hired, and they are only hired: the dealer's list sets the column `Mietwagen` for every car whose class is not 0 .. 3 or 5 (0x48f290 / 0x490520),
   and the deal hires such a car and buys every other one (0x52d559). Own: a hired car cannot be tuned.
 * **Sponsor** (table `Sponsoren`, contract object of N2Sponsor 0x495060): the table holds the Bonsai amounts; Classic and Premium get them x `SPONFAKTCLASSIC` (9) and
@@ -153,7 +156,19 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   of the three + 1, at least 66. The "fixed" setting of the game options is not offered. The switch "Adapt in the career" (own, off by default) adds the old rule of opeNice2: after a championship race +10 % of the league's span for a win, +4 for places 2 and 3, -8 for 6 to 8.
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
-* Missing: transport costs. Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
+* **After every race** (0x487000, N2Rennen): each driver pays the **transport costs** (0x488d90 -> 0x465d30 in mode 1, which does not look at the
+  calendar): `TKOSTENPAUSCHALE` (20 unless set) x the column `Szenario<n>` of the StreckenDB row of the driver's place, n the scene of the race's track;
+  scene 8 has three columns 81 .. 83 (opeNice2 takes the one that is 0 in the track's own row; the object field +0x10 that picks it is not traced).
+  The place is the row of the last race's track (0x4875af), 0 = Arizona I at the start. The player pays them first from the sponsor's rest account
+  (+0x1d8), then from the money (0x49e6b0); opeNice2 pays the sponsor's money out at once (basic_pay), so all of it comes from the money.
+  Then the player's car is **repaired** (0x49e74c, not in a LAN game for remote drivers): a hired car free; else, when the condition (0x48f1b0:
+  100 - (35 engine + 7 tyres + 25 brakes + 16 suspension + 5 body + 12 item 8 damages) / 100) is below 99, with the repair cost k (0x49e7a4):
+  if k < money the car is repaired (0x49e7b8), then 0x49e7c3 repairs again and charges k only if that second call still found damage.
+  **A fault of the original**: a repair the player could pay is free, one he cannot pay is done and charged, into debt. opeNice2 keeps it (the fault
+  is well known) and has the switch "Repairs after a race paid": then it is charged, and only done when the money is enough. The original repairs the
+  first car of the fleet (+0x1c0); opeNice2 the car of the race.
+* Data: StreckenDB row Arizona I has 0 in `Szenario7` (Germany), Arizona II and III 50: from Arizona I to Germany nothing is paid. Kept.
+* Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 

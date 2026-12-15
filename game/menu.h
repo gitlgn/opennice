@@ -34,6 +34,7 @@ typedef struct {
     int relief;                                          /* rock, walls and road get a relief out of their pictures */
     int hdtex;                                           /* pictures of the HD add-on (folder hd beside the program) */
     int career_adapt;                                    /* own: the career's opponents follow the player (0 = as the original) */
+    int paid_repair;                                     /* own: the repair after a race is paid, and only when the money is enough (0 = as the original, career.c after_race) */
 } menu_settings;
 extern menu_settings g_set;
 

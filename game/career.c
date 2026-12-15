@@ -185,7 +185,7 @@ void career_save(void)
     snprintf(part, sizeof part, "%s.new", g_file);
     if ((f = fopen(part, "w")) == NULL)
         return;
-    fprintf(f, "G;3;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->str[0], g->str[1], g->str[2], g->str[3], g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
+    fprintf(f, "G;3;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->str[0], g->str[1], g->str[2], g->str[3], g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3], g->at);
     for (i = 0; i < 3; i++) {
         const career_class *c = &g->c[i];
         fprintf(f, "C;%d;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed, c->paid);
@@ -259,9 +259,10 @@ int career_load(const char *file, const char *dir)
         if (*line == 'G')
         {
             static const int bad[4] = {80, 85, 75, 90};  /* 0x47e0b0: a strength out of 40 .. 120 (the last 60 .. 120) becomes this */
-            good = !strncmp(line, "G;3;", 4) && sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.str[0], &g.str[1], &g.str[2], &g.str[3],
-                                                        &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 12 && (g.on = 1) != 0
+            good = !strncmp(line, "G;3;", 4) && sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.str[0], &g.str[1], &g.str[2], &g.str[3],
+                                                        &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3], &g.at) >= 12 && (g.on = 1) != 0
                    && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1);
+            g.at = good && in(g.at, 0, table_rows("StreckenDB") - 1) ? g.at : 0;
             for (k = 0; good && k < 4; k++)
                 g.str[k] = in(g.str[k], k < 3 ? 40 : 60, 120) ? g.str[k] : bad[k];
         }
@@ -740,18 +741,55 @@ int career_test(const char *car)
     return 1;
 }
 
-static void hire_due_of(career_car *m);
-static void hire_due(void) { hire_due_of(career_mine()); }
-static void hire_due_of(career_car *m)                   /* after a race with a hired car; own rule: the firm repairs it */
+static int track_row(void);
+static int condition(const career_car *c)                /* 0x48f1b0: 100 - the weighted damages (0x5848d8) / 100; a car never driven 100 */
 {
-    char s[96], a[24];
-    int sum;
-    if (!m || !m->hired)
+    static const int weight[12] = {35, 7, 25, 16, 5, 0, 0, 0, 12, 0, 0, 0};
+    int k, sum = 0;
+    if (!c->km)
+        return 100;
+    for (k = 0; k < 12; k++)
+        sum += weight[k] * c->wear[k];
+    return sum > 10000 ? -1 : (10000 - sum) / 100;
+}
+
+static void after_race(career_car *m);
+static void hire_due(void) { after_race(career_mine()); }
+static void after_race(career_car *m)                    /* 0x487000 after every race: transport costs (0x488d90), then 0x49e6b0 pays them and repairs the car */
+{
+    career_game *g = &g_car_game;
+    char s[96], a[24], col[16];
+    int row = track_row(), scene, k, cost;
+    if (row >= 0) {                                      /* 0x465d30, mode 1: from the place of the last race, TKOSTENPAUSCHALE x StreckenDB[that row]["Szenario" + scene] */
+        scene = (int)table_number("StreckenDB", row, "Szenario");
+        snprintf(col, sizeof col, "Szenario%d", scene);
+        for (k = 1; scene == 8 && k <= 3; k++)            /* scene 8 has three columns 81 .. 83; the track's own is the one that is 0 in its row */
+            if (snprintf(col, sizeof col, "Szenario8%d", k), !table_number("StreckenDB", row, col))
+                break;
+        cost = sv("TKOSTENPAUSCHALE", 20) * (int)table_number("StreckenDB", g->at, col);
+        if (cost) {
+            g->money -= cost, book(BOOK_TRAVEL, -cost, "");
+            snprintf(s, sizeof s, T("Transport costs: %s $", "Transportkosten: %s $"), career_money(a, cost)), news(s);
+        }
+        g->at = row;                                     /* 0x4875af */
+    }
+    if (!m)
         return;
-    sum = career_fee(m->car), sum = sum < g_car_game.money ? sum : g_car_game.money;
-    g_car_game.money -= sum, memset(m->wear, 0, sizeof m->wear), book(BOOK_HIRE, -sum, car_title(m->car));
-    snprintf(s, sizeof s, T("Hire of the car: %s $", "Miete f\xfcr das Auto: %s $"), career_money(a, sum));
-    news(s);
+    if (m->hired) {                                      /* 0x49e77d: the firm repairs it, free; the original asks no fee (0x48f2f0 only fills the market's table) */
+        memset(m->wear, 0, sizeof m->wear);
+        return;
+    }
+    if (condition(m) >= 99)
+        return;
+    cost = career_repair_cost(m);                        /* 0x49e7a4 */
+    if (g_set.paid_repair) {                             /* own, switchable: paid, only when the money is enough */
+        if (cost >= g->money)
+            return;
+        g->money -= cost, book(BOOK_REPAIR, -cost, car_title(m->car));
+    } else if (cost >= g->money)                         /* the original: the first repair (0x49e7b8) only when it can be paid, and then the second */
+        g->money -= cost, book(BOOK_REPAIR, -cost, car_title(m->car));      /* (0x49e7c3) finds nothing left to charge: free; else it repairs and charges, into debt */
+    memset(m->wear, 0, sizeof m->wear);
+    snprintf(s, sizeof s, T("Your car is repaired", "Dein Auto ist repariert")), news(s);
 }
 
 int career_sell(int n)
@@ -1038,6 +1076,18 @@ void career_track(const char *level, int way)
 }
 
 /* StreckenRang of the table Rekorde for the track, its way and the class of the cars (0x469600 fills the track objects +0x58 + 4 x class, read by 0x494d10) */
+static int track_row(void)                                /* the row of StreckenDB of the race's track, a reversed twin as its track; -1 none */
+{
+    char name[24];
+    int i, row;
+    for (i = 0; g_track_level[i] && i < 23; i++)
+        name[i] = (char)toupper((unsigned char)g_track_level[i]);
+    name[i] = 0;
+    if ((row = table_find("StreckenDB", "RealNameEngine", name)) < 0 && name[0] == 'R')
+        row = table_find("StreckenDB", "RealNameEngine", name + 1);
+    return row;
+}
+
 static int track_rank(int klass)
 {
     char name[24];
@@ -1108,8 +1158,7 @@ void career_special_done(int p, int points, int laps, int out)
     else                                                 /* kind 2 */
         won = out == 2 ? 0 : career_share(ranked(per_laps(won, laps), klass, 1), points, laps, 8, klass);
     book(BOOK_SPECIAL, won, name), tally(p, won, out);
-    if (career_death())
-        hire_due_of(career_weapon_car());
+    after_race(career_death() ? career_weapon_car() : career_mine());
     g_car_game.money += won, g_car_game.special = 0, g_career_nnews = g_career_ended = 0;
     snprintf(s, sizeof s, T("%s: place %d, prize money %s $", "%s: Platz %d, Preisgeld %s $"), name, p, career_money(a, won));
     news(s);

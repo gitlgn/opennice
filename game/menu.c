@@ -48,7 +48,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"map", &g_set.map, 0, 1}, {"mirror", &g_set.mirror, 0, 1}, {"names", &g_set.names, 0, 1}, {"arrows", &g_set.arrows, 0, 1},
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
-    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1},
+    {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
@@ -990,7 +990,7 @@ static void career_rows(void)
         if (k)
             snprintf(text, sizeof text, T("repair: %s $", "Reparatur: %s $"), career_money(a, k));
         if (m->hired)
-            snprintf(text, sizeof text, T("hired, %s $ for each race", "gemietet, %s $ je Rennen"), career_money(a, career_fee(m->car)));
+            snprintf(text, sizeof text, "%s", T("hired, the firm repairs it", "gemietet, die Firma repariert es"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", k || m->hired ? text : T("car is in order", "Auto ist in Ordnung"));
     }
     go(T("Weapons", "Waffen"), SCREEN_ARMS, T("They stay yours in every car; used in championships with weapons and in the Shoot Out", "Sie geh\xf6ren dir in jedem Auto; gebraucht in Meisterschaften mit Waffen und im Shoot Out"));
@@ -1043,8 +1043,6 @@ static void shop_rows(void)
     money_row();
     info(T("Car", "Auto"), g_cars[g_set.car].title);
     if (m->hired) {
-        info(T("Hire", "Miete"), "");
-        snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(m->car)));
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres", "Fahrwerk, Getriebe und Reifen"));
         go(T("Give it back", "Zur\xfc" "ckgeben"), DO_SELL, T("Costs nothing", "Kostet nichts"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("A hired car cannot be tuned; the firm repairs it", "Ein Mietauto l\xe4sst sich nicht tunen; die Firma repariert es"));
@@ -1164,8 +1162,7 @@ static void dealer_rows(void)
             snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, deal_price(g_dealer[g_deal])));
     }
     if (g_ndeal && !deal_used(g_dealer[g_deal]) && g_deal_class == 3) {
-        go(T("Hire", "Mieten"), DO_HIRE, T("You pay for each race you drive with it, repairs included; no tuning. Give it back any time", "Du zahlst f\xfcr jedes Rennen damit, Reparatur inklusive; kein Tuning. R\xfc" "ckgabe jederzeit"));
-        snprintf(g_row[g_nrow - 1].shown, 64, T("%s $ for each race", "%s $ je Rennen"), career_money(a, career_fee(car)));
+        go(T("Hire", "Mieten"), DO_HIRE, T("Costs nothing; the firm repairs it after each race; no tuning. Give it back any time", "Kostet nichts; die Firma repariert es nach jedem Rennen; kein Tuning. R\xfc" "ckgabe jederzeit"));
     }
     if (g_ndeal && !deal_used(g_dealer[g_deal])) {
         go(T("Test drive", "Probefahrt"), DO_TEST, T("Alone on a track chosen by lot, as long as you like", "Allein auf einer ausgelosten Strecke, so lange du willst"));
@@ -1287,9 +1284,9 @@ static void stats_rows(void)                             /* own form of the orig
 static void account_rows(void)
 {
     static char shown[64][64];
-    static const char *const de[BOOKS] = {"Kauf", "Verkauf", "Probefahrt", "Miete", "Reparatur", "Tuning", "Nitro", "Waffen", "Waffe verkauft", "Preisgeld", "Sponsor",
+    static const char *const de[BOOKS] = {"Kauf", "Verkauf", "Probefahrt", "Transport", "Reparatur", "Tuning", "Nitro", "Waffen", "Waffe verkauft", "Preisgeld", "Sponsor",
                                           "Vertragspr\xe4mie", "Rennserie", "Sonderrennen", "Fuchsjagd"};
-    static const char *const en[BOOKS] = {"Bought", "Sold", "Test drive", "Hire", "Repair", "Tuning", "Nitro", "Weapons", "Weapon sold", "Prize money", "Sponsor",
+    static const char *const en[BOOKS] = {"Bought", "Sold", "Test drive", "Transport", "Repair", "Tuning", "Nitro", "Weapons", "Weapon sold", "Prize money", "Sponsor",
                                           "Contract bonus", "Race series", "Special race", "Fox hunt"};
     const career_game *g = &g_car_game;
     char a[24];
@@ -1816,6 +1813,7 @@ static void build(void)
             info(T("Career: Premium, Classic, Bonsai, others", "Karriere: Premium, Classic, Bonsai, andere"), "");
             snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %%", g_car_game.str[0], g_car_game.str[1], g_car_game.str[2], g_car_game.str[3]);
         }
+        onoff(T("Repairs after a race paid", "Reparatur nach dem Rennen bezahlt"), &g_set.paid_repair, 0, T("The original repairs your car after each race: free if you could pay, charged if you could not. Switched on: paid, and only if the money is enough", "Das Original repariert dein Auto nach jedem Rennen: gratis, wenn du zahlen k\xf6nntest, verrechnet, wenn nicht. Eingeschaltet: bezahlt, und nur wenn das Geld reicht"));
         onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Not in the original: the opponents of a class get faster after good races and slower after bad ones, within the league's limits", "Nicht im Original: Die Gegner einer Klasse werden nach guten Rennen schneller, nach schlechten langsamer, in den Grenzen der Liga"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));

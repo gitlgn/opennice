@@ -8,7 +8,7 @@ enum { PART_ENGINE, PART_TYRES, PART_BRAKES, PART_SUSPENSION, PART_BODY, PARTS }
 typedef struct { char car[32]; int paint, part[PARTS], nitro, km, wear[12], hired; } career_car;   /* part: level 0 .. 5; wear: percent, by the engine's twelve damages */
 typedef struct { char dir[24], level[24]; int weather; } career_race;
 typedef struct { char track[40]; int place, points, standing, prize; } career_race_done;          /* a race of the season, as the table SpielerSaison of the original */
-enum { BOOK_BUY, BOOK_SELL, BOOK_TEST, BOOK_HIRE, BOOK_REPAIR, BOOK_TUNE, BOOK_NITRO, BOOK_ARMS, BOOK_ARMS_SOLD, BOOK_PRIZE, BOOK_SPONSOR, BOOK_BONUS,
+enum { BOOK_BUY, BOOK_SELL, BOOK_TEST, BOOK_TRAVEL, BOOK_REPAIR, BOOK_TUNE, BOOK_NITRO, BOOK_ARMS, BOOK_ARMS_SOLD, BOOK_PRIZE, BOOK_SPONSOR, BOOK_BONUS,
        BOOK_SERIES, BOOK_SPECIAL, BOOK_HUNT, BOOKS };
 typedef struct { int kind, cls, amount; char what[40]; } career_booking;                        /* a line of the account, as the table Kontoauszug */
 enum { TALLY_RACES, TALLY_WINS, TALLY_PODIUM, TALLY_PRIZE, TALLY_SEASONS, TALLY_TITLES, TALLY_OUT, TALLIES };
@@ -26,7 +26,7 @@ typedef struct {
     int best_league;
 } career_class;
 typedef struct {
-    int on, races, money, str[4], sponsor, keys, use[4]; /* str: the opponents' strength of the classes 1 .. 3 and of all other cars, as n2game.opt +0x18 (dynamic difficulty); keys: a bit for class * 4 + league; use: car, -1 none; [3]: the weapon car (class 9), only for the death match */
+    int on, races, money, str[4], sponsor, keys, use[4], at; /* at: the row of StreckenDB of the last race (transport costs); str: the opponents' strength of the classes 1 .. 3 and of all other cars, as n2game.opt +0x18 (dynamic difficulty); keys: a bit for class * 4 + league; use: car, -1 none; [3]: the weapon car (class 9), only for the death match */
     career_class c[3];                                   /* Premium, Classic, Bonsai */
     int ncar;
     career_car car[16];

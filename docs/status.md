@@ -104,7 +104,9 @@ Collected for the release notes; every package adds its own.
 | Career: driver | chosen at the start, name typed | can be changed at any time, no typed names |
 | Career: knock-out | | the season ends at once when the player is out |
 | Career: weapons | only for cars of class 9; their weight is only shown; no sale | for every car; no sale |
-| Career: hired cars | only some cars, the firm repairs them | every car at the dealer's; no tuning |
+| Career: hired cars | class 9 only, no fee, the firm repairs them | the same; no tuning |
+| Career: repair after a race | free if it could be paid, charged (into debt) if not; the first car of the fleet | the same, switch "Repairs after a race paid": paid and only when affordable; the car of the race |
+| Career: transport costs | first from the sponsor's rest account | from the money (the sponsor pays at once) |
 | Career: test drive | | alone, as long as you like, without damage |
 | Career: used cars | new and used offers come and go; how many of a model by rules not yet read in full | new cars always there; used ones as in the original (damage, kilometres, price, 8 races), how many by own rule from the rarity ([career.md](career.md#unlocking)) |
 | Career: weapon cars | the dealer sells and hires the six cars of class 9 | the same; one at a time, used only in the death match (else a lent one) |
