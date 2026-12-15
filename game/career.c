@@ -188,7 +188,7 @@ void career_save(void)
     fprintf(f, "G;3;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->str[0], g->str[1], g->str[2], g->str[3], g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
     for (i = 0; i < 3; i++) {
         const career_class *c = &g->c[i];
-        fprintf(f, "C;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed);
+        fprintf(f, "C;%d;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed, c->paid);
         for (k = 0; k < 8; k++)
             fprintf(f, "D;%d;%d;%s;%s\n", c->points[k], c->grid[k], c->rival[k][0] ? c->rival[k] : "-", c->name[k][0] ? c->name[k] : "-");
         fprintf(f, "K;%d", c->ko);
@@ -267,7 +267,7 @@ int career_load(const char *file, const char *dir)
         }
         else if (*line == 'C' && ++cls < 3) {
             career_class *c = &g.c[cls];
-            good = sscanf(line, "C;%d;%d;%d;%d", &c->league, &c->next, &c->season, &c->placed) == 4 && in(c->league, 0, 3) && in(c->next, 0, 15);
+            good = sscanf(line, "C;%d;%d;%d;%d;%d", &c->league, &c->next, &c->season, &c->placed, &c->paid) >= 4 && in(c->league, 0, 3) && in(c->next, 0, 15);
             d = r = 0;
         } else if (*line == 'K' && in(cls, 0, 2)) {
             career_class *c = &g.c[cls];
@@ -381,13 +381,15 @@ void career_driver(int d)
     career_save();
 }
 
+static void basic_pay(int cls);
 static void season(int cls)
 {
     career_class *c = &g_car_game.c[cls];
     int i, k, n = 0, list[64], used[64] = {0}, tracks = g_nlevels - g_nhidden, nlev = tracks < 64 ? tracks : 64;
-    c->next = c->placed = c->series = 0, c->season++;
+    c->next = c->placed = c->paid = c->series = 0, c->season++;
     memcpy(c->before, c->now, sizeof c->now), c->nbefore = c->nnow, c->nnow = 0;
     memset(c->out, 0, sizeof c->out), memset(c->plan, 0, sizeof c->plan);
+    basic_pay(cls);
     for (i = 0; i < career_races(c) && nlev; i++) {     /* every track once before one comes again */
         do
             k = rand() % nlev;
@@ -855,12 +857,25 @@ void career_rival_arms(short load[22])                   /* 0x4a0a60: four for e
 /* ---- sponsors ---- */
 int career_sponsors(void) { return table_rows("Sponsoren"); }
 
-void career_offer(int n, career_sponsor *s)
+static void offer_of(int n, int cls, career_sponsor *s);
+void career_offer(int n, career_sponsor *s) { offer_of(n, g_class, s); }
+
+static void basic_pay(int cls)                            /* 0x4959a0 from N2Saison (0x466932): the basic amount when a class's season begins with the contract */
 {
-    static const char *const factor[3] = {"SPONFAKTPREMIUM", "SPONFAKTCLASSIC", "SPONFAKTANDERE"};
-    double f = constant(factor[g_class]) * (g_car_game.c[g_class].season < 2 ? constant("SPONSTARTFAKTOR") : 1);
-    if (g_class == 2)                                    /* own choice: else a Bonsai driver would live on the sponsor alone */
-        f *= constant("SAISONPRAEMIEFKZ3") / constant("SAISONPRAEMIEFKZ1");
+    career_game *g = &g_car_game;
+    career_sponsor o;
+    char s[96], a[24];
+    if (g->sponsor < 0 || g->use[cls] < 0)
+        return;
+    offer_of(g->sponsor, cls, &o);
+    g->money += o.basic, book(BOOK_SPONSOR, o.basic, o.name);
+    snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, o.basic)), news(s);
+}
+
+static void offer_of(int n, int cls, career_sponsor *s)
+{
+    /* the table holds the Bonsai amounts; Classic and Premium are them x SPONFAKTCLASSIC / SPONFAKTPREMIUM, whole numbers (0x4c1fd0 .. 0x4c300d) */
+    int f = cls == 2 ? 1 : (int)constant(cls ? "SPONFAKTCLASSIC" : "SPONFAKTPREMIUM");
     memset(s, 0, sizeof *s);
     table_text("Sponsoren", n, "SponsorName", s->name, sizeof s->name);
     table_text("Sponsoren", n, "Slogan", s->slogan, sizeof s->slogan);
@@ -869,6 +884,18 @@ void career_offer(int n, career_sponsor *s)
     s->fourth = (int)(table_number("Sponsoren", n, "MSPlatz4u5Pr\xe4mie") * f), s->bonus = (int)(table_number("Sponsoren", n, "Vertragspr\xe4mie") * f);
     s->place = (int)table_number("Sponsoren", n, "Rennplazierung"), s->share = (int)table_number("Sponsoren", n, "Plazierungsh\xe4ufigkeit");
     s->standing = (int)table_number("Sponsoren", n, "Meisterschaftsplazierung");
+}
+
+/* 0x4966c0 / 0x496770: the contract bonus, once a season, when the place in the standings and the share of good races are reached;
+   checked after each race and at the end of the season */
+static void contract_bonus(career_class *c, const career_sponsor *o, int standing)
+{
+    char s[96], a[24];
+    if (c->paid || standing > o->standing || c->placed < (career_races(c) * o->share + 99) / 100)
+        return;
+    c->paid = 1, g_car_game.money += o->bonus, book(BOOK_BONUS, o->bonus, o->name);
+    snprintf(s, sizeof s, T("%s pays the contract bonus: %s $", "%s zahlt die Vertragspr\xe4mie: %s $"), o->name, career_money(a, o->bonus));
+    news(s);
 }
 
 int career_may_sign(void)
@@ -880,9 +907,12 @@ int career_may_sign(void)
 int career_sign(int n)
 {
     char s[64], file[24];
+    int k;
     if (!in(n, 0, career_sponsors() - 1) || !career_may_sign())
         return 0;
     g_car_game.sponsor = n;
+    for (k = 0; k < 3; k++)
+        basic_pay(k);
     table_text("Sponsoren", n, "SponsorAVI", file, sizeof file);
     snprintf(s, sizeof s, "Sponsor\\SponAVIs\\%s.avi", file);
     career_clip(s);
@@ -1065,16 +1095,12 @@ static void season_end(career_class *c)
 {
     static const char *const key[4] = {"KeyRookie", "KeyAmateur", "KeyProfi", "KeyMeister"}, *const champion[3] = {"PremMeister", "ClassMeister", "BonsMeister"};
     career_game *g = &g_car_game;
-    char s[96], a[24];
+    char s[96];
     int place = career_standing(0), all = (1 << 12) - 1, had = g->keys;
     if (g->sponsor >= 0) {
         career_sponsor o;
         career_offer(g->sponsor, &o);
-        if (place <= o.standing && c->placed * 100 >= o.share * career_races(c)) {
-            g->money += o.bonus, book(BOOK_BONUS, o.bonus, o.name);
-            snprintf(s, sizeof s, T("%s pays the contract bonus: %s $", "%s zahlt die Vertragspr\xe4mie: %s $"), o.name, career_money(a, o.bonus));
-            news(s);
-        }
+        contract_bonus(c, &o, place);
     }
     g->tally[TALLY_SEASONS]++, g->tally[TALLY_TITLES] += place == 1;
     if (!c->best || c->league > c->best_league || (c->league == c->best_league && place < c->best))
@@ -1132,11 +1158,12 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     if (g->sponsor >= 0) {
         career_sponsor o;
         career_offer(g->sponsor, &o);
-        c->placed += !out && p <= o.place;
-        k = (c->next ? 0 : o.basic) + (out ? 0 : p == 1 ? o.win : p < 4 ? o.second : p < 6 ? o.fourth : 0);
+        c->placed += p <= o.place;                       /* 0x4963a2: by the place alone */
+        k = p == 1 ? o.win : p < 4 ? o.second : p < 6 ? o.fourth : 0;
         g->money += k, book(BOOK_SPONSOR, k, o.name);
         if (k)
             snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, k)), news(s);
+        contract_bonus(c, &o, career_standing(0));       /* 0x4964cf: as soon as both are reached */
     }
     hire_due();
     if (g_set.career_adapt) {                            /* own, switchable: first +10, 2 and 3 +4, 6 to 8 or last -8 of 100 of the league's span; the next race clamps it */

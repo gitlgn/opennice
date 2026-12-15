@@ -15,6 +15,7 @@ enum { TALLY_RACES, TALLY_WINS, TALLY_PODIUM, TALLY_PRIZE, TALLY_SEASONS, TALLY_
 typedef struct {
     int league, next, season;                            /* league 0 .. 3; next: how many races are driven */
     int placed;                                          /* races that count for the sponsor */
+    int paid;                                            /* the sponsor's contract bonus of this season is paid */
     int points[8], grid[8];                              /* driver 0 is the player */
     char rival[8][32], name[8][20];
     career_race plan[16];

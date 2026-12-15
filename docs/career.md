@@ -43,9 +43,11 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
 * **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks
   some in `Fahrzeugmarkt`, column `Mietwagen`).
-* **Sponsor** (table `Sponsoren`): a basic amount, a bonus for each place 1, 2 to 3, 4 to 5 and a contract bonus at the end of the season when the place asked for was
-  reached often enough (0x4966c0). Amounts are multiplied by a factor of the class (`SPONFAKTPREMIUM`, `SPONFAKTCLASSIC`, `SPONFAKTANDERE`) and in the first season by
-  `SPONSTARTFAKTOR`.
+* **Sponsor** (table `Sponsoren`, contract object of N2Sponsor 0x495060): the table holds the Bonsai amounts; Classic and Premium get them x `SPONFAKTCLASSIC` (9) and
+  x `SPONFAKTPREMIUM` (15), whole numbers (0x4c1fd0 .. 0x4c300d). The basic amount is paid when a class's season begins with the contract (0x4959a0, from N2Saison), a bonus
+  after each championship race for place 1, 2 to 3, 4 to 5 (0x495c30). A race counts as good when its place is at most `Rennplazierung` (0x4963a2); the contract bonus is paid once,
+  as soon as at least `Plazierungshäufigkeit` % of the season's races (rounded up) were good and the place in the standings is at most `Meisterschaftsplazierung`, checked after each
+  race (0x4964cf) and at the end of the season (0x496770). `SPONFAKTANDERE` and `SPONSTARTFAKTOR` only give the computer drivers their money (0x495ae8).
 
 * **Statistics** (own form of the tables `SpielerSaison`, `Saisonverlauf`, `Kontoauszug` and the totals of `Spielmenu`): every change of the money is booked
   (kind, class, amount, car, track, item or sponsor; the last 64 are kept), every race of the championship leaves place, standing, points and prize money (this
@@ -142,7 +144,6 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 * Opponents' strength as the original's default "dynamic" difficulty (0x47e080, n2game.opt in [formats.md](formats.md)): a value per class (66, 64, 62 at the start) is clamped
   to `GSMIN`..`GSMAX` of the league before each race and kept; nothing else moves it (the race gives it back unchanged, 0x45e3ba). Other cars (special races, death match) take the mean
   of the three + 1, at least 66. The "fixed" setting of the game options is not offered. The switch "Adapt in the career" (own, off by default) adds the old rule of opeNice2: after a championship race +10 % of the league's span for a win, +4 for places 2 and 3, -8 for 6 to 8.
-* Own numbers: the sponsor's factor for Bonsai cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
 * Missing: transport costs. Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
