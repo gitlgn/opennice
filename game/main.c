@@ -2802,7 +2802,7 @@ static void keep_wear(void)
     career_car *m = career_mine();
     int i;
     for (i = 0; m && i < 12; i++) {
-        int w = (int)(race_damage(0, i) * 100 + 0.5f);
+        int w = (int)(race_damage(0, i) * 100.0);       /* cut, as the race end 0x41a7f8 writes it to driver +0x62 (std) */
         m->wear[i] = w < 0 ? 0 : w > 100 ? 100 : w;
     }
     for (i = 0; g_armed && i < 22; i++)

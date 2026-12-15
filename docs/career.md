@@ -33,7 +33,9 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 * **Repair** (0x48ecf0): nine damage items; (car price + worth of the item's part) x damage % x `RepSatz%` (20 unless set) x rate / 1 000 000, rate
   (0x5848c0) and part by item: 0 engine 35, 1 tyres 5, 2 brakes 12, 3 suspension 7, 4 body 25, 5 none, 6 12 without a part, 7 7 with the suspension's
   worth, 8 16 without a part. The car object holds twelve levels (+0x3c) and twelve damages (+0x6c) beside each other, as the driver record holds the twelve
-  tuning words (+0x4a) and the engine's twelve damages (+0x62); opeNice2 takes damage k of the race as item k. The exact copy after a race of std was not traced.
+  tuning words (+0x4a) and the engine's twelve damages (+0x62); at the race's end std writes each damage x 100, cut (_ftol), to driver +0x62 (0x41a7f8), and the career copies level and damage k into item k for k = 0 .. 11 but 6 (0x45e729; km += (distance + 500) / 1000, 0x48f2b0).
+  All amounts are whole $: a part's worth is cut (0x48ebe0), a new level costs the new worth less the old (0x530966), sale and used price are pct x (price + worths) / 100 in whole numbers less km / 2 and the repair (0x48eed0, 0x48f040).
+  Not yet traced: how the repair total sums its items (0x48de00); opeNice2 still adds them unrounded.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
 * **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
 * **Hired car** (0x48f2f0, `Leihpreis` 10 of 1000): 1 % of the price for each race. The firm repairs it (`readmetp.txt`). Own: it cannot be tuned, every car at the dealer's can be hired (the original marks

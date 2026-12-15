@@ -466,18 +466,22 @@ int career_standing(int d)
 }
 
 /* ---- money ---- */
-static double part_worth(const career_car *c, int part, int level)     /* 0x48ebe0 */
+static int part_worth(const career_car *c, int part, int level)       /* 0x48ebe0: (1 + r / 1000) multiplied level times, - 1, x price, cut to whole $ */
 {
-    static const double rise[PARTS] = {0.100, 0.005, 0.010, 0.020, 0.010};     /* 0x5848a8 by the part's number */
-    return career_price(c->car) * (pow(1 + rise[part], level) - 1);
+    static const int rise[PARTS + 2] = {100, 5, 10, 20, 10, -1, 10};      /* 0x5848a8 by the part's number; 6 = nitro */
+    double f = 1, step = 1.0 - rise[part] * -0.001;
+    int k;
+    for (k = 0; k < level; k++)
+        f *= step;
+    return (int)((f - 1) * career_price(c->car));
 }
 
 int career_part_cost(const career_car *c, int part)
 {
-    return c->part[part] < 5 ? (int)(part_worth(c, part, c->part[part] + 1) - part_worth(c, part, c->part[part]) + 0.5) : 0;
+    return c->part[part] < 5 ? part_worth(c, part, c->part[part] + 1) - part_worth(c, part, c->part[part]) : 0;     /* the new part's worth less the old one's (0x530966) */
 }
 
-int career_nitro_cost(const career_car *c) { return c->nitro ? 0 : (int)(career_price(c->car) * 0.010 + 1e-4); }     /* 0x48ebe0 with part 6, level 1: 10 of 1000 (0x5848f8) */
+int career_nitro_cost(const career_car *c) { return c->nitro ? 0 : part_worth(c, 6, 1); }     /* 0x48ebe0 with part 6, level 1 */
 
 int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
 {
@@ -490,19 +494,18 @@ int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
     return (int)(sum + 0.5);
 }
 
-static int value(const career_car *c, double share)       /* 0x48f040 (Verk% 60) and 0x48eed0 (Kauf% 90) */
+static int value(const career_car *c, int share)          /* 0x48f040 (Verk% 60) and 0x48eed0 (Kauf% 90): whole $ all the way */
 {
-    double v = career_price(c->car);
-    int k, r;
+    int v = career_price(c->car), k, r;
     for (k = 0; k < PARTS; k++)
         v += part_worth(c, k, c->part[k]);
-    v += c->nitro ? career_price(c->car) * 0.010 : 0;
-    r = (int)(v * share) - c->km / 2 - career_repair_cost(c);
+    v += part_worth(c, 6, c->nitro != 0);
+    r = share * v / 100 - (c->km >> 1) - career_repair_cost(c);
     return r > 0 && !c->hired ? r : 0;
 }
 
-int career_worth(const career_car *c) { return value(c, 0.6); }
-int career_used_price(const career_car *c) { int r = value(c, 0.9); return r > 1000 ? r : 1000; }
+int career_worth(const career_car *c) { return value(c, 60); }
+int career_used_price(const career_car *c) { int r = value(c, 90); return r > 1000 ? r : 1000; }
 
 static int pay(int sum, int kind, const char *what)
 {
@@ -554,7 +557,7 @@ static void used_make(const char *car)                   /* 0x48f830 with "used"
     for (k = 0; k < PARTS; k++)                          /* the parts a level of 0 .. 5 each */
         c->part[k] = lot(6);
     c->nitro = lot(2);
-    c->km = value(c, 0.9) * (lot(10) + 1) / 50;          /* 0x48fdb4 */
+    c->km = value(c, 90) * (lot(10) + 1) / 50;          /* 0x48fdb4 */
     g->used_age[g->nused++] = 0;
 }
 
