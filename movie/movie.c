@@ -43,7 +43,7 @@ static struct {
     mv_shot shot[MV_SHOTS];
     char cars[8][16];                                    /* for record: the field */
     int paint[8];
-    int ncars;
+    int ncars, arms[8];                                  /* for record: the weapons of every car, 1 .. 22 as in the settings */
 } g_mv;
 
 static struct { char file[260], track[32], level[32]; float seconds; } g_mv_record;
@@ -215,6 +215,12 @@ static int movie_load(const char *file, int *aa)
             int n;
             if (!(w = mv_word(&s)) || sscanf(w, "%39[^=]=%d", name, &n) != 2 || !settings_put(name, n))
                 return mv_fail("set name=number");
+        } else if (!strcmp(w, "arms")) {                 /* arms 7,8,9: these weapons, full, for every car of the next record */
+            char *c;
+            int n = 0;
+            memset(g_mv.arms, 0, sizeof g_mv.arms);
+            for (c = (w = mv_word(&s)) ? strtok(w, ",") : NULL; c && n < 8; c = strtok(NULL, ","))
+                g_mv.arms[n++] = atoi(c);
         } else if (!strcmp(w, "record")) {
             if (!mv_record(s))
                 return 0;
@@ -321,6 +327,11 @@ static void mv_field(race_options *o)                   /* start_race: the cars 
     if (!g_mv.ncars)
         return;
     o->ncars = g_mv.ncars;
+    if (g_mv.arms[0]) {
+        o->items = o->armed = 1;
+        for (k = 0; k < RACE_CARS; k++)
+            chosen_arms(o->load[k], g_mv.arms);
+    }
     for (k = 0; k < g_mv.ncars; k++) {
         snprintf(o->car[k].car, sizeof o->car[k].car, "%s", g_mv.cars[k]);
         o->car[k].paint = g_mv.paint[k], o->grid[k] = k ? k : o->ncars;
@@ -338,7 +349,7 @@ static int mv_do_record(void)
     for (i = 0; i < g_ncars; i++)
         if (!_stricmp(g_cars[i].dir, g_mv.cars[0]))
             g_set.car = i;
-    g_demo = 1, g_event = 0, g_set.hunt = 0;
+    g_demo = 1, g_event = 0;                             /* set hunt=3 before: a death match */
     printf("recording %s: %s %s, %d cars, %.0f s\n", g_mv_record.file, g_mv_record.track, g_mv_record.level, g_mv.ncars, g_mv_record.seconds);
     if (!start_race())
         return fprintf(stderr, "the race did not start\n"), 0;

@@ -27,6 +27,7 @@ One command per line, `#` starts a comment. Units of the game: 10 are a metre.
 | `out film.mp4` | the video |
 | `frames folder` | instead: single TGA pictures, no sound |
 | `record file.n2r Track level car,car,... seconds` | a race of computer drivers, kept as replay; only when the file is not there yet. `car:3` = paint 3, `car:o` = the look of the 1998 demo (needs `set democars=1` and `--demo`). Other race settings with `set` before it, e.g. `laps=1` |
+| `arms 7,8,9,6` | the weapons of every car in the next `record`, full: 1 Gatling, 2 oil, 3 nails, 4 nail gun, 5 slicer, 6 mines, 7 homing missile, 8 EMP missile, 9 grenades, 10 .. 22 the rest of the game's list (`menu_weapon` in `game/menu.c`) |
 | `replay file.n2r` | the recording the following shots show |
 | `shot seconds` | a new shot |
 | `black seconds` | black; texts and pictures can lie on it like on a shot. It runs on the replay before it |
