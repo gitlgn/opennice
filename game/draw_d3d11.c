@@ -55,6 +55,7 @@ typedef struct {
     float cine[4];               /* film look: x sharp distance, y how much blur, z vignette */
     float cine_tint[4];
     float eyes[4];               /* the eye: x, y how far it follows into the dark / the light this picture, z: start again, w: light of the open air (0 = off) */
+    float vol[4];                /* light in the room: x how much more where the air is mostly in shade (0 = as before), y seen from the side, z density */
 } cbuf;
 
 static ID3D11Device *dev;
@@ -105,8 +106,8 @@ static ID3D11SamplerState *compare;
 static ID3D11RasterizerState *rs_cast;
 static ID3D11DepthStencilState *ds_cast;
 static ID3D11BlendState *plus;
-static ID3D11PixelShader *cast_ps, *corner_ps, *corner_ms_ps, *corner_put_ps, *bright_ps, *down_ps, *up_ps, *air_ps, *air_ms_ps, *air_put_ps, *air_put_ms_ps;
-static layer corner, airs, glows[GLOWS];
+static ID3D11PixelShader *cast_ps, *corner_ps, *corner_ms_ps, *corner_put_ps, *bright_ps, *down_ps, *up_ps, *air_ps, *air_ms_ps, *air_put_ps, *air_put_ms_ps, *room_x_ps, *room_y_ps, *room_x_ms_ps, *room_y_ms_ps;
+static layer corner, airs, airs2, glows[GLOWS];
 static int want_hdr, want_gloss, around_size, around_ready;
 static ID3D11Texture2D *around_tex, *around_depth;
 static ID3D11ShaderResourceView *around_srv;
@@ -143,7 +144,7 @@ static const char hlsl[] =
     "  float4 sun; float4 eye; float4 fog; float4 flags; float4 tint; float4 sky; float4 lamp[32];\n"
     "  row_major float4x4 sunmap[4]; row_major float4x4 beam[4]; float4 cast;\n"
     "  row_major float4x4 roofmap; float4 rain; float4 star; float4 depth; float4 look; float4 ray[3]; float4 air; float4 haze; float4 flash[16]; float4 wind; float4 from;\n"
-    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 grime; float4 grime_col; float4 heat; float4 heatz; float4 heatcam; float4 hot[16]; float4 cine; float4 cine_tint; float4 eyes; };\n"
+    "  row_major float4x4 before; row_major float4x4 unshifted; row_major float4x4 world_before; float4 calm; float4 calm2; float4 grime; float4 grime_col; float4 heat; float4 heatz; float4 heatcam; float4 hot[16]; float4 cine; float4 cine_tint; float4 eyes; float4 vol; };\n"
     "Texture2D<float> eye_level : register(t12);\n"
     "Texture2D tex : register(t0); Texture2D env : register(t1); SamplerState smp : register(s0);\n"
     "Texture2DArray<float> sunmaps : register(t2); Texture2DArray<float> beams : register(t3); Texture2DArray<float> roofs : register(t5); SamplerComparisonState cmp : register(s1);\n"
@@ -399,6 +400,18 @@ static const char hlsl[] =
     "  return float4(lerp(fog.rgb, i.col * tint.rgb, k), 1) * (t.a * i.m.x); }\n"
     /* the air, at half size: follows each look through the shadow maps of sun and lamps and adds up what is lit; 24 steps, longer
      * ones far away, the first of them shifted by a 4 x 4 pattern that the way back to full size evens out again */
+    /* light in the room (setting volumetric): 40 looks into the sun's shadow maps along the way, each pixel shifted on its own (blurred
+     * afterwards). Lit air counts as before; lit air with shade before and behind it on the way (within four looks) counts up to
+     * vol.x times more and is also seen from the side: beams through windows, between trees, out of tunnels */
+    "float3 room(float3 way, float far, float z, int2 cell) { float end = min(far, 2200), before = 0, lit[40], w[40];\n"
+    "  float shift = frac(52.9829189 * frac(dot(float2(cell), float2(0.06711056, 0.00583715))));\n"
+    "  for (int k = 0; k < 40; k++) { float a = (k + shift) / 40, t = end * a * a, next = end * (k + 1) * (k + 1) / 1600; w[k] = (next - before) * exp(-t / 1500); before = next;\n"
+    "    lit[k] = sunpoint(eye.xyz + way * t); }\n"
+    "  float S = 0, B = 0;\n"
+    "  for (int j = 0; j < 40; j++) { float around = 0; for (int m = 1; m <= 4; m++) around += lit[max(j - m, 0)] + lit[min(j + m, 39)];\n"
+    "    S += lit[j] * w[j]; B += lit[j] * w[j] * saturate(1 - around / 8 * 1.15) * exp(-j * j / 900.0); }\n"
+    "  float c = dot(way, sun.xyz), ahead = saturate(c), toward = 0.10 + 0.35 * pow(ahead, 3) + 0.9 * pow(ahead, 24), side = 0.7975 / pow(1.2025 - 0.9 * c, 1.5);\n"
+    "  return (toward * S + (toward + vol.y * side) * (vol.x - 1) * B) / 900 * air.x * vol.z * (z > 59000 ? 0.4 : 1) * tint.rgb; }\n"
     "float4 vps(BO i) : SV_Target { int2 size;\n"
     "#ifdef MS\n int count; zbuf.GetDimensions(size.x, size.y, count);\n#else\n zbuf.GetDimensions(size.x, size.y);\n#endif\n"
     "  int2 cell = int2(i.pos.xy), at = cell * 2; float z = place(at, size).z; float2 c = (at + 0.5) / size * float2(2, -2) + float2(-1, 1);\n"
@@ -408,11 +421,12 @@ static const char hlsl[] =
     "  float ahead = saturate(dot(way, sun.xyz)), toward = (0.10 + 0.35 * pow(ahead, 3) + 0.9 * pow(ahead, 24)) * (z > 59000 ? 0.4 : 1);\n"
     "  if (air.x + air.y + haze.w > 0) for (int k = 0; k < 24; k++) { float a = (k + s) / 24, t = end * a * a, next = end * (k + 1) * (k + 1) / 576, part = next - before; before = next;\n"
     "    float3 p = eye.xyz + way * t; float thin = exp(-t / 1500);\n"
-    "    if (air.x > 0) light += sunpoint(p) * air.x * toward * thin * part / 900 * tint.rgb;\n"
+    "    if (air.x > 0 && vol.x <= 0) light += sunpoint(p) * air.x * toward * thin * part / 900 * tint.rgb;\n"
     "    if (air.y > 0) for (int j = 0; j < (int)tint.w; j++) { float3 d = p - lamp[4 * j].xyz; float f = dot(d, lamp[4 * j + 3].xyz) - 12;\n"
     "      if (f > 0 && f < 500) { float x = dot(d, lamp[4 * j + 1].xyz) / (9 + 0.34 * f), y = (dot(d, lamp[4 * j + 2].xyz) - 2) / (3 + 0.13 * f);\n"
     "        light += exp(-2.5 * (x * x + y * y)) * beampoint(p, j) * air.y * (1 - f / 500) / (1 + f / 70) * part / 60 * float3(1, 0.97, 0.88); } }\n"
     "    for (int m = 0; m < (int)haze.w; m++) { float3 d = flash[2 * m].xyz - p; float f = saturate(1 - dot(d, d) * flash[2 * m].w * 1.7); light += flash[2 * m + 1].rgb * f * f * f * part / 900; } }\n"
+    "  if (air.x > 0 && vol.x > 0) light += room(way, far, z, cell);\n"
     "  float mist = z > 59000 ? 0 : 1 - exp(-max(far - 250, 0) * air.z);\n"
     "  return float4(light * (1 - mist) + haze.rgb * mist, mist); }\n"
     "float4 qps(BO i) : SV_Target { int2 cell = int2(i.pos.xy) / 2, size, full; tex.GetDimensions(size.x, size.y);\n"
@@ -421,6 +435,15 @@ static const char hlsl[] =
     "  for (int y = -2; y < 2; y++) for (int x = -2; x < 2; x++) { int2 p = clamp(cell + int2(x, y), 0, size - 1);\n"
     "    float w = abs(place(p * 2, full).z - z) < 0.06 * z + 3 ? 1 : 0.002; sum += tex.Load(int3(p, 0)) * w, all += w; }\n"
     "  return sum / all; }\n"
+    /* light in the room: blurred at half size along x, then y, not across edges of the depth */
+    "float4 vblur(int2 at, int2 dir) { int2 size, full; tex.GetDimensions(size.x, size.y);\n"
+    "#ifdef MS\n int count; zbuf.GetDimensions(full.x, full.y, count);\n#else\n zbuf.GetDimensions(full.x, full.y);\n#endif\n"
+    "  float z = place(at * 2, full).z, all = 0; float4 sum = 0;\n"
+    "  for (int k = -7; k <= 7; k++) { int2 p = clamp(at + dir * k, 0, size - 1);\n"
+    "    float w = exp(-k * k / 20.0) * (abs(place(p * 2, full).z - z) < 0.06 * z + 3 ? 1 : 0.002); sum += tex.Load(int3(p, 0)) * w, all += w; }\n"
+    "  return sum / all; }\n"
+    "float4 vxps(BO i) : SV_Target { return vblur(int2(i.pos.xy), int2(1, 0)); }\n"
+    "float4 vyps(BO i) : SV_Target { return vblur(int2(i.pos.xy), int2(0, 1)); }\n"
     /* reflections in the lens: as strong as the sun is uncovered (the original reads the picture back for that, 0x411e60) */
     "VO fvs(VI i) { VO o = (VO)0; o.pos = float4(i.pos.xy, 0, 1); o.uv = i.uv; o.col = i.col; float open = 0;\n"
     "  for (int y = 0; y < 6; y++) for (int x = 0; x < 6; x++) open += seen(star.xy + (float2(x, y) / 2.5 - 1) * star.zw) > 59000;\n"
@@ -750,7 +773,7 @@ static void drop_targets(void)
 {
     int i;
     drop_layer(&corner);
-    drop_layer(&airs);
+    drop_layer(&airs), drop_layer(&airs2);
     drop_layer(&moves), drop_layer(&eyelevel[0]), drop_layer(&eyelevel[1]), drop_layer(&obj), drop_layer(&tiles), drop_layer(&history[0]), drop_layer(&history[1]), drop_layer(&blurred), drop_layer(&sharpened);
     REL(obj_dsv);
     REL(obj_depth);
@@ -899,7 +922,7 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     corner_ps = make_ps("aps"), corner_put_ps = make_ps("pps"), heat_ps = make_ps("hzps"), cine_ps = make_ps("cnps");
     defines = many;
     corner_ms_ps = make_ps("aps"), heat_ms_ps = make_ps("hzps"), cine_ms_ps = make_ps("cnps"), wet_ms_ps = make_ps("wps"), lens_ms_vs = make_vs("fvs", 0), glow_ms_ps = make_ps("gps");
-    air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps");
+    air_ms_ps = make_ps("vps"), air_put_ms_ps = make_ps("qps"), room_x_ms_ps = make_ps("vxps"), room_y_ms_ps = make_ps("vyps");
     motion_ms_ps = make_ps("xps");
     if (samples > 1)
         mark_ps = make_ps("rps");
@@ -914,8 +937,8 @@ int draw_init(void *hwnd, int w, int h, int want_samples)
     grass_vs = make_vs("gvs", 0);
     if (!grass_vs)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
-    air_ps = make_ps("vps"), air_put_ps = make_ps("qps");
-    if (!air_ps || !air_ms_ps || !air_put_ps || !air_put_ms_ps)
+    air_ps = make_ps("vps"), air_put_ps = make_ps("qps"), room_x_ps = make_ps("vxps"), room_y_ps = make_ps("vyps");
+    if (!air_ps || !air_ms_ps || !air_put_ps || !air_put_ms_ps || !room_x_ps || !room_y_ps || !room_x_ms_ps || !room_y_ms_ps)
         return err[0] ? 0 : fail("shader creation", E_FAIL);
     wet_ps = make_ps("wps"), lens_vs = make_vs("fvs", 0), lens_ps = make_ps("fps");
     if (!wet_ps || !wet_ms_ps || !lens_vs || !lens_ms_vs || !lens_ps || !glow_ms_ps)
@@ -953,6 +976,10 @@ void draw_quit(void)
     REL(air_ms_ps);
     REL(air_put_ps);
     REL(air_put_ms_ps);
+    REL(room_x_ps);
+    REL(room_y_ps);
+    REL(room_x_ms_ps);
+    REL(room_y_ms_ps);
     REL(lens_ps);
     REL(glow_ms_ps);
     REL(lens_vs);
@@ -1372,6 +1399,7 @@ void draw_begin(const draw_view *v)
     cbv.look[3] = (float)v->air;
     memcpy(cbv.ray[0], v->right, 12), memcpy(cbv.ray[1], v->up, 12), memcpy(cbv.ray[2], v->fwd, 12);
     cbv.air[0] = v->shafts, cbv.air[1] = v->cones, cbv.air[2] = v->haze;
+    memcpy(cbv.vol, v->room, 12);
     memcpy(cbv.haze, v->haze_color, 12), cbv.haze[3] = v->air ? (float)v->nflashes : 0;
     for (i = 0; i < v->nflashes; i++) {
         memcpy(cbv.flash[2 * i], v->flash[i].pos, 12), cbv.flash[2 * i][3] = 1 / (v->flash[i].reach * v->flash[i].reach);
@@ -1599,6 +1627,10 @@ void draw_air(void)
     ID3D11DeviceContext_OMSetRenderTargets(ctx, 0, NULL, NULL);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &into->depth_srv);
     whole_picture(airs.rtv, airs.w, airs.h, samples > 1 ? air_ms_ps : air_ps, NULL, NULL);
+    if (cbv.vol[0] > 0 && make_layer(&airs2, airs.w, airs.h, DXGI_FORMAT_R16G16B16A16_FLOAT)) {   /* light in the room: blurred */
+        whole_picture(airs2.rtv, airs2.w, airs2.h, samples > 1 ? room_x_ms_ps : room_x_ps, NULL, airs.srv);
+        whole_picture(airs.rtv, airs.w, airs.h, samples > 1 ? room_y_ms_ps : room_y_ps, NULL, airs2.srv);
+    }
     whole_picture(into->rtv, into->w, into->h, samples > 1 ? air_put_ms_ps : air_put_ps, cover, airs.srv);
     ID3D11DeviceContext_PSSetShaderResources(ctx, 4, 1, &none);
     scene_again();

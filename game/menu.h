@@ -36,6 +36,7 @@ typedef struct {
     int career_adapt;                                    /* own: the career's opponents follow the player (0 = as the original) */
     int arms[8];                                         /* own: the eight weapons when items is 2 (item + 1, 0 none) */
     int paid_repair;                                     /* own: the repair after a race is paid, and only when the money is enough (0 = as the original, career.c after_race) */
+    int vol;                                             /* own: light of the sun in the air as beams through openings: 0 as before, 1, 2 strong */
 } menu_settings;
 extern menu_settings g_set;
 

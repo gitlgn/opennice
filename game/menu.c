@@ -26,7 +26,7 @@
 #include "music.h"
 #include "cheat.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -54,7 +54,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"film", &g_set.film, 0, 1}, {"relief", &g_set.relief, 0, 1}, {"hdtextures", &g_set.hdtex, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"volumetric", &g_set.vol, 0, 2}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"film", &g_set.film, 0, 1}, {"relief", &g_set.relief, 0, 1}, {"hdtextures", &g_set.hdtex, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
     {"music2off", &g_set.music_off[0], 0, 0x7fffffff}, {"music1off", &g_set.music_off[1], 0, 0x7fffffff}, {"ownmusic", &g_set.ownmusic, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
@@ -1944,6 +1944,8 @@ static void build(void)
         snprintf(value(T("Paint and windows", "Lack und Scheiben"), &g_set.gloss, 0, 2, 1, MENU_PICTURE, T("Cars mirror the track, the sky and the others", "Autos spiegeln Strecke, Himmel und die anderen"))->shown,
                  64, "%s", g_set.gloss > 1 ? T("mirroring, fine", "spiegelnd, fein") : g_set.gloss ? T("mirroring", "spiegelnd") : T("as in 1998", "wie 1998"));
         onoff(T("Atmosphere", "Atmosph\xe4re"), &g_set.air, MENU_PICTURE, T("Haze, shafts of light, lit smoke, explosions light up the road", "Dunst, Lichtstrahlen, beleuchteter Rauch, Explosionen erhellen die Stra\xdf" "e"));
+        snprintf(value(T("Light in the room", "Licht im Raum"), &g_set.vol, 0, 2, 1, MENU_PICTURE, T("Beams of sunlight in the air: through openings of tunnels, between trees and houses (with atmosphere and shadows)", "Sonnenstrahlen in der Luft: durch Tunnel\xf6" "ffnungen, zwischen B\xe4umen und H\xe4usern (mit Atmosph\xe4re und Schatten)"))->shown,
+                 64, "%s", g_set.vol > 1 ? T("strong", "kr\xe4" "ftig") : g_set.vol ? T("on", "an") : T("as before", "wie bisher"));
         snprintf(value(T("Nature", "Natur"), &g_set.nature, 0, 2, 1, MENU_PICTURE, T("Grass beside the road, wind in the trees, fine surface of road and rock", "Gras am Stra\xdf" "enrand, Wind in den B\xe4umen, feine Oberfl\xe4" "chen"))->shown,
                  64, "%s", g_set.nature > 1 ? T("alive, dense grass", "lebendig, dichtes Gras") : g_set.nature ? T("alive", "lebendig") : T("as in 1998", "wie 1998"));
         onoff(T("Wet road", "Nasse Stra\xdf" "e"), &g_set.wet, MENU_PICTURE, T("The road mirrors in the rain", "Die Stra\xdf" "e spiegelt bei Regen"));

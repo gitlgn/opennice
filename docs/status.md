@@ -7,7 +7,7 @@ Updated after every package; last: 2026-12-15 (film mode beside the game; HD add
 | Area | |
 |---|---|
 | Engine | car physics, computer drivers, race rules, items and weapons of `n2_arc.exe` in C; checked against the original byte by byte on recordings and random states ([hook.md](hook.md), [porting.md](porting.md)) |
-| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, haze, light of explosions, grass, wind, motion blur, calm edges far away, eye adaptation in tunnels, mud and rain on the cars, spray, heat shimmer, film look of the TV cameras, relief of rock and road, HD textures out of the folder hd, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
+| Picture | all tracks, also reversed and mirrored, all cars, weather, night, lights, shadows, light beyond white, mirroring paint, shafts of light, light in the room (beams through openings), haze, light of explosions, grass, wind, motion blur, calm edges far away, eye adaptation in tunnels, mud and rain on the cars, spray, heat shimmer, film look of the TV cameras, relief of rock and road, HD textures out of the folder hd, smoke, sparks, tyre marks, TV cameras ([renderer.md](renderer.md)) |
 | Sound | cars, track, music of N.I.C.E. 1 and 2 or of an own folder, stereo to 7.1 |
 | In the race | map, mirror, names, curve arrows, dials, damage display; keyboard, gamepad with vibration, both with keys of the player's choice |
 | Kinds of race | quick race, training, time attack with ghosts, arcade game, fox hunting, death match, career: all the original has for one player |
@@ -91,7 +91,7 @@ Collected for the release notes; every package adds its own.
 
 | Area | Original | opeNice2 |
 |---|---|---|
-| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, grass, wind, motion blur, edges calmed over several pictures, the eye adapting to the dark, mud and rain on the cars, spray behind the wheels, heat shimmer, film look of the TV cameras, relief out of the pictures, HD textures (optional add-on, made on the player's computer); each can be set to "as in 1998" |
+| Picture | 640 x 480 and up, light per corner | modern light, shadows, mirroring paint, haze, beams of sunlight in the air, grass, wind, motion blur, edges calmed over several pictures, the eye adapting to the dark, mud and rain on the cars, spray behind the wheels, heat shimmer, film look of the TV cameras, relief out of the pictures, HD textures (optional add-on, made on the player's computer); each can be set to "as in 1998" |
 | Programs | two, `n2_arc` and `n2_std`, with menus of their own | one program, one menu |
 | Physics | slightly different rounding in the two programs | those of `n2_arc` |
 | Tracks | quick race and training: free once driven in the career | all free |
