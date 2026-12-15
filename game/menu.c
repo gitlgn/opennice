@@ -25,6 +25,7 @@
 #include "tables.h"
 #include "music.h"
 #include "cheat.h"
+#include "n1track.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1};
 int g_event, g_hunt, g_death;
@@ -276,6 +277,14 @@ static void find_levels(void)                            /* Strecken.txt: #folde
             strcpy(l->dir, "Austria"), strcpy(l->level, "Austria4"), strcpy(l->title, "Alpine Grand Prix IV (Hidden)");
         }
         free(t);
+    }
+    for (n = 0; g_nlevels && (int)n < 12; n++) {      /* the tracks of N.I.C.E. 1, when its folder is there (n1track.c) */
+        menu_level *l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1));
+        if (!l)
+            break;
+        g_levels = l;
+        if (n1_level((int)n, l[g_nlevels].dir, l[g_nlevels].level, l[g_nlevels].title))
+            g_nlevels++, g_nhidden++;
     }
 }
 

@@ -723,9 +723,9 @@ texture pages in the exe (ground, road, lights, sprites, signs, tunnel, scenery;
 
 ### `.rda` track
 
-Little endian, read whole into a buffer (loader 0x41b2d8, at most 0x16e360 bytes). Units: the road points lie exactly 2048
-apart and the road is 896 wide. The cars give the scale: the Impala mesh is 634 long (a 1958 Impala is 5.3 m), the
-Mustang 575 (a Mach 1 is 4.8 m), so one N1 unit is about 8.3 mm, 1/12 of an N2 unit (the road 7.4 m wide, a lap of
+Little endian, read whole into a buffer (loader 0x41b2d8, at most 0x16e360 bytes). Units: the road points lie 2048 apart (8192
+over the gap of a jump) and the road is about 2560 wide (faces with flag `0x8000`, measured on test1). The cars give the scale: the Impala mesh is 634 long (a 1958 Impala is 5.3 m), the
+Mustang 575 (a Mach 1 is 4.8 m), so one N1 unit is about 8.3 mm, 1/12 of an N2 unit (the road 21 m wide: three lanes, a lap of
 0.9 to 1.1 million units 7.5 to 9.5 km). Y is up, as in N.I.C.E. 2.
 
 ```
@@ -758,7 +758,8 @@ face[nFaces]    u16 corners (3..12), u16 ? (0 in most cars, varies in others), u
 ```
 
 u and v are in 1/16 pixel of the page. The flags share their bits with N.I.C.E. 2's faces: `0x20` textured, `0x2000`
-colour-keyed (holes); `0x4000` and `0x8000` appear on page 0 and are not decoded. In tracks, `(flags >> 16) & 0xff` = 0..6
+colour-keyed (holes); `0x8000` marks the road a car drives on
+(up-facing faces of page 0, and of page 4 in tunnels); `0x4000` appears on page 0 and is not decoded. In tracks, `(flags >> 16) & 0xff` = 0..6
 picks the page: entry 8 + page of the scenario's list of pages in the exe (the v values of each page index stay below the
 page's height: shown by `game/n1track.c`, signs read the right way). The second word is a colour in RGB 565 on faces
 without texture, and a light step 7..30 on textured ones (the 8 bit renderer takes row 4 x step of the scenario's `.IPL`;
@@ -783,8 +784,21 @@ against the stored normal with the same sign on every N1 face and every face of 
 
 ### `.idl` racing line
 
-One `i16` per road point (the count equals the track's), values about -1170..1110: probably the lateral offset of the
-racing line in N1 units (the road's half width is 448, so a scale or a wider driving area is open). Loaded into 0x4d360c.
+One `i16` per road point (the count equals the track's), values about -1170..1180: the racing line's offset to the right
+of the centre line in N1 units (within the road's half width of about 1280 at all but a few points; it goes to the inside of
+curves). Loaded into 0x4d360c. The file names pair with the tracks (`Aegypten` = test1, `Aegypten2` = test7, ...).
+
+### Heights: jumps, loops, bumps
+
+The roads lie at y = 0 except in three kinds of places, the same on every track (measured on all 12):
+
+| | N1 road points | Height | What |
+|---|---|---|---|
+| Jump | 8 | 1568 (131 N2 units) | ramp up over 3 points at about 11 degrees, a gap of 8192 (683 N2 units) without road faces, ramp down |
+| Loop | 19 | 10236 (853 N2 units) | the road goes round a vertical circle, 436 forward per point |
+| Bump | 3 | 64 | a low hump; several in a row on some tracks |
+
+Every track has one to three jumps; all but test9 (Arctic II) have one or two loops.
 
 ### What N.I.C.E. 2's simulation would need
 
@@ -795,8 +809,29 @@ triangles, light `a` = 204 x the step's brightness, uv from 1/16 pixel to N2's 1
 land texture around the cells; one N2 road point per N1 point (2048 apart, 171 N2 units: about five times as far apart as
 N2's own) with its frame and draw ranges from the cells of the point and its neighbours; no racing line, no objects. `.TXI`
 lists the seven pages and the land, the pages come from `TXPAGES` as they are (16 bit or 8 bit TGA, the 256-colour copies
-are not needed). The sky is a ball of 16 sides built there, the N1 picture four times round. Only to be seen: the road
-points are too far apart for N2's cars and computer drivers.
+are not needed). The sky is a ball of 16 sides built there, the N1 picture four times round.
+
+Package 2 (2026-12-15), to drive: five N2 road points per 2048 N1 units (34 N2 units apart, as N2's own; twenty over a
+jump's gap) on a Catmull-Rom spline through N1's, the right side level, kept the same way round over the top of a loop; the
+racing line from the `.idl` (/12, along the right side); curve hints as for `austria4` (computed with sines, no angle
+functions, so the same on every computer); tunnels where the road has page 4; road faces (`0x8000`) take copies of their
+page named `N1ROAD_0..6`, which `TXExtra.txt` gives N2's asphalt (`80,0,0.4`), the land grass, Arctic's snow. The faces a car
+can reach (within 3500 N1 units of the centre line) come in groups by N1 point, the far ones after them outside every draw
+range. `R1Egypt1` etc. are the reversed twins (as N2's: point 0 first, columns 0 and 2 negated). Three needs of the engine
+that N2's own tracks always meet:
+* every vertex gets its road point by a walk of at most 128 points from the last vertex's (0x4169d0): the vertices are
+  written in the order of their nearest road point, else the walk stops early and the road's faces land in the wrong lists
+  (the cars then fall through);
+* the engine looks at the first placed object of every point's range even when there is none: one object without a mesh
+  far below;
+* the wheels read the colour below them from the 256-colour copy of the face's texture (`Textures\256col`, 256 x 256,
+  8 bit; dust): it is made from the page, stretched, in a fixed 3-3-2 palette.
+
+Driven with computer drivers (`--race`, Phantom): the road, racing line and curves work; on Arctic II (no loop) whole laps
+at gravity 100, both ways. Jumps need about 208 km/h at the ramp's edge with N2's gravity 180, the computer cars come with
+about 194 and fall into the gap; a car that falls there is put back on the road point above the gap and falls again, for
+ever. At gravity 100 (a setting of the game) they jump. Loops: a car at 212 km/h climbs some 400 of the 853 units and rolls
+back; N2's physics does not go round them. Open: what to do with loops and jumps (owner's decision).
 
 The simulation (`engine/`) reads only N2 files, so N1 content would have to be turned into them, the way `game/alps4.c`
 builds Austria 4 while it is read: a `.LVL` (vertices, faces with at most 4 corners, road points every ~33 units with their

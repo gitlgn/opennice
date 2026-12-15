@@ -2,8 +2,9 @@
  * opeNice2 - open reimplementation of N.I.C.E. 2
  * The twelve tracks of N.I.C.E. 1 as N.I.C.E. 2 tracks (n1track.h). Each scenario is a folder of its own (N1Egypt ...)
  * with two levels (N1Egypt1, N1Egypt2). Read from the player's N1 folder and turned into a LVL with its lists while it is
- * read; always the same, so that a race over the network agrees. Package 1: to be seen (road points as N1 has them, no
- * racing line, no surfaces, no sounds yet). Formats: docs/formats.md, "N.I.C.E. 1". */
+ * read; always the same, so that a race over the network agrees (no angle functions). R1Egypt1 is the reversed twin.
+ * Road points, racing line (.idl), curve hints, tunnels, road surface; no objects, sounds, pit lane yet.
+ * Formats: docs/formats.md, "N.I.C.E. 1". */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include "n1track.h"
@@ -14,7 +15,8 @@
 #include <string.h>
 
 #define SCALE (1.0f / 12)                                /* an N1 unit is about 8.3 mm, an N2 unit about 10 cm */
-enum { CELL = 4096, PAGES = 7, GROUND_TEX = PAGES, MARGIN = 12, GROUND_Y = -16, TILES = 8, MAXV = 65535 };
+enum { CELL = 4096, PAGES = 7, GROUND_TEX = PAGES, ROAD_TEX = PAGES + 1, MARGIN = 12, GROUND_Y = -16, TILES = 8, MAXV = 65535,
+       SUB = 5 /* N2 points per N1 point */, WIN = 3 /* N1 points to each side in a draw range */, REACH = 3500 /* N1 units */, MAXROAD = 4000 };
 
 typedef struct { const char *dir, *page[PAGES], *ground, *sky; } scenario;
 static const scenario g_scen[6] = {                      /* the exe's lists of pages by day: entries 8 to 14, 2 and 1 */
@@ -99,12 +101,29 @@ static void w16(uint8_t **o, unsigned v) { (*o)[0] = (uint8_t)v, (*o)[1] = (uint
 static void wf(uint8_t **o, float f) { memcpy(*o, &f, 4), *o += 4; }
 
 typedef struct { int cx, cz, point; const uint8_t *mesh; } cell;
-typedef struct { const uint8_t *b; size_t n; uint32_t nroad, pvs; } rda;
+typedef struct {                                         /* an N1 track as read */
+    uint8_t *raw;
+    size_t n;
+    int nroad, ncell, nv, nf, gx0, gz0, gw, gh, *tile, *order;   /* tile: nearest N1 point of each piece of land; order: tiles by it */
+    cell *c;
+    char *tunnel;                                        /* per N1 point: its road has the tunnel's page */
+    float *idl;
+} source;
+typedef struct { float pos[3], line, dist, mat[9]; unsigned vis[5]; int curve; char tunnel; } point;
+
+static float n1c(const source *t, int i, int k) { return (float)(int32_t)rd32(t->raw + 8 + 16 * (size_t)(((i % t->nroad) + t->nroad) % t->nroad) + 4 * k); }
 
 static int cmp_cell(const void *a, const void *b)
 {
     const cell *x = a, *y = b;
     return x->point != y->point ? (x->point < y->point ? -1 : 1) : x->cx != y->cx ? (x->cx < y->cx ? -1 : 1) : (x->cz > y->cz) - (x->cz < y->cz);
+}
+
+static const source *g_sort;
+static int cmp_tile(const void *a, const void *b)
+{
+    int x = *(const int *)a, y = *(const int *)b, p = g_sort->tile[x], q = g_sort->tile[y];
+    return p != q ? (p < q ? -1 : 1) : (x > y) - (x < y);
 }
 
 static const uint8_t *skip_mesh(const uint8_t *m, const uint8_t *end, int head, int *nv, int *nf, int *pieces)
@@ -136,178 +155,407 @@ static void page_size(const char *name, int *w, int *h)
     free(b);
 }
 
-static int nearest(const rda *r, float x, float z)
+static int nearest(const source *t, int from, int to, float x, float z, float *d2)        /* N1 points from..to, also round the loop */
 {
-    int i, best = 0;
+    int i, best = from;
     float d = 3e38f;
-    for (i = 0; i < (int)r->nroad; i++) {
-        const uint8_t *p = r->b + 8 + 16 * (size_t)i;
-        float dx = (float)(int32_t)rd32(p) - x, dz = (float)(int32_t)rd32(p + 8) - z, e = dx * dx + dz * dz;
+    for (i = from; i <= to; i++) {
+        float dx = n1c(t, i, 0) - x, dz = n1c(t, i, 2) - z, e = dx * dx + dz * dz;
         if (e < d)
             d = e, best = i;
+    }
+    if (d2)
+        *d2 = d;
+    return ((best % t->nroad) + t->nroad) % t->nroad;
+}
+
+static void middle(const source *t, const cell *c, const uint8_t *f, float *x, float *z)  /* of a face, in N1 units */
+{
+    int k, n = (int)rd16(f);
+    const uint8_t *v = c->mesh + 24;
+    *x = *z = 0;
+    for (k = 0; k < n; k++) {
+        const uint8_t *q = v + 12 * (size_t)rd16(f + 20 + 8 * (size_t)k);
+        *x += rdf(q) / (float)n, *z += rdf(q + 8) / (float)n;
+    }
+    *x += (float)c->cx * CELL, *z += (float)c->cz * CELL;
+    (void)t;
+}
+
+static int near_road(const source *t, const cell *c, const uint8_t *f)  /* a car can reach it: within REACH of the centre line */
+{
+    float x, z, d2;
+    middle(t, c, f, &x, &z);
+    nearest(t, c->point - WIN, c->point + WIN, x, z, &d2);
+    return d2 < (float)REACH * REACH;
+}
+
+static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->idl), memset(t, 0, sizeof *t); }
+
+static int read_track(int s, int second, source *t)      /* 0 = not there or broken */
+{
+    static const char *const idl[6] = {"Aegypten", "Maya", "Arktik", "Chicago", "Kaktus", "China"};   /* names of the files */
+    char path[40];
+    uint32_t p, base, h;
+    size_t n;
+    int i, k;
+    uint8_t *b;
+    memset(t, 0, sizeof *t);
+    snprintf(path, sizeof path, "LvlMaps\\test%d.rda", s + 1 + (second ? 6 : 0));
+    if ((t->raw = n1_load(path, &t->n)) == NULL || t->n < 8)
+        goto bad;
+    t->nroad = (int)rd32(t->raw), p = 8 + 16 * rd32(t->raw) + rd32(t->raw + 4);
+    if (t->nroad < 8 || t->nroad * SUB > MAXROAD || (size_t)p + 2048 + 8 > t->n || (t->c = calloc(4096, sizeof *t->c)) == NULL ||
+        (t->tunnel = calloc((size_t)t->nroad, 1)) == NULL || (t->idl = calloc((size_t)t->nroad, sizeof *t->idl)) == NULL)
+        goto bad;
+    base = p + 4 * rd32(t->raw + p);
+    for (h = 0; h < 256; h++) {                          /* the hash table of the cells (0x40d18c) */
+        size_t e = p + 8 * h;
+        uint32_t cnt = rd32(t->raw + p + 8 * h + 4);
+        for (; cnt--;) {
+            if (e + 12 > t->n)
+                goto bad;
+            e += ((size_t)rd32(t->raw + e + 8) + 2) * 4;
+            if (e + 12 > t->n || t->ncell == 4096 || (size_t)base + 2 * (size_t)rd32(t->raw + e + 4) + 24 > t->n)
+                goto bad;
+            t->c[t->ncell].cx = rd16s(t->raw + e), t->c[t->ncell].cz = rd16s(t->raw + e + 2);
+            t->c[t->ncell].mesh = t->raw + base + 2 * (size_t)rd32(t->raw + e + 4);
+            t->c[t->ncell].point = nearest(t, 0, t->nroad - 1, (float)t->c[t->ncell].cx * CELL, (float)t->c[t->ncell].cz * CELL, NULL);
+            t->ncell++;
+        }
+    }
+    if (!t->ncell)
+        goto bad;
+    qsort(t->c, (size_t)t->ncell, sizeof *t->c, cmp_cell);
+    t->gx0 = t->c[0].cx, t->gz0 = t->c[0].cz;
+    {
+        int gx1 = t->gx0, gz1 = t->gz0;
+        for (i = 0; i < t->ncell; i++) {
+            int cv, cf, pieces;
+            const uint8_t *e;
+            if (!skip_mesh(t->c[i].mesh, t->raw + t->n, 24, &cv, &cf, &pieces))
+                goto bad;
+            t->nv += cv, t->nf += pieces;
+            t->gx0 = min(t->gx0, t->c[i].cx), gx1 = max(gx1, t->c[i].cx), t->gz0 = min(t->gz0, t->c[i].cz), gz1 = max(gz1, t->c[i].cz);
+            for (k = 0, e = t->c[i].mesh + 24 + 12 * (size_t)cv; k < cf; k++, e += 20 + 8 * (size_t)rd16(e))
+                if ((rd32(e + 4) & 0x8020) == 0x8020 && (rd32(e + 4) >> 16 & 0xff) == 4) {    /* road with the tunnel's page */
+                    float x, z;
+                    middle(t, &t->c[i], e, &x, &z);
+                    t->tunnel[nearest(t, t->c[i].point - WIN, t->c[i].point + WIN, x, z, NULL)] = 1;
+                }
+        }
+        t->gx0 -= MARGIN, t->gz0 -= MARGIN, t->gw = gx1 + MARGIN - t->gx0 + 1, t->gh = gz1 + MARGIN - t->gz0 + 1;
+    }
+    t->nv += (t->gw + 1) * (t->gh + 1), t->nf += t->gw * t->gh;
+    if (t->nv > MAXV || t->nf > MAXV || (t->tile = malloc(sizeof *t->tile * (size_t)(t->gw * t->gh))) == NULL ||
+        (t->order = malloc(sizeof *t->order * (size_t)(t->gw * t->gh))) == NULL)
+        goto bad;
+    for (i = 0; i < t->gw * t->gh; i++)                  /* land: by the N1 point nearest to its middle; far away = -1 */
+    {
+        float d2;
+        t->tile[i] = nearest(t, 0, t->nroad - 1, (float)(t->gx0 + i % t->gw) * CELL, (float)(t->gz0 + i / t->gw) * CELL, &d2);
+        if (d2 > (float)(REACH + CELL) * (REACH + CELL))
+            t->tile[i] = -1;
+        t->order[i] = i;
+    }
+    g_sort = t, qsort(t->order, (size_t)(t->gw * t->gh), sizeof *t->order, cmp_tile);
+    snprintf(path, sizeof path, "idls\\%s%s.idl", idl[s], second ? "2" : "");
+    if ((b = n1_load(path, &n)) != NULL && n == 2 * (size_t)t->nroad)        /* the racing line: N1 units to the right */
+        for (i = 0; i < t->nroad; i++)
+            t->idl[i] = (float)rd16s(b + 2 * i);
+    free(b);
+    return 1;
+bad:
+    forget(t);
+    return 0;
+}
+
+static float spline(float a, float b, float c, float d, float u)        /* Catmull-Rom between b and c */
+{
+    return b + 0.5f * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)));
+}
+
+static float slope(float a, float b, float c, float d, float u)
+{
+    return 0.5f * (c - a + u * (2 * (2 * a - 5 * b + 4 * c - d) + 3 * u * (3 * (b - c) + d - a)));
+}
+
+/* Curve hints as alps4.c gives them, without angle functions (the same on every computer): the arrow comes some 22 points
+ * before a curve; 1 long, 2 sharp, 3 hairpin. */
+static void hints(point *r, int n)
+{
+    float *bend = malloc(sizeof *bend * (size_t)n), *soft = malloc(sizeof *soft * (size_t)n);
+    int i, k;
+    for (i = 0; bend && soft && i < n; i++) {
+        const point *a = &r[i], *b = &r[(i + 1) % n];    /* sine of the turn, towards column 0 = right: > 0 */
+        float s = b->mat[2] * a->mat[0] + b->mat[8] * a->mat[6];
+        bend[i] = s * 57.29578f, r[i].curve = 0;
+    }
+    for (i = 0; bend && soft && i < n; i++)
+        for (soft[i] = 0, k = -3; k <= 3; k++)
+            soft[i] += bend[(i + k + n) % n] / 7;
+    for (i = 0; bend && soft && i < n; i++) {
+        int sign = soft[i] > 0 ? 1 : -1, m = 0, kind;
+        float angle = 0, most = 0;
+        if (fabsf(soft[i]) < 0.7f)
+            continue;
+        for (; m < 120 && soft[(i + m) % n] * sign >= 0.7f; m++)
+            angle += bend[(i + m) % n] * sign, most = soft[(i + m) % n] * sign > most ? soft[(i + m) % n] * sign : most;
+        if (angle > 28 && most > 1.6f) {
+            kind = angle > 125 ? 3 : angle > 60 || most > 4 ? 2 : 1;
+            for (k = -22; k < 6; k++)
+                r[(i + k + n) % n].curve = sign * kind;
+        }
+        i += m;
+    }
+    free(bend), free(soft);
+}
+
+/* The road of N.I.C.E. 2: SUB points per N1 point (34 units apart, as N2's own), on a spline through N1's; the frame
+ * from its direction with the right side level, the racing line from the .idl. back: the reversed twin. */
+static point *road(const source *t, int back, int *count)
+{
+    int n = t->nroad * SUB, i, k;
+    point *f = calloc((size_t)n, sizeof *f), *r = calloc((size_t)n, sizeof *r);
+    if (!f || !r) {
+        free(f), free(r);
+        return NULL;
+    }
+    for (i = 0; i < n; i++) {
+        int a = i / SUB;
+        float u = (float)(i % SUB) / SUB, fw[3], right[3], up[3], l;
+        for (k = 0; k < 3; k++) {
+            float p0 = n1c(t, a - 1, k), p1 = n1c(t, a, k), p2 = n1c(t, a + 1, k), p3 = n1c(t, a + 2, k);
+            f[i].pos[k] = spline(p0, p1, p2, p3, u) * SCALE, fw[k] = slope(p0, p1, p2, p3, u);
+        }
+        f[i].line = spline(t->idl[(a - 1 + t->nroad) % t->nroad], t->idl[a], t->idl[(a + 1) % t->nroad], t->idl[(a + 2) % t->nroad], u) * SCALE;
+        l = sqrtf(fw[0] * fw[0] + fw[1] * fw[1] + fw[2] * fw[2]);
+        for (k = 0; k < 3; k++)
+            fw[k] /= l > 0 ? l : 1;
+        right[0] = fw[2], right[1] = 0, right[2] = -fw[0];          /* (0,1,0) x forward */
+        l = sqrtf(right[0] * right[0] + right[2] * right[2]);
+        if (l < 0.05f && i)                              /* straight up or down in a loop: the side stays */
+            right[0] = f[i - 1].mat[0], right[2] = f[i - 1].mat[6];
+        else
+            right[0] /= l, right[2] /= l;
+        if (i && right[0] * f[i - 1].mat[0] + right[2] * f[i - 1].mat[6] < 0)  /* over the top of a loop: upside down */
+            right[0] = -right[0], right[2] = -right[2];
+        up[0] = fw[1] * right[2] - fw[2] * right[1], up[1] = fw[2] * right[0] - fw[0] * right[2], up[2] = fw[0] * right[1] - fw[1] * right[0];
+        for (k = 0; k < 3; k++)
+            f[i].mat[3 * k] = right[k], f[i].mat[3 * k + 1] = up[k], f[i].mat[3 * k + 2] = fw[k];
+        f[i].tunnel = t->tunnel[((i + SUB / 2) / SUB) % t->nroad];
+    }
+    for (i = 0; i < n; i++) {                            /* point 0 stays the start, the others the other way round */
+        r[i] = f[back ? (n - i) % n : i];
+        if (back)
+            for (k = 0; k < 9; k += 3)
+                r[i].mat[k] = -r[i].mat[k], r[i].mat[k + 2] = -r[i].mat[k + 2];
+        if (i) {
+            float d[3];
+            for (k = 0; k < 3; k++)
+                d[k] = r[i].pos[k] - r[i - 1].pos[k];
+            r[i].dist = r[i - 1].dist + sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        }
+    }
+    free(f);
+    hints(r, n);
+    *count = n;
+    return r;
+}
+
+static uint8_t *face(uint8_t *o, unsigned flags, unsigned tex, unsigned color, int light, const float normal[3], int n, const unsigned *v, const int *u, const int *w)
+{
+    int k;
+    w16(&o, flags), w16(&o, tex), w16(&o, color), *o++ = (uint8_t)light, *o++ = 0;
+    wf(&o, normal[0]), wf(&o, normal[1]), wf(&o, normal[2]), w16(&o, (unsigned)n), w16(&o, 0);
+    for (k = 0; k < 4; k++)
+        w16(&o, k < n ? v[k] : 0), w16(&o, k < n ? (unsigned)u[k] & 0xffff : 0), w16(&o, k < n ? (unsigned)w[k] & 0xffff : 0);
+    return o;
+}
+
+static uint8_t *cell_faces(uint8_t *o, const source *t, const cell *c, const int *map, unsigned v0, int want_near, const int *pw, const int *ph, int *count)
+{
+    int cv = (int)rd16(c->mesh), cf = (int)rd16(c->mesh + 2), k;
+    const uint8_t *e = c->mesh + 24 + 12 * (size_t)cv;
+    for (k = 0; k < cf; k++, e += 20 + 8 * (size_t)rd16(e)) {
+        int corners = (int)rd16(e), word = (int)rd16(e + 2), page = (int)(rd32(e + 4) >> 16 & 0xff), from;
+        uint32_t fl = rd32(e + 4);
+        int tex = (fl & 0x20) && page < PAGES ? page : -1;
+        float nrm[3] = {rdf(e + 8), rdf(e + 12), rdf(e + 16)};
+        if (near_road(t, c, e) != want_near)
+            continue;
+        for (from = 1; from + 1 < corners; from += 2) {  /* corner 0 with the next two or three */
+            int take = corners - from >= 3 ? 3 : 2, q, u[4], w[4];
+            unsigned v[4];
+            for (q = 0; q <= take; q++) {
+                const uint8_t *cc = e + 20 + 8 * (size_t)(q ? from + q - 1 : 0);
+                v[q] = (unsigned)map[v0 + rd16(cc)];
+                u[q] = tex >= 0 ? (int)(rd16(cc + 2) * 256u / (unsigned)pw[tex]) - 8 : 0;
+                w[q] = tex >= 0 ? (int)(rd16(cc + 4) * 256u / (unsigned)ph[tex]) - 8 : 0;
+            }
+            o = face(o, (tex >= 0 ? 0x20u : 0) | (fl & 0x2000), tex < 0 ? 0 : (fl & 0x8000) ? (unsigned)(ROAD_TEX + tex) : (unsigned)tex,
+                     tex >= 0 ? 0xffffu : (unsigned)word, tex >= 0 ? (int)fminf(204 * g_bright[word & 31], 255) : 204, nrm, take + 1, v, u, w);
+            ++*count;
+        }
+    }
+    return o;
+}
+
+static uint8_t *land(uint8_t *o, const source *t, int i, const int *map, unsigned v0)
+{
+    static const int at[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+    static const float up[3] = {0, 1, 0};
+    int x = i % t->gw, z = i / t->gw, q, u[4], w[4];
+    unsigned v[4];
+    for (q = 0; q < 4; q++)
+        v[q] = (unsigned)map[v0 + (unsigned)((z + at[q][1]) * (t->gw + 1) + x + at[q][0])], u[q] = at[q][0] * TILES * 4096 - 8, w[q] = at[q][1] * TILES * 4096 - 8;
+    return face(o, 0x20, GROUND_TEX, 0xffff, 204, up, 4, v, u, w);
+}
+
+static const int *g_key;
+static int cmp_key(const void *a, const void *b)
+{
+    int x = *(const int *)a, y = *(const int *)b;
+    return g_key[x] != g_key[y] ? (g_key[x] < g_key[y] ? -1 : 1) : (x > y) - (x < y);
+}
+
+static int along(const point *r, int nr, int n1, int back, const float *x, int span)   /* the nearest road point around N1 point n1 */
+{
+    int c = back ? (nr - n1 * SUB) % nr : n1 * SUB, i, best = c;
+    float d = 3e38f;
+    for (i = c - span * SUB; i <= c + span * SUB; i++) {
+        const point *p = &r[(i % nr + nr) % nr];
+        float dx = p->pos[0] - x[0], dz = p->pos[2] - x[2], e = dx * dx + dz * dz;
+        if (e < d)
+            d = e, best = (i % nr + nr) % nr;
     }
     return best;
 }
 
-static uint8_t *level(int s, int second, size_t *size)
+/* The LVL. Faces in groups by N1 point, as the original's are sorted along the road: first those a car can reach (with the
+ * land there), then all far ones, outside every draw range (the native renderer draws all faces; the engine's lists of the
+ * road's lanes stay short). */
+static uint8_t *level(int s, int second, int back, size_t *size)
 {
-    char path[40];
-    size_t n;
-    uint8_t *raw, *out = NULL, *o;
-    rda r;
-    cell *c = NULL;
-    int ncell = 0, i, k, j, nv = 0, nf = 0, gx0, gx1, gz0, gz1, gw, gh, ground_v, pw[PAGES], ph[PAGES];
-    int *fv = NULL, *lv = NULL, *ff = NULL, *lf = NULL;
-    uint32_t p, base, h;
-    snprintf(path, sizeof path, "LvlMaps\\test%d.rda", s + 1 + (second ? 6 : 0));
-    if ((raw = n1_load(path, &n)) == NULL || n < 8)
-        goto done;
-    r.b = raw, r.n = n, r.nroad = rd32(raw), r.pvs = rd32(raw + 4);
-    p = 8 + 16 * r.nroad + r.pvs;
-    if (r.nroad < 8 || r.nroad > 4000 || (size_t)p + 2048 + 8 > n || (c = calloc(4096, sizeof *c)) == NULL)
-        goto done;
-    base = p + 4 * rd32(raw + p);
-    for (h = 0; h < 256; h++) {                          /* the hash table of the cells (0x40d18c) */
-        size_t e = p + 8 * h;
-        uint32_t cnt = rd32(raw + p + 8 * h + 4);
-        for (; cnt--; ) {
-            if (e + 12 > n)
-                goto done;
-            e += ((size_t)rd32(raw + e + 8) + 2) * 4;
-            if (e + 12 > n || ncell == 4096 || (size_t)base + 2 * (size_t)rd32(raw + e + 4) + 24 > n)
-                goto done;
-            c[ncell].cx = rd16s(raw + e), c[ncell].cz = rd16s(raw + e + 2);
-            c[ncell].mesh = raw + base + 2 * (size_t)rd32(raw + e + 4);
-            c[ncell].point = nearest(&r, (float)c[ncell].cx * CELL, (float)c[ncell].cz * CELL);
-            ncell++;
-        }
-    }
-    qsort(c, (size_t)ncell, sizeof *c, cmp_cell);
-    gx0 = gx1 = c[0].cx, gz0 = gz1 = c[0].cz;
-    for (i = 0; i < ncell; i++) {
-        int cv, cf, pieces;
-        if (!skip_mesh(c[i].mesh, raw + n, 24, &cv, &cf, &pieces))
-            goto done;
-        nv += cv, nf += pieces;
-        gx0 = min(gx0, c[i].cx), gx1 = max(gx1, c[i].cx), gz0 = min(gz0, c[i].cz), gz1 = max(gz1, c[i].cz);
-    }
-    gx0 -= MARGIN, gx1 += MARGIN, gz0 -= MARGIN, gz1 += MARGIN;
-    gw = gx1 - gx0 + 1, gh = gz1 - gz0 + 1;
-    ground_v = nv;
-    nv += (gw + 1) * (gh + 1), nf += gw * gh;
-    if (nv > MAXV || nf > MAXV)
-        goto done;
+    source t;
+    point *r = NULL;
+    uint8_t *out = NULL, *o, *vo;
+    int nr = 0, i, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL;
+    float *xyz = NULL;
+    unsigned v0 = 0, grid;
+    *size = 0;
+    if (!read_track(s, second, &t))
+        return NULL;
     for (k = 0; k < PAGES; k++)
         page_size(g_scen[s].page[k], &pw[k], &ph[k]);
-    fv = malloc(sizeof *fv * r.nroad), lv = malloc(sizeof *lv * r.nroad), ff = malloc(sizeof *ff * r.nroad), lf = malloc(sizeof *lf * r.nroad);
-    if (!fv || !lv || !ff || !lf || (out = calloc(1, 12 + 16 * (size_t)nv + 48 * (size_t)nf + 76 * (size_t)r.nroad)) == NULL)
+    ff = malloc(sizeof *ff * (size_t)t.nroad), lf = malloc(sizeof *lf * (size_t)t.nroad), key = malloc(sizeof *key * (size_t)t.nv),
+        sorted = malloc(sizeof *sorted * (size_t)t.nv), map = malloc(sizeof *map * (size_t)t.nv), xyz = malloc(sizeof *xyz * 3 * (size_t)t.nv);
+    if (!ff || !lf || !key || !sorted || !map || !xyz || (r = road(&t, back, &nr)) == NULL || (out = calloc(1, 12 + 16 * (size_t)t.nv + 48 * (size_t)t.nf + 76 * (size_t)nr + 56)) == NULL)
         goto done;
-    for (i = 0; i < (int)r.nroad; i++)
-        fv[i] = ff[i] = -1, lv[i] = lf[i] = -1;
     o = out;
-    w16(&o, (unsigned)nv), w16(&o, (unsigned)nf), w16(&o, r.nroad), w16(&o, 0), w16(&o, 0), w16(&o, 0);
-    {
-        uint8_t *vo = o, *fo = o + 16 * (size_t)nv;
-        int v0 = 0, f0 = 0;
-        for (i = 0; i < ncell; i++) {                    /* the cells along the road, as the original's meshes are stored */
-            const uint8_t *m = c[i].mesh, *e;
-            int cv = (int)rd16(m), cf = (int)rd16(m + 2), pt = c[i].point;
-            if (fv[pt] < 0)
-                fv[pt] = v0, ff[pt] = f0;
-            for (k = 0; k < cv; k++) {
-                const uint8_t *q = m + 24 + 12 * (size_t)k;
-                w16(&vo, 256), w16(&vo, 0);
-                wf(&vo, (rdf(q) + (float)c[i].cx * CELL) * SCALE), wf(&vo, rdf(q + 4) * SCALE), wf(&vo, (rdf(q + 8) + (float)c[i].cz * CELL) * SCALE);
-            }
-            e = m + 24 + 12 * (size_t)cv;
-            for (k = 0; k < cf; k++) {
-                int corners = (int)rd16(e), word = (int)rd16(e + 2), page = (int)(rd32(e + 4) >> 16);
-                uint32_t fl = rd32(e + 4);
-                int tex = (fl & 0x20) && page < PAGES ? page : -1, from;
-                for (from = 1; from + 1 < corners; from += 2) {      /* corner 0 with the next two or three */
-                    int take = corners - from >= 3 ? 3 : 2, q;
-                    uint8_t *f = fo;
-                    w16(&f, (tex >= 0 ? 0x20u : 0) | (fl & 0x2000)), w16(&f, tex >= 0 ? (unsigned)tex : 0), w16(&f, tex >= 0 ? 0xffffu : (unsigned)word);
-                    *f++ = (uint8_t)(tex >= 0 ? fminf(204 * g_bright[word & 31], 255) : 204), *f++ = 0;
-                    wf(&f, rdf(e + 8)), wf(&f, rdf(e + 12)), wf(&f, rdf(e + 16));
-                    w16(&f, (unsigned)take + 1), w16(&f, 0);
-                    for (q = 0; q <= take; q++) {
-                        const uint8_t *cc = e + 20 + 8 * (size_t)(q ? from + q - 1 : 0);
-                        int u = tex >= 0 ? (int)(rd16(cc + 2) * 256u / (unsigned)pw[tex]) - 8 : 0;
-                        int v = tex >= 0 ? (int)(rd16(cc + 4) * 256u / (unsigned)ph[tex]) - 8 : 0;
-                        w16(&f, (unsigned)v0 + rd16(cc)), w16(&f, (unsigned)u & 0xffff), w16(&f, (unsigned)v & 0xffff);
-                    }
-                    fo += 48, f0++;
-                }
-                e += 20 + 8 * (size_t)corners;
-            }
-            v0 += cv;
-            lv[pt] = v0 - 1, lf[pt] = f0 - 1;
+    w16(&o, (unsigned)t.nv), w16(&o, (unsigned)t.nf), w16(&o, (unsigned)nr), w16(&o, 1), w16(&o, 0), w16(&o, 0);
+    vo = o, o += 16 * (size_t)t.nv;
+    for (g = 0; g < t.nroad; g++)
+        ff[g] = lf[g] = -1;
+    for (i = 0; i < t.ncell; i++) {                      /* vertices: the cells', then the land's */
+        const cell *c = &t.c[i];
+        int cv = (int)rd16(c->mesh);
+        for (k = 0; k < cv; k++) {
+            const uint8_t *q = c->mesh + 24 + 12 * (size_t)k;
+            float *x = xyz + 3 * (size_t)(v0 + (unsigned)k);
+            x[0] = (rdf(q) + (float)c->cx * CELL) * SCALE, x[1] = rdf(q + 4) * SCALE, x[2] = (rdf(q + 8) + (float)c->cz * CELL) * SCALE;
+            key[v0 + (unsigned)k] = along(r, nr, c->point, back, x, WIN + 1);
         }
-        for (j = 0; j <= gh; j++)                        /* the flat land around, as N1 draws it below everything */
-            for (k = 0; k <= gw; k++)
-                w16(&vo, 256), w16(&vo, 0), wf(&vo, (float)(gx0 + k) * CELL * SCALE - CELL / 2 * SCALE), wf(&vo, GROUND_Y * SCALE),
-                    wf(&vo, (float)(gz0 + j) * CELL * SCALE - CELL / 2 * SCALE);
-        for (j = 0; j < gh; j++)
-            for (k = 0; k < gw; k++) {
-                static const int at[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
-                uint8_t *f = fo;
-                int q;
-                w16(&f, 0x20), w16(&f, GROUND_TEX), w16(&f, 0xffff), *f++ = 204, *f++ = 0;
-                wf(&f, 0), wf(&f, 1), wf(&f, 0), w16(&f, 4), w16(&f, 0);
-                for (q = 0; q < 4; q++)
-                    w16(&f, (unsigned)(ground_v + (j + at[q][1]) * (gw + 1) + k + at[q][0])), w16(&f, (unsigned)(at[q][0] * TILES * 4096 - 8) & 0xffff),
-                        w16(&f, (unsigned)(at[q][1] * TILES * 4096 - 8) & 0xffff);
-                fo += 48;
-            }
-        o = fo;
+        v0 += (unsigned)cv;
     }
-    {
-        float dist = 0;
-        for (i = 0; i < (int)r.nroad; i++) {
-            const uint8_t *a = raw + 8 + 16 * (size_t)i, *pv = raw + 8 + 16 * (size_t)((i + r.nroad - 1) % r.nroad), *nx = raw + 8 + 16 * (size_t)((i + 1) % r.nroad);
-            float pos[3], fwd[3], right[3], up[3], l;
-            int lo = -1, hi = -1, d;
-            for (k = 0; k < 3; k++)
-                pos[k] = (float)(int32_t)rd32(a + 4 * k) * SCALE, fwd[k] = (float)((int32_t)rd32(nx + 4 * k) - (int32_t)rd32(pv + 4 * k));
-            if (i) {
-                float dx = pos[0] - (float)(int32_t)rd32(pv) * SCALE, dy = pos[1] - (float)(int32_t)rd32(pv + 4) * SCALE, dz = pos[2] - (float)(int32_t)rd32(pv + 8) * SCALE;
-                dist += sqrtf(dx * dx + dy * dy + dz * dz);
-            }
-            l = sqrtf(fwd[0] * fwd[0] + fwd[1] * fwd[1] + fwd[2] * fwd[2]);
-            for (k = 0; k < 3; k++)
-                fwd[k] /= l > 0 ? l : 1;
-            right[0] = fwd[2], right[1] = 0, right[2] = -fwd[0];          /* (0,1,0) x forward */
-            l = sqrtf(right[0] * right[0] + right[2] * right[2]);
-            right[0] /= l > 0 ? l : 1, right[2] /= l > 0 ? l : 1;
-            up[0] = fwd[1] * right[2] - fwd[2] * right[1], up[1] = fwd[2] * right[0] - fwd[0] * right[2], up[2] = fwd[0] * right[1] - fwd[1] * right[0];
-            wf(&o, pos[0]), wf(&o, pos[1]), wf(&o, pos[2]), wf(&o, 0), wf(&o, dist);
-            for (k = 0; k < 3; k++)
-                wf(&o, right[k]), wf(&o, up[k]), wf(&o, fwd[k]);
-            for (d = 1; lo < 0 && d < (int)r.nroad; d++)         /* draw ranges: the cells of this point and its neighbours */
-                for (k = -d; k <= d; k++) {
-                    int q = (i + k + (int)r.nroad) % (int)r.nroad;
-                    if (fv[q] >= 0)
-                        lo = lo < 0 || fv[q] < lo ? fv[q] : lo, hi = lv[q] > hi ? lv[q] : hi;
-                }
-            w16(&o, (unsigned)(lo < 0 ? 0 : lo)), w16(&o, (unsigned)(hi < 0 ? 0 : hi));
-            lo = hi = -1;
-            for (d = 1; lo < 0 && d < (int)r.nroad; d++)
-                for (k = -d; k <= d; k++) {
-                    int q = (i + k + (int)r.nroad) % (int)r.nroad;
-                    if (ff[q] >= 0 && fv[q] >= 0)
-                        lo = lo < 0 || ff[q] < lo ? ff[q] : lo, hi = lf[q] > hi ? lf[q] : hi;
-                }
-            w16(&o, (unsigned)(lo < 0 ? 0 : lo)), w16(&o, (unsigned)(hi < 0 ? 0 : hi)), w16(&o, 0);
-            w16(&o, 0), w16(&o, 0), w16(&o, 0), wf(&o, 0);
+    grid = v0;
+    for (k = 0; k <= t.gh; k++)                          /* the flat land around, as N1 draws it below everything */
+        for (i = 0; i <= t.gw; i++, v0++) {
+            float *x = xyz + 3 * (size_t)v0;
+            x[0] = ((float)(t.gx0 + i) * CELL - CELL / 2) * SCALE, x[1] = GROUND_Y * SCALE, x[2] = ((float)(t.gz0 + k) * CELL - CELL / 2) * SCALE;
+            key[v0] = along(r, nr, nearest(&t, 0, t.nroad - 1, x[0] / SCALE, x[2] / SCALE, NULL), back, x, 2);
         }
+    /* The engine gives every vertex its road point by walking from the last vertex's (at most 128 points, 0x4169d0):
+     * they are written in the order of their nearest point, so that the walk always arrives. */
+    for (i = 0; i < t.nv; i++)
+        sorted[i] = i;
+    g_key = key, qsort(sorted, (size_t)t.nv, sizeof *sorted, cmp_key);
+    for (i = 0; i < t.nv; i++) {
+        const float *x = xyz + 3 * (size_t)sorted[i];
+        map[sorted[i]] = i;
+        w16(&vo, 256), w16(&vo, 0), wf(&vo, x[0]), wf(&vo, x[1]), wf(&vo, x[2]);
     }
+    for (i = 0, k = 0, v0 = 0, g = 0; g < t.nroad; g++) {          /* near: cells and land of each N1 point */
+        int before = nf;
+        for (; i < t.ncell && t.c[i].point == g; v0 += rd16(t.c[i].mesh), i++)
+            o = cell_faces(o, &t, &t.c[i], map, v0, 1, pw, ph, &nf);
+        for (; k < t.gw * t.gh && t.tile[t.order[k]] < g; k++)
+            ;
+        for (; k < t.gw * t.gh && t.tile[t.order[k]] == g; k++)
+            o = land(o, &t, t.order[k], map, grid), nf++;
+        if (nf > before)
+            ff[g] = before, lf[g] = nf - 1;
+    }
+    for (i = 0, v0 = 0; i < t.ncell; v0 += rd16(t.c[i].mesh), i++)  /* far */
+        o = cell_faces(o, &t, &t.c[i], map, v0, 0, pw, ph, &nf);
+    for (k = 0; k < t.gw * t.gh; k++)
+        if (t.tile[t.order[k]] < 0)
+            o = land(o, &t, t.order[k], map, grid), nf++;
+    if (nf != t.nf)
+        goto done;
+    for (i = 0; i < nr; i++) {                           /* draw ranges: the groups of the N1 points around */
+        int a = (back ? (nr - i) % nr : i) / SUB, lo = -1, hi = -1;
+        for (k = a - WIN; k <= a + WIN + 1; k++) {
+            g = (k + t.nroad) % t.nroad;
+            if (ff[g] >= 0)
+                lo = lo < 0 || ff[g] < lo ? ff[g] : lo, hi = lf[g] > hi ? lf[g] : hi;
+        }
+        r[i].vis[0] = 0, r[i].vis[1] = (unsigned)t.nv - 1, r[i].vis[2] = (unsigned)max(lo, 0), r[i].vis[3] = (unsigned)max(hi, 0);
+        wf(&o, r[i].pos[0]), wf(&o, r[i].pos[1]), wf(&o, r[i].pos[2]), wf(&o, r[i].line), wf(&o, r[i].dist);
+        for (k = 0; k < 9; k++)
+            wf(&o, r[i].mat[k]);
+        for (k = 0; k < 5; k++)
+            w16(&o, r[i].vis[k]);
+        w16(&o, 0), w16(&o, (unsigned)r[i].curve & 0xffff), w16(&o, 0), wf(&o, 0);
+    }
+    wf(&o, 0), wf(&o, -10000), wf(&o, 0), wf(&o, 1);      /* one object without a mesh: the engine looks at the first of */
+    for (k = 0; k < 9; k++)                              /* each point's range in any case (phys_contact.c) */
+        wf(&o, k % 4 ? 0.0f : 1.0f);
+    w16(&o, 0), w16(&o, 0xffff);
     *size = (size_t)(o - out);
 done:
     if (out && !*size)
         free(out), out = NULL;
-    free(fv), free(lv), free(ff), free(lf), free(c), free(raw);
+    free(r), free(ff), free(lf), free(key), free(sorted), free(map), free(xyz);
+    forget(&t);
     return out;
+}
+
+static uint8_t *texts(int s, int second, int back, size_t *size)       /* TXT: the tunnels */
+{
+    source t;
+    point *r;
+    int n = 0, i, from = -1;
+    size_t len = 0;
+    char *b;
+    *size = 0;
+    if (!read_track(s, second, &t))
+        return NULL;
+    r = road(&t, back, &n);
+    forget(&t);
+    if (!r || (b = calloc(16 + 24 * (size_t)n, 1)) == NULL) {
+        free(r);
+        return NULL;
+    }
+    len = (size_t)sprintf(b, "#TUNN\r\n");
+    for (i = 0; i <= n; i++)
+        if (i < n && r[i].tunnel && from < 0)
+            from = i;
+        else if ((i == n || !r[i].tunnel) && from >= 0)
+            len += (size_t)sprintf(b + len, "%d,%d\r\n", from, i), from = -1;
+    free(r);
+    *size = len;
+    return (uint8_t *)b;
 }
 
 static void b16(uint8_t **o, unsigned v) { (*o)[0] = (uint8_t)(v >> 8), (*o)[1] = (uint8_t)v, *o += 2; }
@@ -359,47 +607,108 @@ static uint8_t *sky_ball(size_t *size)
     return b;
 }
 
-static uint8_t *names(int s, size_t *size)               /* TXI: the pages, the land */
+static uint8_t *names(int s, size_t *size)               /* TXI: the pages, the land, the pages once more for the road */
 {
-    uint8_t *b = calloc(PAGES + 2, 32);
+    uint8_t *b = calloc(ROAD_TEX + PAGES + 1, 32);
     int k;
     if (!b)
         return NULL;
     for (k = 0; k < PAGES; k++)
-        snprintf((char *)b + 32 * k, 32, "%s", g_scen[s].page[k]);
-    snprintf((char *)b + 32 * PAGES, 32, "%s", g_scen[s].ground);
-    *size = 32 * (PAGES + 2);
+        snprintf((char *)b + 32 * k, 32, "%s", g_scen[s].page[k]), snprintf((char *)b + 32 * (ROAD_TEX + k), 32, "N1ROAD_%d", k);
+    snprintf((char *)b + 32 * GROUND_TEX, 32, "%s", g_scen[s].ground);
+    *size = 32 * (ROAD_TEX + PAGES + 1);
     return b;
+}
+
+static uint8_t *surfaces(int s, size_t *size)            /* TXExtra: road as N2's asphalt, the land as its grass or snow */
+{
+    char b[400];
+    int k, n = 0;
+    for (k = 0; k < PAGES; k++)
+        n += snprintf(b + n, sizeof b - (size_t)n, "N1ROAD_%d,80,0,0.4\r\n", k);
+    snprintf(b + n, sizeof b - (size_t)n, "%s,%s\r\n", g_scen[s].ground, s == 2 ? "0,10,3.0,0.1,0.45,0.001" : "0,3,2.0,0.15,0.7,0.3");
+    return text(b, size);
+}
+
+/* The 256-colour copy the engine reads under the wheels (colour of the dust; 256 x 256, 8 bit, as N2's 256col files): the
+ * page stretched to that size, in a fixed palette of 3-3-2 bits. Only whole numbers: the same on every computer. */
+static uint8_t *palette_page(const char *file, size_t *size)
+{
+    size_t n, need;
+    uint8_t *b = n1_load(file, &n), *out;
+    unsigned w, h, x, y, off, bits;
+    int k;
+    if (!b || n < 18 || (out = calloc(18 + 768 + 65536 + 1, 1)) == NULL) {
+        free(b);
+        return NULL;
+    }
+    w = rd16(b + 12), h = rd16(b + 14), bits = b[16], off = 18u + b[0] + (b[1] ? (unsigned)rd16(b + 5) * ((unsigned)b[7] + 7) / 8 : 0);
+    need = (size_t)off + (size_t)w * h * ((bits + 7) / 8);
+    out[2] = 1, out[1] = 1, out[5] = 0, out[6] = 1, out[7] = 24, out[12] = 0, out[13] = 1, out[14] = 0, out[15] = 1, out[16] = 8;
+    for (k = 0; k < 256; k++)                            /* BGR */
+        out[18 + 3 * k] = (uint8_t)((k & 3) * 85), out[19 + 3 * k] = (uint8_t)((k >> 2 & 7) * 255 / 7), out[20 + 3 * k] = (uint8_t)((k >> 5) * 255 / 7);
+    for (y = 0; y < 256; y++)
+        for (x = 0; x < 256; x++) {                      /* the engine's row 0 is the file's last; the pages' rows run from the bottom too */
+            unsigned sx = x * w / 256, sy = y * h / 256, r = 128, g = 128, bl = 128;
+            const uint8_t *q;
+            if (w && h && need <= n && (bits == 16 || bits == 8)) {
+                q = b + off + ((size_t)sy * w + sx) * (bits / 8);
+                if (bits == 16) {
+                    unsigned c = rd16(q);
+                    r = (c >> 10 & 31) * 255 / 31, g = (c >> 5 & 31) * 255 / 31, bl = (c & 31) * 255 / 31;
+                } else if (b[1] == 1 && b[7] == 24 && *q < rd16(b + 5)) {
+                    const uint8_t *m = b + 18 + b[0] + 3 * (size_t)*q;
+                    bl = m[0], g = m[1], r = m[2];
+                }
+            }
+            out[18 + 768 + y * 256 + x] = (uint8_t)((r >> 5) << 5 | (g >> 5) << 2 | bl >> 6);
+        }
+    free(b);
+    *size = 18 + 768 + 65536;
+    return out;
 }
 
 uint8_t *n1_file(const char *path, size_t *size)
 {
     const char *rest, *dot;
     char sub[160];
-    int s = scenario_of(path, &rest), second;
+    int s = scenario_of(path, &rest), second, back;
     size_t n = strlen(g_scen[s < 0 ? 0 : s].dir);
     *size = 0;
     if (s < 0 || !n1_dir()[0])
         return NULL;
-    if (!_strnicmp(rest, "Textures\\256col\\", 16))
-        return NULL;                                     /* the engine goes without them */
+    if (!_strnicmp(rest, "Textures\\256col\\", 16)) {
+        const char *name = rest + 16;
+        if (!_strnicmp(name, "N1ROAD_", 7) && name[7] >= '0' && name[7] < '0' + PAGES && !_stricmp(name + 8, ".TGA"))
+            snprintf(sub, sizeof sub, "TXPAGES\\%s.tga", g_scen[s].page[name[7] - '0']);
+        else
+            snprintf(sub, sizeof sub, "TXPAGES\\%s", name);
+        return palette_page(sub, size);
+    }
     if (!_strnicmp(rest, "Textures\\", 9)) {
         if (!_stricmp(rest + 9, "back.TGA")) {           /* the sky ball's picture */
             snprintf(sub, sizeof sub, "BackDrops\\%s.tga", g_scen[s].sky);
             return n1_load(sub, size);
         }
-        snprintf(sub, sizeof sub, "TXPAGES\\%s", rest + 9);
+        if (!_strnicmp(rest + 9, "N1ROAD_", 7) && rest[16] >= '0' && rest[16] < '0' + PAGES && !_stricmp(rest + 17, ".TGA"))
+            snprintf(sub, sizeof sub, "TXPAGES\\%s.tga", g_scen[s].page[rest[16] - '0']);
+        else
+            snprintf(sub, sizeof sub, "TXPAGES\\%s", rest + 9);
         return n1_load(sub, size);
     }
     if (!_stricmp(rest, "Objects\\SkyBall.OIF"))
         return sky_ball(size);
-    if (!_stricmp(rest, "TXExtra.txt") || !_stricmp(rest, "Sounds.txt"))
+    if (!_stricmp(rest, "TXExtra.txt"))
+        return surfaces(s, size);
+    if (!_stricmp(rest, "Sounds.txt"))
         return text("", size);
-    if (_strnicmp(rest, g_scen[s].dir, n) || (rest[n] != '1' && rest[n] != '2') || (dot = strchr(rest, '.')) != rest + n + 1)
+    back = (*rest | 32) == 'r';                          /* R1Egypt1: the other way round, as N2's R levels */
+    if (_strnicmp(rest + 1, g_scen[s].dir + 1, n - 1) || (!back && (*rest | 32) != 'n') || (rest[n] != '1' && rest[n] != '2') ||
+        (dot = strchr(rest, '.')) != rest + n + 1)
         return NULL;
     second = rest[n] == '2', dot++;
     if (!_stricmp(dot, "LVL"))
-        return level(s, second, size);
+        return level(s, second, back, size);
     if (!_stricmp(dot, "TXI"))
         return names(s, size);
     if (!_stricmp(dot, "OBI")) {
@@ -411,6 +720,16 @@ uint8_t *n1_file(const char *path, size_t *size)
         return calloc(9, 1);
     }
     if (!_stricmp(dot, "TXT"))
-        return text("", size);
+        return texts(s, second, back, size);
     return NULL;
+}
+
+int n1_level(int i, char dir[24], char level[24], char title[64])
+{
+    static const char *const place[6] = {"Egypt", "Maya", "Arctic", "Chicago", "Cactus", "China"};
+    if (i < 0 || i >= 12 || !n1_dir()[0])
+        return 0;
+    snprintf(dir, 24, "%s", g_scen[i / 2].dir), snprintf(level, 24, "%s%d", g_scen[i / 2].dir, i % 2 + 1);
+    snprintf(title, 64, "N.I.C.E. 1: %s %s", place[i / 2], i % 2 ? "II" : "I");
+    return 1;
 }
