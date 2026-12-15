@@ -487,11 +487,14 @@ int career_repair_cost(const career_car *c)              /* 0x48ecf0 */
 {
     static const int rate[12] = {35, 5, 12, 7, 25, 0, 12, 7, 16, 0, 0, 0},       /* 0x5848c0 and the jump table 0x48ee8c, by damage */
                      part[12] = {PART_ENGINE, PART_TYRES, PART_BRAKES, PART_SUSPENSION, PART_BODY, -1, -1, PART_SUSPENSION, -1, -1, -1, -1};
-    double sum = 0, price = career_price(c->car);
-    int k;
-    for (k = 0; k < 12; k++)
-        sum += (price + (part[k] >= 0 ? part_worth(c, part[k], c->part[part[k]]) : 0)) * c->wear[k] * 20 * rate[k] * 1e-6;
-    return (int)(sum + 0.5);
+    static const int item[7] = {0, 1, 2, 4, 3, 8, 6};    /* the total 0x48e0cf: these items, each cut to whole $; 7 is not in it */
+    int k, sum = 0, price = career_price(c->car);
+    for (k = 0; k < 7; k++) {
+        int i = item[k];
+        double q = (double)20 * rate[i] * c->wear[i] * 1e-6;    /* RepSatz% (20 unless set) x rate x damage x 1e-6 */
+        sum += (int)((price + (part[i] >= 0 ? part_worth(c, part[i], c->part[part[i]]) : 0)) * q);
+    }
+    return sum;
 }
 
 static int value(const career_car *c, int share)          /* 0x48f040 (Verk% 60) and 0x48eed0 (Kauf% 90): whole $ all the way */
