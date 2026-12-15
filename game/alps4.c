@@ -853,7 +853,7 @@ void alps4_ground(n2d_level *l)
     v = realloc(l->vert, sizeof *v * (size_t)(l->nverts + w * d));
     if (v)
         l->vert = v;
-    f = realloc(l->face, sizeof *f * (size_t)(l->nfaces + w * d));
+    f = realloc(l->face, sizeof *f * (size_t)(l->nfaces + 2 * w * d));
     if (f)
         l->face = f;
     if (!v || !f)
@@ -867,22 +867,33 @@ void alps4_ground(n2d_level *l)
     }
     for (z = 0; z < d - 1; z++)
         for (x = 0; x < w - 1; x++) {
-            static const int cx[4] = {0, 0, 1, 1}, cz[4] = {0, 1, 1, 0};
-            n2d_poly *p = &l->face[l->nfaces];
-            float e1, e2, n, white;
+            static const int cx[2][3] = {{0, 0, 1}, {0, 1, 1}}, cz[2][3] = {{0, 1, 1}, {0, 1, 0}};
+            int half;
             i = z * w + x;
-            memset(p, 0, sizeof *p);
-            e1 = (h[i] + h[i + w] - h[i + 1] - h[i + w + 1]) / 2, e2 = (h[i] + h[i + 1] - h[i + w] - h[i + w + 1]) / 2, n = sqrtf(e1 * e1 + e2 * e2 + CELL * CELL);
-            p->normal[0] = e1 / n, p->normal[1] = CELL / n, p->normal[2] = e2 / n;
-            white = snow[i] + (h[i] > 250 ? 0.3f : 0);
-            p->flags = 0x120, p->color = 0xffff, p->a = 0.8f, p->n = 4;
-            p->tex = p->normal[1] < 0.62f ? (white > 0.5f ? tex[2] : tex[3]) : white > 0.5f ? tex[0] : tex[1];
-            for (k = 0; k < 4; k++) {                    /* the picture from above, on a slope from the side it faces */
-                const float *q = l->vert[p->c[k].vert = id[(z + cz[k]) * w + x + cx[k]]].pos;
-                int side = p->normal[1] > 0.62f ? 0 : fabsf(p->normal[0]) > fabsf(p->normal[2]) ? 1 : 2;
-                p->c[k].u = (side == 1 ? q[2] : q[0]) * 0.0068f, p->c[k].v = (side ? q[1] : q[2]) * 0.0068f;
+            for (half = 0; half < 2; half++) {           /* two triangles: a quad over a steep corner faces two ways, and one picture on it got stretched */
+                n2d_poly *p = &l->face[l->nfaces];
+                const float *a, *b, *c;
+                float e1[3], e2[3], nr[3], n, white = snow[i] + (h[i] > 250 ? 0.3f : 0);
+                int side;
+                memset(p, 0, sizeof *p);
+                for (k = 0; k < 3; k++)
+                    p->c[k].vert = id[(z + cz[half][k]) * w + x + cx[half][k]];
+                a = l->vert[p->c[0].vert].pos, b = l->vert[p->c[1].vert].pos, c = l->vert[p->c[2].vert].pos;
+                for (k = 0; k < 3; k++)
+                    e1[k] = b[k] - a[k], e2[k] = c[k] - a[k];
+                nr[0] = e1[1] * e2[2] - e1[2] * e2[1], nr[1] = e1[2] * e2[0] - e1[0] * e2[2], nr[2] = e1[0] * e2[1] - e1[1] * e2[0];
+                n = sqrtf(nr[0] * nr[0] + nr[1] * nr[1] + nr[2] * nr[2]) * (nr[1] < 0 ? -1 : 1);
+                for (k = 0; k < 3; k++)
+                    p->normal[k] = nr[k] / n;
+                p->flags = 0x120, p->color = 0xffff, p->a = 0.8f, p->n = 3;
+                p->tex = p->normal[1] < 0.62f ? (white > 0.5f ? tex[2] : tex[3]) : white > 0.5f ? tex[0] : tex[1];
+                side = p->normal[1] > 0.62f ? 0 : fabsf(p->normal[0]) > fabsf(p->normal[2]) ? 1 : 2;
+                for (k = 0; k < 3; k++) {                /* the picture from above, on a slope from the side it faces */
+                    const float *q = l->vert[p->c[k].vert].pos;
+                    p->c[k].u = (side == 1 ? q[2] : q[0]) * 0.0068f, p->c[k].v = (side ? q[1] : q[2]) * 0.0068f;
+                }
+                l->nfaces++;
             }
-            l->nfaces++;
         }
 done:
     free(h), free(low), free(snow), free(known), free(id);

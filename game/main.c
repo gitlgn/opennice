@@ -3689,7 +3689,8 @@ static void where(const char *what, const char *more)    /* one line about the p
         return;
     }
     if (!g_live) {
-        log_line("%s in a replay at %.1f s, view %d%s", what, g_frame / rate(), g_view, more);
+        n2d_pose q = pose_at(g_follow, g_frame);
+        log_line("%s in a replay at %.1f s, car %d at %.0f %.0f %.0f, view %d%s", what, g_frame / rate(), g_follow, q.pos[0], q.pos[1], q.pos[2], g_view, more);
         return;
     }
     p = &g_rep->pose[(size_t)(g_rep->nframes - 1) * g_rep->ncars];
