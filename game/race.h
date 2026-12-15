@@ -22,6 +22,7 @@ typedef struct {
     int spring, gears, tyres;            /* set-up of car 0: -2 soft .. 2 hard, -2 short .. 2 long; tyres 0 for the weather, 1 dry, 2 wet */
     int gravity, grip;                   /* percent; 0 = the original's 180 and 100 */
     int n1plain;                         /* N.I.C.E. 1's tracks without the help over jumps and through loops */
+    int n1arms_off;                      /* without N.I.C.E. 1's ball bearings and crash barrier deflector (n1arms.c) */
     int death;                           /* death match (the original's mode 4): no laps, the last one who still drives wins */
     int hunt;                            /* fox hunting (the original's mode 5): who starts first is the fox, the others 15 s later */
     char name[8][18];                    /* "" = the original's choice */

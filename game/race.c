@@ -13,6 +13,7 @@
 #include "log.h"
 #include "audio.h"
 #include "n1track.h"
+#include "n1arms.h"
 #include "../engine/world.h"
 #include "../engine/items_ai.h"
 #include "../engine/items_fire.h"
@@ -379,15 +380,19 @@ uint32_t n2_fx(uint32_t fn, int n, const uint32_t *a)
     case 0x43b8d0: if (g_rec) add_cloud(a[0]); break;
     case 0x448e30:                                       /* input */
         if (n2_people()) {
-            int c = n2_i32(N2_PLAYER) & 7, keys = g_hand[c].keys;
-            n2_put_i16(0x4d8164, (int16_t)keys), n2_put_i16(0x4d8166, (int16_t)(keys ^ n2_i32(N2_SEAT(c))));
-            n2_put_f32(0x4d8158, (float)g_hand[c].steer / RACE_AXIS), n2_put_f32(0x4d815c, -(float)g_hand[c].pedal / RACE_AXIS);
+            int c = n2_i32(N2_PLAYER) & 7, keys = g_hand[c].keys, changed = keys ^ n2_i32(N2_SEAT(c));
             n2_put_u32(N2_SEAT(c), (uint32_t)keys);
+            n1arms_input(c, &keys, &changed);            /* N1's ball bearings, chosen like an item */
+            n2_put_i16(0x4d8164, (int16_t)keys), n2_put_i16(0x4d8166, (int16_t)changed);
+            n2_put_f32(0x4d8158, (float)g_hand[c].steer / RACE_AXIS), n2_put_f32(0x4d815c, -(float)g_hand[c].pedal / RACE_AXIS);
             return 0;
+        } else {
+            int keys = g_in.keys, changed = g_in.keys ^ g_before;
+            g_before = g_in.keys;
+            n1arms_input(n2_i32(N2_PLAYER), &keys, &changed);
+            n2_put_i16(0x4d8164, (int16_t)keys), n2_put_i16(0x4d8166, (int16_t)changed);
+            n2_put_f32(0x4d8158, g_in.steer), n2_put_f32(0x4d815c, -g_in.pedal);
         }
-        n2_put_i16(0x4d8164, (int16_t)g_in.keys), n2_put_i16(0x4d8166, (int16_t)(g_in.keys ^ g_before));
-        n2_put_f32(0x4d8158, g_in.steer), n2_put_f32(0x4d815c, -g_in.pedal);
-        g_before = g_in.keys;
         return 0;
     }
     return 0xffffffffu;                                  /* sounds: no free voice */
@@ -539,6 +544,18 @@ static void record_shots(n2d_replay *r)
                     o->rot[3 * j + k] = (float)n2_f32(s + pool[p].rot + 4u * (uint32_t)(3 * k + j));
             r->shot_at[r->nframes + 1] = n;
         }
+    for (i = 0; i < N1_PATCHES; i++) {                   /* N1's ball bearings */
+        n2d_shot *o;
+        float pos[3], size;
+        if (!n1arms_patch(i, pos, &size) || (o = grow(r->shot, &g_shot_room, n + 1, sizeof *o)) == NULL)
+            continue;
+        r->shot = o, o += n++;
+        memset(o, 0, sizeof *o);
+        o->kind = SHOT_BALLS, o->slot = i, o->car = -1, o->size = size, memcpy(o->pos, pos, 12);
+        for (k = 0; k < 3; k++)
+            o->rot[4 * k] = 1;
+        r->shot_at[r->nframes + 1] = n;
+    }
 }
 
 static int record(void)                                  /* one frame of the recording */
@@ -808,6 +825,7 @@ static const char *set_up(const char *dir, const race_options *o)
             n2_put_i16(d + 6, (int16_t)(has && key < 8 ? key++ : -1));
         }
     }
+    n1arms_start(o->ncars, o->items && !o->armed && !o->n1arms_off, o->seed);
     for (c = 0; c < 12; c++)                             /* after the items: handing them out repairs the cars */
         n2_put_i16(N2_DRIVERS + 0x62 + 2u * (uint32_t)c, (int16_t)o->wear[c]);
     for (c = 0; c < o->ncars; c++) {
@@ -1133,7 +1151,9 @@ int race_step(const race_input *in)
     if (!n2_people())                                    /* IMPACT works at once, as in the original */
         n2_put_u8(0x4d4658, (uint8_t)(cheat_bits() & CHEAT_IMPACT));
     __try {
+        n1arms_before();
         n2_race_frame(1.0f / RACE_RATE);
+        n1arms_after(1.0f / RACE_RATE);
         if (g_zone)
             n1_help(1.0f / RACE_RATE);
         feel();
@@ -1520,6 +1540,8 @@ int race_items(int c, int slot[3], float *left, int *active)      /* 0x421e50, 0
         slot[0] = at, *active = n2_i16(d + 8u * (uint32_t)at) == 1, full = n2_i16(0x46e358 + 2u * (uint32_t)at);
         *left = full > 0 ? (float)n2_i16(d + 8u * (uint32_t)at + 2) / full : 0;
     }
+    if (n1arms_chosen(own(c)))                           /* N1's ball bearings */
+        slot[0] = N1_BALLS_SLOT, *active = 0, *left = n1arms_balls(own(c)) / 5.0f;
     return 1;
 }
 
@@ -1581,3 +1603,4 @@ int race_dump(const char *file)                          /* blocks of: address, 
     }
     return !fclose(f);
 }
+

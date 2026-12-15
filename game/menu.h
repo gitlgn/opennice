@@ -38,6 +38,7 @@ typedef struct {
     int paid_repair;                                     /* own: the repair after a race is paid, and only when the money is enough (0 = as the original, career.c after_race) */
     int vol;                                             /* own: light of the sun in the air as beams through openings (0 = as before) */
     int n1plain;                                         /* own: N.I.C.E. 1's tracks without the help over jumps and through loops (0 = with it) */
+    int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
 } menu_settings;
 extern menu_settings g_set;
 

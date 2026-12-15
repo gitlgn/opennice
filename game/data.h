@@ -69,7 +69,7 @@ typedef struct { float time, life, pos[3], vel[3], angle, spin, size; uint16_t c
 typedef struct { float alpha, size, pos[3], prev[3]; } n2d_spark;
 /* what the weapons leave in the world; slot: the same thing keeps it from frame to frame. size: age for oil and nails (they
  * spread), picture 0 .. 16 for explosions, age for lightning and beams; car: whom lightning and beams are about, or -1 */
-enum { SHOT_OIL, SHOT_NAILS, SHOT_TRACER, SHOT_ROCKET, SHOT_MINE, SHOT_GRENADE, SHOT_BOOM, SHOT_LIGHTNING, SHOT_BEAM, SHOTS };
+enum { SHOT_OIL, SHOT_NAILS, SHOT_TRACER, SHOT_ROCKET, SHOT_MINE, SHOT_GRENADE, SHOT_BOOM, SHOT_LIGHTNING, SHOT_BEAM, SHOT_BALLS, SHOTS };
 typedef struct { int kind, slot, car; float size, pos[3], rot[9]; } n2d_shot;
 typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV camera shot */
 typedef struct { char car[15]; int paint; char name[20]; } n2d_driver;

@@ -1236,7 +1236,7 @@ static draw_mesh *g_solid[SHOTS];
 
 static void load_weapons(void)
 {
-    static const char *const name[SHOTS] = {"oelfleck", "nagfleck", "shot", "rakete1", "mine1", "granate1", NULL, "brutz", "bcoll"};
+    static const char *const name[SHOTS] = {"oelfleck", "nagfleck", "shot", "rakete1", "mine1", "granate1", NULL, "brutz", "bcoll", NULL};
     int i;
     for (i = 0; i < SHOTS; i++) {
         char path[60];
@@ -1309,6 +1309,13 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
             }
             break;
         case SHOT_TRACER: ghost(&g_shine, g_shape[SHOT_TRACER], p, s->rot, 1, white, 1, 1); break;
+        case SHOT_BALLS: {                               /* N1's ball bearings: the nails' patch twice, turned, steel */
+            const float steel[3] = {0.45f * dim, 0.5f * dim, 0.58f * dim}, turn[9] = {0, 0, 1, 0, 1, 0, -1, 0, 0};
+            p[1] += 0.12f;
+            ghost(&g_floor, g_shape[SHOT_NAILS], p, s->rot, s->size * 1.4f, steel, 1, 0.12f);
+            ghost(&g_floor, g_shape[SHOT_NAILS], p, turn, s->size * 1.1f, steel, 1, 0.12f);
+            break;
+        }
         case SHOT_BOOM: {                                /* 16 pictures, blended; half size 50 */
             int a, c;
             float z = depth_of(v, p), nearer = z > 90 ? 1 - 45 / z : 0.5f;       /* nearer and smaller: the ground does not cut it */
@@ -2630,7 +2637,7 @@ static int start_race(void)
     o.weather = weather[g_set.weather], o.strength = g_set.strength, o.damage = g_set.damage, o.items = g_set.items != 0;
     o.sound = 1, o.autopilot = g_demo, o.manual_gears = g_set.manual, o.seed = (unsigned)t.QuadPart, o.ncars = 1 + g_set.opponents;
     o.reversed = g_set.reverse & 1, o.mirrored = g_set.reverse >> 1, o.nitro = g_set.nitro, o.trees = g_set.trees, o.realistic = g_set.realistic, o.alone = !g_set.wait;
-    o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip, o.n1plain = g_set.n1plain;
+    o.pedals = !g_set.brakeback, o.gravity = g_set.gravity, o.grip = g_set.grip, o.n1plain = g_set.n1plain, o.n1arms_off = g_set.n1arms_off;
     o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
     if (ALONE) {                                         /* alone, and always comparable */
         o.ncars = 1, o.endless = g_event != 2;

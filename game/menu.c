@@ -51,7 +51,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
-    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
+    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
@@ -1876,6 +1876,11 @@ static void build(void)
         {
             static const char *const en[3] = {"off", "all", "eight chosen"}, *const de[3] = {"aus", "alle", "acht gew\xe4hlt"};
             snprintf(value(T("Weapons", "Waffen"), &g_set.items, 0, 2, 1, MENU_LIST, T("From 15 seconds after the start. All: every car has every weapon. Eight chosen: you pick eight, the computer drivers get four fixed and four by lot", "Ab 15 Sekunden nach dem Start. Alle: jedes Auto hat jede Waffe. Acht gew\xe4hlt: du w\xe4hlst acht, die Computerfahrer bekommen vier feste und vier ausgeloste"))->shown, 64, "%s", T(en, de)[g_set.items]);
+            if (g_set.items == 1)
+                snprintf(value(T("N.I.C.E. 1 weapons", "N.I.C.E.-1-Waffen"), &g_set.n1arms_off, 0, 1, 1, 0,
+                               T("Ball bearings (five loads behind you, the cars on them slide) and the crash barrier deflector (a hit on the side glances off, five to ten times)",
+                                 "Kugellager (f\xfcnf Ladungen nach hinten, die Autos darauf rutschen) und Leitplanken-Abweiser (ein Treffer von der Seite gleitet ab, f\xfcnf- bis zehnmal)"))->shown,
+                         64, "%s", g_set.n1arms_off ? T("off", "aus") : T("on", "an"));
             if (g_set.items == 2)
                 go(T("Choose the weapons", "Waffen w\xe4hlen"), SCREEN_PICK, T("The eight that come along, fully loaded", "Die acht, die mitfahren, voll geladen"));
         }
@@ -2967,11 +2972,11 @@ void menu_arrow(int w, int h, int tex, int sign, float over, float a)        /* 
 /* the chosen weapon with its supply, and two others at work: 0x40d497; pictures: 4 x 4, 64 x 48 each */
 void menu_weapon(int w, int h, const int slot[3], float left, int active, int icons, int parts)
 {
-    static const char *const name[22][2] = {{"Gatling gun", "Gatling"}, {"Oil", "\xd6lwerfer"}, {"Nails", "Nagelwerfer"}, {"Nail gun", "Nagelkanone"},
+    static const char *const name[23][2] = {{"Gatling gun", "Gatling"}, {"Oil", "\xd6lwerfer"}, {"Nails", "Nagelwerfer"}, {"Nail gun", "Nagelkanone"},
         {"Slicer", "Schlitzer"}, {"Mines", "Minen"}, {"Homing missile", "Suchrakete"}, {"EMP missile", "EMP-Rakete"}, {"Grenades", "Granaten"},
         {"Repair", "Reparatur"}, {"Carrera", "Carrera"}, {"Ground effect", "Bodensauger"}, {"ACDC", "ACDC"}, {"Marionator", "Marionator"},
         {"Remote", "Remote"}, {"Bungee", "Bungee"}, {"Power steering", "Servolenkung"}, {"Motor manager", "Motormanager"}, {"Brake assistant", "Bremsassistent"},
-        {"Turbotron", "Turbotron"}, {"Missile control", "Raketenleitung"}, {"Dark night", "Dark Night"}};
+        {"Turbotron", "Turbotron"}, {"Missile control", "Raketenleitung"}, {"Dark night", "Dark Night"}, {"Ball bearings", "Kugellager"}};
     static const float place[3][4] = {{-130, 616, 96, 72}, {-222, 638, 80, 60}, {-306, 638, 80, 60}};      /* from the right edge of the box */
     const float full[4] = {1, 1, 1, 1}, part = left < 0 ? 0 : left > 1 ? 1 : left;
     float x, r;
@@ -2981,7 +2986,7 @@ void menu_weapon(int w, int h, const int slot[3], float left, int active, int ic
     if (slot[0] >= 0)
         box(r - 138, 612, 138, 96, -1, 0, 0, 0.03f, 0.45f);
     for (i = 0; i < 3; i++) {
-        int c = slot[i] > 14 ? slot[i] == 20 ? 15 : 13 : slot[i];
+        int c = slot[i] == 22 ? 2 : slot[i] > 14 ? slot[i] == 20 ? 15 : 13 : slot[i];      /* 22: N1's ball bearings, the nails' picture */
         float uv[4] = {((c & 3) * 64 + 0.5f) / 256, ((c >> 2) * 48 + 0.5f) / 256, ((c & 3) * 64 + 63.5f) / 256, ((c >> 2) * 48 + 47.5f) / 256};
         if (slot[i] >= 0)
             box4(r + place[i][0], place[i][1], place[i][2], place[i][3], uv, icons, full, full);
