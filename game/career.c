@@ -184,7 +184,7 @@ void career_save(void)
     snprintf(part, sizeof part, "%s.new", g_file);
     if ((f = fopen(part, "w")) == NULL)
         return;
-    fprintf(f, "G;2;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->skill, g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
+    fprintf(f, "G;3;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d\n", g->races, g->money, g->str[0], g->str[1], g->str[2], g->str[3], g->sponsor, g->keys, g->use[0], g->use[1], g->use[2], g->use[3]);
     for (i = 0; i < 3; i++) {
         const career_class *c = &g->c[i];
         fprintf(f, "C;%d;%d;%d;%d\n", c->league, c->next, c->season, c->placed);
@@ -256,8 +256,14 @@ int career_load(const char *file, const char *dir)
     while (good && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         if (*line == 'G')
-            good = !strncmp(line, "G;2;", 4) && sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.skill, &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 9 && (g.on = 1) != 0
-                   && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1) && in(g.skill, 0, 100);
+        {
+            static const int bad[4] = {80, 85, 75, 90};  /* 0x47e0b0: a strength out of 40 .. 120 (the last 60 .. 120) becomes this */
+            good = !strncmp(line, "G;3;", 4) && sscanf(line, "G;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d;%d", &g.on, &g.races, &g.money, &g.str[0], &g.str[1], &g.str[2], &g.str[3],
+                                                        &g.sponsor, &g.keys, &g.use[0], &g.use[1], &g.use[2], &g.use[3]) >= 12 && (g.on = 1) != 0
+                   && in(g.races, 4, 16) && in(g.sponsor, -1, table_rows("Sponsoren") - 1);
+            for (k = 0; good && k < 4; k++)
+                g.str[k] = in(g.str[k], k < 3 ? 40 : 60, 120) ? g.str[k] : bad[k];
+        }
         else if (*line == 'C' && ++cls < 3) {
             career_class *c = &g.c[cls];
             good = sscanf(line, "C;%d;%d;%d;%d", &c->league, &c->next, &c->season, &c->placed) == 4 && in(c->league, 0, 3) && in(c->next, 0, 15);
@@ -426,7 +432,8 @@ void career_new(int races, int driver, int ko)
     career_game *g = &g_car_game;
     int i;
     memset(g, 0, sizeof *g);
-    g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->skill = 30, g->sponsor = -1, g->driver = driver;
+    g->on = 1, g->races = races, g->money = (int)constant("STARTKAPITAL"), g->sponsor = -1, g->driver = driver;
+    g->str[0] = 66, g->str[1] = 64, g->str[2] = 62, g->str[3] = 66;     /* the defaults of n2game.opt (0x47df40) */
     for (i = 0; i < 3; i++)
         g->use[i] = -1, g->c[i].ko = ko, season(i);
     g->use[3] = -1;
@@ -447,11 +454,19 @@ career_car *career_mine(void)
     return g_car_game.on && u >= 0 && u < g_car_game.ncar ? &g_car_game.car[u] : NULL;
 }
 
-int career_strength(void)
+int career_strength(int index)                             /* 0x47e080, dynamic difficulty (the default of n2game.opt); index: class 1 .. 3 = 0 .. 2, other cars 3 */
 {
-    char a[8], b[8], letter = "RAPM"[g_car_game.c[g_class].league];
+    career_game *g = &g_car_game;
+    char a[8], b[8], letter = "RAPM"[g->c[g_class].league];
+    int lo, hi;
+    if (index == 3) {                                    /* the mean of the three, at least 66 (0x47e86c) */
+        g->str[3] = (g->str[0] + g->str[1] + g->str[2] + 3) / 3;
+        return g->str[3] = g->str[3] < 66 ? 66 : g->str[3];
+    }
     snprintf(a, sizeof a, "GSMIN%c", letter), snprintf(b, sizeof b, "GSMAX%c", letter);
-    return (int)(constant(a) + (constant(b) - constant(a)) * g_car_game.skill / 100);
+    lo = (int)constant(a), hi = (int)constant(b);
+    /* the class's value clamped to the league's limits; the race gives it back unchanged and 0x47e020 keeps it (0x45e3ba) */
+    return g->str[index] = g->str[index] < lo ? lo : g->str[index] > hi ? hi : g->str[index];
 }
 
 int career_standing(int d)
@@ -1054,8 +1069,6 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
             snprintf(s, sizeof s, T("%s pays %s $", "%s zahlt %s $"), o.name, career_money(a, k)), news(s);
     }
     hire_due();
-    g->skill += p == 1 ? 10 : p == n || p > 5 ? -8 : p < 4 ? 4 : 0;        /* own numbers; the original lets the opponents follow the player within the same limits */
-    g->skill = g->skill < 0 ? 0 : g->skill > 100 ? 100 : g->skill;
     if (c->ko & 1) {                                     /* 0x4687b9 */
         c->out[last] = n;
         snprintf(s, sizeof s, last ? T("%s is out of the championship", "%s fliegt aus der Meisterschaft") : "KNOCK OUT!", c->name[last]);

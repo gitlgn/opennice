@@ -136,8 +136,10 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
 * As read: points, prize pot without the untraced track value (the league factor is applied directly), shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
   and repair, sale. Parts act through the engine's own driver fields, as the original's tuning window names them: +0x4a engine, +0x4c tyres, +0x4e brakes, +0x50 suspension, +0x52 body, +0x56 nitro, +0x62 12 damages in percent; damage that is
   not repaired goes into the next race.
-* Own numbers: how the opponents follow the player within the league's limits (first +10, 2 and 3 +4, 6 to 8 -8 of 100), the sponsor's factor for Bonsai
-  cars, when the sponsor's bonus is due (final place and share of good races).
+* Opponents' strength as the original's default "dynamic" difficulty (0x47e080, n2game.opt in [formats.md](formats.md)): a value per class (66, 64, 62 at the start) is clamped
+  to `GSMIN`..`GSMAX` of the league before each race and kept; nothing else moves it (the race gives it back unchanged, 0x45e3ba). Other cars (special races, death match) take the mean
+  of the three + 1, at least 66. The "fixed" setting of the game options is not offered.
+* Own numbers: the sponsor's factor for Bonsai cars, when the sponsor's bonus is due (final place and share of good races).
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
 * Missing: transport costs. Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).

@@ -2662,7 +2662,7 @@ static int start_race(void)
             for (d = 0, o.grid[k] = 1; d < o.ncars; d++)
                 o.grid[k] += c->grid[g_driver_of[d]] < c->grid[g_driver_of[k]];
         memcpy(o.part, m->part, sizeof o.part), memcpy(o.wear, m->wear, sizeof o.wear);
-        o.items = g_event == 4 && c->ko & 2, o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength();
+        o.items = g_event == 4 && c->ko & 2, o.realistic = 0, o.damage = 1, o.nitro = m->nitro, o.gravity = 180, o.grip = 100, o.strength = career_strength(g_event == 5 && career_death() ? 3 : g_class);
         g_lap_points = g_lap_seen = 0;
         log_line("career: class %d, league %d, race %d of %d, money %d, parts %d %d %d %d %d", g_class, c->league, c->next + 1, career_races(c), g_car_game.money, m->part[0], m->part[1], m->part[2], m->part[3], m->part[4]);
     }
@@ -2682,7 +2682,7 @@ static int start_race(void)
             snprintf(o.car[k].car, sizeof o.car[k].car, "%s", g_cars[i].dir);
             o.car[k].paint = k ? menu_paint_lot(i, rand()) : menu_paint(i, 0), o.grid[k] = k ? k : 8;
         }
-        o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength();
+        o.items = o.realistic = o.nitro = 0, o.damage = 1, o.gravity = 180, o.grip = 100, o.strength = career_strength(3);
         g_lap_points = g_lap_seen = 0;
         log_line("career: special race of class %d", klass);
     }
@@ -2825,7 +2825,7 @@ static void career_result(const race_standing *s, int n)        /* sorted by pla
     i = g_car_game.money;
     career_done(place, name, g_lap_points, g_laps, out, (int)(g_laps * g_lap_km + 0.5f));
     menu_after_career();
-    log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, skill %d", place[0], out, g_lap_points, g_laps * n, i, g_car_game.money, g_car_game.skill);
+    log_line("career: place %d, out %d, lap points %d of %d, money %d -> %d, strength %d %d %d %d", place[0], out, g_lap_points, g_laps * n, i, g_car_game.money, g_car_game.str[0], g_car_game.str[1], g_car_game.str[2], g_car_game.str[3]);
 }
 
 static int g_time_up;                                    /* and over for all, not only left by this player */
