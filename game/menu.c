@@ -2469,6 +2469,65 @@ static void figure(int d)                                /* the driver at the ri
     text_at(&g_text, x + 5, y + high + 31, size, s, grey, 1);
 }
 
+static int arms_icon(int item)                           /* the symbol of ZSAbstimmung: Tuningteile IconINDEX in Abstimm\ZS_Ikons, pure blue see-through; -1 none */
+{
+    static int tex[22], done[22];
+    char s[8], name[16], path[48];
+    if (item < 0 || item >= 22)
+        return -1;
+    if (!done[item]) {
+        size_t n, i;
+        uint8_t *f;
+        n2d_image im;
+        done[item] = 1, tex[item] = -1;
+        snprintf(s, sizeof s, "%d", item);
+        table_text("Tuningteile", table_find("Tuningteile", "NummerdesTuningteils", s), "IconINDEX", name, sizeof name);
+        snprintf(path, sizeof path, "Abstimm\\ZS_Ikons\\%s.tga", name);
+        if (name[0] && (f = n2d_load(path, &n)) != NULL) {
+            if (n2d_tga(f, n, &im)) {
+                for (i = 0; i < (size_t)im.w * im.h; i++)
+                    if (im.rgba[4 * i] < 24 && im.rgba[4 * i + 1] < 24 && im.rgba[4 * i + 2] > 230)
+                        im.rgba[4 * i + 3] = 0;
+                tex[item] = draw_texture_again(-1, im.rgba, im.w, im.h), free(im.rgba);
+            }
+            free(f);
+        }
+    }
+    return tex[item];
+}
+
+static void arms_panel(void)                             /* own form of ZSABSTIMMUNG: the three sets as rows of symbols, the store below */
+{
+    static const float all[4] = {0, 0, 1, 1}, full[4] = {1, 1, 1, 1}, dim[4] = {0.45f, 0.45f, 0.45f, 1};
+    const float iw = 44, ih = 30, gap = 4, wide = 8 * (iw + gap) + 12, x = g_wide - wide - 14 - (g_wide - 960) * 0.25f;
+    float y = 122;
+    int s, k, n = 0, place = g_row[g_at].go >= DO_SLOT && g_row[g_at].go < DO_SLOT + 8 ? g_row[g_at].go - DO_SLOT : -1;
+    char t[48];
+    for (s = 0; s < 3; s++, y += ih + 34) {
+        const float *c = s == g_car_game.active ? orange : s == g_edit_set ? cyan : white;
+        snprintf(t, sizeof t, s == g_car_game.active ? T("Set %d - for the races", "Set %d - f\xfcr die Rennen") : "Set %d", s + 1);
+        text_at(&g_text, x, y, 19, t, c, 1);
+        box(x - 3, y + 22, wide, ih + 10, -1, 0.03f, 0.05f, 0.1f, 0.85f);
+        for (k = 0; k < 8; k++) {
+            float px = x + 3 + k * (iw + gap), py = y + 27;
+            int it = g_car_game.set[s][k], tx = it ? arms_icon(it - 1) : -1;
+            if (s == g_edit_set && k == place)
+                box(px - 2, py - 2, iw + 4, ih + 4, -1, c[0], c[1], c[2], 0.9f);
+            box(px, py, iw, ih, -1, 0.12f, 0.13f, 0.16f, 1);
+            if (tx >= 0)
+                box4(px, py, iw, ih, all, tx, s == g_car_game.active || s == g_edit_set ? full : dim, s == g_car_game.active || s == g_edit_set ? full : dim);
+        }
+    }
+    text_at(&g_text, x, y, 19, T("Store", "Vorrat"), white, 1);
+    for (k = 0; k < 22; k++)
+        if (g_car_game.item[k] && arms_icon(k) >= 0) {
+            float px = x + 3 + (n % 8) * (iw + gap), py = y + 27 + (n / 8) * (ih + gap);
+            box(px, py, iw, ih, -1, 0.12f, 0.13f, 0.16f, 1);
+            box4(px, py, iw, ih, all, arms_icon(k), full, full);
+            n++;
+        }
+}
+
 static void card(void)                                   /* the car's values of AutoDB as bars, right of the list */
 {
     const char *car = g_cars[g_set.car].dir;
@@ -2605,6 +2664,8 @@ void menu_draw(int w, int h)
         course();
     if (menu_shows_car() && g_screen != SCREEN_SHOP && g_ncars)
         card();
+    if (g_screen == SCREEN_ARMS && g_car_game.on)
+        arms_panel();
     if (g_screen == SCREEN_CARNEW)
         figure(g_new_driver);
     if (g_screen == SCREEN_CAREER && !menu_shows_car())

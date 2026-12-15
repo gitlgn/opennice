@@ -121,7 +121,8 @@ writes them back. The computer drivers get four fixed ones (tyre repair, mines, 
 opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car. The store holds
 what is bought; three sets of eight places take from it, and only the set for the races comes along. Own: a weapon can stand in several sets (in the
 original each place holds its own object), the load belongs to the weapon, not to the place, and a new weapon goes into a free place of the set for
-the races; the symbols are not drawn yet; a new one comes loaded, what is fired is gone until it is
+the races. The screen shows the three sets and the store with the original's symbols (Tuningteile `IconINDEX`, pure blue see-through) right of the
+list; a new one comes loaded, what is fired is gone until it is
 bought again. Their weight (`Gewicht`) is only shown, as in the original (the shop adds it up for the text `TuneGesGewicht`, 0x4f49cc; the car's
 +0x108 beside `AutoGewicht` +0x104 is the money put into tuning, 0x48eba5, not a weight). They cannot be sold, as in n2_std,
 whose shop (FTuneZusatz, AbstimmZS) has no sale of weapons.
