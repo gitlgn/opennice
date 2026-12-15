@@ -3631,6 +3631,10 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         if (g_menu && l & 1 << 30 && (g_films || (w != VK_UP && w != VK_DOWN && w != VK_LEFT && w != VK_RIGHT)))
             return 0;                                    /* held down: only the arrows repeat */
+        if (w == VK_F6 || (w == 'I' && GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_SHIFT) < 0)) {
+            g_mark = 1;                                  /* picture and place into the log, the menu with it */
+            return 0;
+        }
         if (g_menu && w != VK_F11)
             key_menu(w);
         else

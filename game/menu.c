@@ -994,8 +994,10 @@ static void career_rows(void)
             snprintf(text, sizeof text, "%s", T("hired, the firm repairs it", "gemietet, die Firma repariert es"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", k || m->hired ? text : T("car is in order", "Auto ist in Ordnung"));
     }
+    if (c->ko & 2 || career_hunt() > 1) {                /* own: only where they are used, this championship or the fox hunt on offer */
     go(T("Weapons", "Waffen"), SCREEN_ARMS, T("They stay yours in every car; used in championships with weapons and in the Shoot Out", "Sie geh\xf6ren dir in jedem Auto; gebraucht in Meisterschaften mit Waffen und im Shoot Out"));
     snprintf(g_row[g_nrow - 1].shown, 64, career_armed() ? T("%d of 8", "%d von 8") : T("none yet", "noch keine"), career_armed());
+    }
     go(T("Car dealer", "Autohaus"), SCREEN_DEALER, m ? T("Buy another car", "Ein weiteres Auto kaufen") : T("Buy a car", "Ein Auto kaufen"));
     if ((k = career_special(text, 40, &keys)) > 0 && (m || !career_hunt())) {
         if (career_hunt())
@@ -1370,6 +1372,8 @@ static void series_rows(void)
     weather();
     distance();
     onoff(T("Weapons", "Waffen"), &g_series_arms, 0, ARMS_HELP);
+    if (g_series_arms)                                   /* the set that comes along */
+        go(T("Your weapons", "Deine Waffen"), SCREEN_ARMS, T("The set for the races, and what you have", "Das Set f\xfcr die Rennen und was du hast"));
     info(T("Car", "Auto"), g_cars[g_set.car].title);
     info(T("Place 1, 2, 3", "Platz 1, 2, 3"), "");
     {
@@ -2013,7 +2017,7 @@ static void build(void)
         go(T("Keyboard", "Tastatur belegen"), SCREEN_KEYBOARD, T("Which keys drive; the gamepad stays as it is", "Welche Tasten fahren; das Gamepad bleibt, wie es ist"));
         go(T("Gamepad", "Gamepad belegen"), SCREEN_PAD, T("Which buttons and sticks drive; the keyboard stays as it is", "Welche Kn\xf6pfe und Sticks fahren; die Tastatur bleibt, wie sie ist"));
         info(T("Displays", "Anzeigen"), T("F2 map, F3 mirror, F4 names, F7 arrows, F8 all", "F2 Karte, F3 Spiegel, F4 Namen, F7 Pfeile, F8 alle"));
-        info(T("Mark for the log", "Stelle merken"), T("F6    /  right stick pressed", "F6    /  rechter Stick gedr\xfc" "ckt"));
+        info(T("Mark for the log", "Stelle merken"), T("F6, Ctrl+Shift+I  /  right stick", "F6, Strg+Umschalt+I  /  rechter Stick"));
         info("Pause", T("Esc    /  Start", "Esc    /  Start"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;

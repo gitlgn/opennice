@@ -112,6 +112,8 @@ weekends of the calendar; the standings a series has of its own in the original 
 
 ## Weapons and accessories
 
+The career menu shows the weapons screen only when it matters (own): in a championship with weapons, while a fox hunt with weapons is on offer, and in the race series when its weapons are on.
+
 In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same in quick races and the arcade game. In the career of n2_std they are goods: table
 `Tuningteile`, 19 of them with a number in the engine (`NummerdesTuningteils`), with price (2000 to 25000), full load and price of a shot. A player has a store
 (`ZSA_InPool`) and three sets of eight places (set s, place k: weapon +0xd0 + 0x20 s + 4 k, load +0x130 + 0x20 s + 4 k), one of them for the races

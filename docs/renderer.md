@@ -158,7 +158,7 @@ Arizona 1: no difference. The Python side is checked against the original ([hook
 
 `opennice2.log` beside the program (the one before as `.log.old`): graphics card, settings and seed of every race, every 10 s of driving the place,
 speed and frame times, the end of a race, and crashes with their places as offsets into the program (`build\opennice2.map`, written by the
-linker, names them: offset + 0x140000000). F6 or the right stick pressed marks a place and saves the picture as `mark1.bmp`, `mark2.bmp`, ... (overwritten
+linker, names them: offset + 0x140000000). F6, Ctrl+Shift+I or the right stick pressed marks a place (in the menus too, with the menu in the picture) and saves the picture as `mark1.bmp`, `mark2.bmp`, ... (overwritten
 at the next start). No names, no folders. Not written for `--shot` and other checks.
 
 ## Gamepad vibration
