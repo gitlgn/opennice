@@ -1037,6 +1037,10 @@ static void shop_rows(void)
             snprintf(g_row[g_nrow - 1].shown, 64, T("level %d of 5,  next: %s $", "Stufe %d von 5,  n\xe4" "chste: %s $"), m->part[k], career_money(a, cost));
         } else
             info(T(en, de)[k], T("level 5 of 5", "Stufe 5 von 5"));
+    if ((cost = career_set_cost(m)) > 0) {
+        go(T("Complete set", "Komplettset"), DO_PART + 8, T("Every part one level up at once, for the sum of their prices", "Alle Teile auf einmal eine Stufe h\xf6her, zur Summe ihrer Preise"));
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, cost));
+    }
     if (m->nitro)
         info("Nitro", T("built in", "eingebaut"));
     else {
@@ -1357,7 +1361,7 @@ static void career_do(int what)
     else if (what == DO_SIGN)
         career_sign(g_offer);
     else if (at >= 0)
-        what == DO_REPAIR ? career_repair(at) : what == DO_NITRO ? career_nitro(at) : what == DO_SELL ? career_sell(at) : career_tune(at, what - DO_PART);
+        what == DO_REPAIR ? career_repair(at) : what == DO_NITRO ? career_nitro(at) : what == DO_SELL ? career_sell(at) : what == DO_PART + 8 ? career_set(at) : career_tune(at, what - DO_PART);
 }
 
 static void ghost_row(void)                              /* with the time to beat */

@@ -494,7 +494,7 @@ static int part_worth(const career_car *c, int part, int level)       /* 0x48ebe
 
 int career_part_cost(const career_car *c, int part)
 {
-    return c->part[part] < 5 ? part_worth(c, part, c->part[part] + 1) - part_worth(c, part, c->part[part]) : 0;     /* the new part's worth less the old one's (0x530966) */
+    return c->part[part] < 5 ? part_worth(c, part, c->part[part] + 1) : 0;    /* PreisNeu<part> of the save (0x4a2e1d): the whole worth of the next level, paid at 0x531db3 */
 }
 
 int career_nitro_cost(const career_car *c) { return c->nitro ? 0 : part_worth(c, 6, 1); }     /* 0x48ebe0 with part 6, level 1 */
@@ -735,6 +735,27 @@ int career_tune(int n, int part)
     c->part[part]++;
     snprintf(s, sizeof s, "Tune_upS\\TuneAVIs\\%s.avi", part == PART_ENGINE && c->part[part] > 2 ? "v12" : clip[part]);
     career_clip(s);
+    career_save();
+    return 1;
+}
+
+int career_set_cost(const career_car *c)                  /* PreisKompSet (0x4a2f44): the prices of the next levels together */
+{
+    int k, sum = 0;
+    for (k = 0; k < PARTS; k++)
+        sum += career_part_cost(c, k);
+    return sum;
+}
+
+int career_set(int n)                                     /* 0x531f26: every part one level up, those at 5 stay (0x48eb00 refuses 6) */
+{
+    career_car *c = &g_car_game.car[n];
+    int k;
+    if (c->hired || !career_set_cost(c) || !pay(career_set_cost(c), BOOK_TUNE, car_title(c->car)))
+        return 0;
+    for (k = 0; k < PARTS; k++)
+        c->part[k] += c->part[k] < 5;
+    career_clip("Tune_upS\\TuneAVIs\\kommplt.avi");
     career_save();
     return 1;
 }

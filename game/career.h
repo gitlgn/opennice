@@ -64,6 +64,8 @@ int  career_worth(const career_car *c);                  /* when it is sold */
 int  career_repair_cost(const career_car *c);
 int  career_part_cost(const career_car *c, int part);    /* the next level; 0 = there is none */
 int  career_nitro_cost(const career_car *c);
+int  career_set_cost(const career_car *c);               /* all parts one level up at once; 0 = all at 5 */
+int  career_set(int car);
 /* each returns 1 when done; without enough money Eddi says so */
 int  career_buy(const char *car, int paint);
 int  career_used_count(const char *car);                 /* used ones of this car at the dealer's */
