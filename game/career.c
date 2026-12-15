@@ -582,36 +582,69 @@ static void used_make(const char *car)                   /* 0x48f830 with "used"
     g->used_age[g->nused++] = 0;
 }
 
-static void market_step(void)                            /* after a race: offers grow old and go (Angebotsdauer 8), others come by rarity */
+static int sv(const char *name, int fallback)            /* a value of SV with the program's default when the row is missing (0x4846e0) */
+{
+    return table_find("SV", "VarName", name) >= 0 ? (int)constant(name) : fallback;
+}
+
+static void market_step(void)                            /* 0x48c390, after a race */
 {
     career_game *g = &g_car_game;
-    int i, k, n = table_rows("AutoDB");
-    for (i = k = 0; i < g->nused; i++)
-        if (++g->used_age[i] <= 8)
+    int i, k, cls, n = table_rows("AutoDB"), last = sv("Angebotsdauer", 8);
+    for (i = k = 0; i < g->nused; i++)                   /* an offer grows older and goes after Angebotsdauer races */
+        if (++g->used_age[i] <= last)
             g->used[k] = g->used[i], g->used_age[k++] = g->used_age[i];
     g->nused = k;
-    for (i = 0; i < n && g->nused < 80; i++) {
-        char car[32];
-        int rare, have;
-        table_text("AutoDB", i, "InternerAutoname", car, sizeof car);
-        rare = career_fact(car, "Seltenheitswert");      /* 1 very rare .. 5 not rare; empty: not rare (own) */
-        rare = rare >= 1 && rare <= 5 ? rare : 5;
-        if (class_of(car) < 0 || career_price(car) <= 0)
-            continue;
-        have = career_used_count(car);
-        if (have < 2 && lot(20) < rare)                  /* own: the chance of a new offer each race */
-            used_make(car);
+    for (cls = 0; cls < 3; cls++) {                      /* each class keeps models / Geb/Neu used offers; the hired class 9 none (0x490520) */
+        static int model[256], key[256], have[256];
+        int m = 0, used = 0, want;
+        for (i = 0; i < n && m < 256; i++) {
+            char car[32];
+            table_text("AutoDB", i, "InternerAutoname", car, sizeof car);
+            if (class_of(car) == cls && career_price(car) > 0)
+                model[m] = i, have[m] = career_used_count(car), used += have[m], m++;
+        }
+        want = m / sv("Geb/Neu", 3);
+        if (used < want) {                               /* 0x490360: the models in a random order, those with more used offers first; one used offer each */
+            for (i = 0; i < m; i++)
+                key[i] = i;
+            for (i = m - 1; i > 0; i--) {
+                int j = lot(i + 1), t = key[i];
+                key[i] = key[j], key[j] = t;
+            }
+            for (i = 1; i < m; i++)                      /* insertion sort as the comparator 0x490210 */
+                for (k = i; k > 0 && (have[k] > have[k - 1] || (have[k] == have[k - 1] && key[k] > key[k - 1])); k--) {
+                    int t = model[k]; model[k] = model[k - 1], model[k - 1] = t;
+                    t = have[k], have[k] = have[k - 1], have[k - 1] = t;
+                    t = key[k], key[k] = key[k - 1], key[k - 1] = t;
+                }
+            for (i = 0; i < want - used && g->nused < 80; i++) {
+                char car[32];
+                table_text("AutoDB", model[i], "InternerAutoname", car, sizeof car);
+                used_make(car);
+            }
+        }
+        while (used > want) {                            /* too many: random used offers of the class go */
+            int at[80], na = 0;
+            for (i = 0; i < g->nused; i++)
+                if (class_of(g->used[i].car) == cls)
+                    at[na++] = i;
+            if (!na)
+                break;
+            i = at[lot(na)];
+            memmove(&g->used[i], &g->used[i + 1], sizeof *g->used * (size_t)(g->nused - i - 1));
+            memmove(&g->used_age[i], &g->used_age[i + 1], sizeof *g->used_age * (size_t)(g->nused - i - 1));
+            g->nused--, used--;
+        }
     }
 }
 
-static void market_open(void)                            /* the first look: as if it had been running for a while */
+static void market_open(void)                            /* the first look: the market is set up and takes one step (0x48bf00 -> 0x48c390) */
 {
-    int i;
     if (g_car_game.market)
         return;
     g_car_game.market = 1, g_car_game.seed = (unsigned)time(NULL);
-    for (i = 0; i < 8; i++)
-        market_step();
+    market_step();
     career_save();
 }
 

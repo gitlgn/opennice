@@ -67,8 +67,10 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   rated items 0 to 4 and 8 get their damage each from its own band, shuffled (two 0-20 %, then 20-30, 30-40, 40-50, 50-99 %), item 7 the same as 3 (both
   the suspension), the parts 0 to 4 a level of 0 to 5 by lot (0x48fa60..0x48fd8c), nitro by lot, kilometres = the used price
   without them x (1 .. 10) / 50; the price is 90 % of price and tuning - kilometres / 2 - repair (`Kauf%`).
-  opeNice2's dealer: classes 1 to 3 and the weapon cars of class 9, every car new, and the used ones made as above; own: each race a model brings a used one
-  with the chance `Seltenheitswert` / 20 (empty = 5, not rare), at most two of a model, 80 in all; the first look fills the market as after 8 races;
+  After the ageing each class keeps (its models) / `Geb/Neu` (3 unless set) used offers (0x48c5a9): when there are fewer, the models are put in a random order, those
+  with more used offers first (0x490360, comparator 0x490210), and the first ones get one used offer each; when there are more, random used offers of the class go. The
+  hired class 9 gets none (0x490520); 80 offers in all. `Seltenheitswert` is only shown (0x48b882). The market is set up at the first look and takes one such step (0x48bf00).
+  opeNice2's dealer: classes 1 to 3 (bought) and the weapon cars of class 9 (hired), every car new, and the used ones as above;
   a used car keeps its paint. Lines `U` (seed) and `O` (age and the car as in `A`) of `opennice2.car`. A weapon car (one at a time, bought or hired) drives only the
   death match of the special races, in place of the lent one; it takes no part in the championships, the race series or the fox hunts.
 * There is a list of unlocked track variants (0x659488: 12 bytes each, scenario and variant; count +0x960, "all" flag +0x964). Only the track choice of the single race (`IstEinzelRennen`)
