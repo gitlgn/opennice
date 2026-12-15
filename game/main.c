@@ -872,7 +872,7 @@ static void conditions(draw_view *v)                     /* 0x42ec60 and 0x40ee5
         v->shafts = g_set.shadows ? shafts[g_set.weather] : 0, v->cones = cones[g_set.weather], v->haze = haze[g_set.weather];
         {                                                /* light in the room: more in thick air, none at night (shafts are 0 there) */
             static const float thick[WEATHERS] = {1, 0, 1.6f, 1.3f, 3, 1.2f, 1.7f, 0};
-            v->room[0] = g_set.vol > 1 ? 10.0f : g_set.vol ? 7.0f : 0, v->room[1] = g_set.vol > 1 ? 1.5f : 1.25f, v->room[2] = thick[g_set.weather] * (g_set.vol > 1 ? 1.2f : 1);
+            v->room[0] = g_set.vol ? 7.0f : 0, v->room[1] = 1.25f, v->room[2] = thick[g_set.weather];
         }
         for (k = 0; k < 3; k++)
             v->haze_color[k] = g_haze[k] * v->tint[k];

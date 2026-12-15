@@ -54,7 +54,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
-    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"volumetric", &g_set.vol, 0, 2}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"film", &g_set.film, 0, 1}, {"relief", &g_set.relief, 0, 1}, {"hdtextures", &g_set.hdtex, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
+    {"democars", &g_set.demo, 0, 1}, {"oldlook", &g_set.old, 0, 1}, {"hdr", &g_set.hdr, 0, 1}, {"atmosphere", &g_set.air, 0, 1}, {"volumetric", &g_set.vol, 0, 1}, {"nature", &g_set.nature, 0, 2}, {"motionblur", &g_set.blur, 0, 2}, {"calmedges", &g_set.calm, 0, 1}, {"eye", &g_set.eye, 0, 1}, {"grime", &g_set.grime, 0, 1}, {"spray", &g_set.spray, 0, 1}, {"heat", &g_set.heat, 0, 1}, {"film", &g_set.film, 0, 1}, {"relief", &g_set.relief, 0, 1}, {"hdtextures", &g_set.hdtex, 0, 1}, {"eddi", &g_set.eddi, 0, 2}, {"paintwork", &g_set.gloss, 0, 2},
     {"music2off", &g_set.music_off[0], 0, 0x7fffffff}, {"music1off", &g_set.music_off[1], 0, 0x7fffffff}, {"ownmusic", &g_set.ownmusic, 0, 1},
 };
 #define NSETTING (int)(sizeof setting / sizeof *setting)
@@ -1944,8 +1944,7 @@ static void build(void)
         snprintf(value(T("Paint and windows", "Lack und Scheiben"), &g_set.gloss, 0, 2, 1, MENU_PICTURE, T("Cars mirror the track, the sky and the others", "Autos spiegeln Strecke, Himmel und die anderen"))->shown,
                  64, "%s", g_set.gloss > 1 ? T("mirroring, fine", "spiegelnd, fein") : g_set.gloss ? T("mirroring", "spiegelnd") : T("as in 1998", "wie 1998"));
         onoff(T("Atmosphere", "Atmosph\xe4re"), &g_set.air, MENU_PICTURE, T("Haze, shafts of light, lit smoke, explosions light up the road", "Dunst, Lichtstrahlen, beleuchteter Rauch, Explosionen erhellen die Stra\xdf" "e"));
-        snprintf(value(T("Light in the room", "Licht im Raum"), &g_set.vol, 0, 2, 1, MENU_PICTURE, T("Beams of sunlight in the air: through openings of tunnels, between trees and houses (with atmosphere and shadows)", "Sonnenstrahlen in der Luft: durch Tunnel\xf6" "ffnungen, zwischen B\xe4umen und H\xe4usern (mit Atmosph\xe4re und Schatten)"))->shown,
-                 64, "%s", g_set.vol > 1 ? T("strong", "kr\xe4" "ftig") : g_set.vol ? T("on", "an") : T("as before", "wie bisher"));
+        onoff(T("Light in the room", "Licht im Raum"), &g_set.vol, MENU_PICTURE, T("Beams of sunlight in the air: through openings of tunnels, between trees and houses (with atmosphere and shadows)", "Sonnenstrahlen in der Luft: durch Tunnel\xf6" "ffnungen, zwischen B\xe4umen und H\xe4usern (mit Atmosph\xe4re und Schatten)"));
         snprintf(value(T("Nature", "Natur"), &g_set.nature, 0, 2, 1, MENU_PICTURE, T("Grass beside the road, wind in the trees, fine surface of road and rock", "Gras am Stra\xdf" "enrand, Wind in den B\xe4umen, feine Oberfl\xe4" "chen"))->shown,
                  64, "%s", g_set.nature > 1 ? T("alive, dense grass", "lebendig, dichtes Gras") : g_set.nature ? T("alive", "lebendig") : T("as in 1998", "wie 1998"));
         onoff(T("Wet road", "Nasse Stra\xdf" "e"), &g_set.wet, MENU_PICTURE, T("The road mirrors in the rain", "Die Stra\xdf" "e spiegelt bei Regen"));
@@ -2221,15 +2220,24 @@ static int home(void)                                    /* back to the row that
     return did;
 }
 
-static int change(int dir)
+static int goes_round(const row *r)                     /* lists go round; numbers and switches stop at their ends */
+{
+    return r->does == MENU_TRACK || r->does == MENU_CAR || r->does == MENU_LOOK || r->does == MENU_TABLE || r->does == MENU_LIST;
+}
+static int can_go(const row *r, int dir)                 /* the arrow of this side is shown active */
+{
+    int n = *r->value + dir * r->step;
+    return goes_round(r) || (n >= r->min && n <= r->max);
+}
+static int change_by(int dir, int round)                 /* round: Enter or a click on the row turns a switch round */
 {
     row *r = &g_row[g_at];
     int does = r->does, n;
     if (r->kind != ROW_VALUE)
         return MENU_NOTHING;
     n = *r->value + dir * r->step;
-    if (n < r->min || n > r->max)                        /* lists and switches go round, numbers stop */
-        n = does == MENU_TRACK || does == MENU_CAR || does == MENU_LOOK || does == MENU_TABLE || does == MENU_LIST || r->max - r->min == 1 ? (n < r->min ? r->max : r->min) : *r->value;
+    if (n < r->min || n > r->max)
+        n = goes_round(r) || (round && r->max - r->min == 1) ? (n < r->min ? r->max : r->min) : *r->value;
     if (n == *r->value)
         return MENU_NOTHING;
     *r->value = n;
@@ -2259,12 +2267,13 @@ static int change(int dir)
     build();
     return does < MENU_TABLE ? does : MENU_NOTHING;
 }
+static int change(int dir) { return change_by(dir, 0); }
 
 static int choose(void)
 {
     const row *r = &g_row[g_at];
     if (r->kind == ROW_VALUE)
-        return change(1);
+        return change_by(1, 1);
     if (r->kind != ROW_GO)
         return MENU_NOTHING;
     if (r->go == GO_BACK)
@@ -2390,7 +2399,7 @@ int menu_mouse(int mx, int my, int w, int h, int click)
         g_at = i, noise("Klick");
     if (!click)
         return MENU_NOTHING;
-    return g_row[i].kind == ROW_VALUE ? change(x > VALUE_X - 10 && x < VALUE_X + 30 ? -1 : 1) : choose();
+    return g_row[i].kind == ROW_VALUE ? (x > VALUE_X - 10 && x < VALUE_X + 30 ? change(-1) : x > ROW_W - 72 ? change(1) : change_by(1, 1)) : choose();
 }
 
 const char *menu_new_arcade(void)
@@ -2706,9 +2715,9 @@ void menu_draw(int w, int h)
             float s = 29, most = ROW_W - VALUE_X - 100, tw = text_width(&g_text, r->shown, s);
             if (tw > most)
                 s *= most / tw;
-            text_at(&g_text, VALUE_X, y + 2, 29, "<", i == g_at ? orange : grey, 1);
+            text_at(&g_text, VALUE_X, y + 2, 29, "<", i == g_at ? orange : grey, can_go(r, -1) ? 1.0f : 0.35f);
             text_at(&g_text, VALUE_X + 30, y + (row_h - 10 - s) / 2, s, r->shown, c, 1);
-            text_at(&g_text, ROW_W - 62, y + 2, 29, ">", i == g_at ? orange : grey, 1);
+            text_at(&g_text, ROW_W - 62, y + 2, 29, ">", i == g_at ? orange : grey, can_go(r, 1) ? 1.0f : 0.35f);
         }
     }
     if (g_screen == SCREEN_LADDER)

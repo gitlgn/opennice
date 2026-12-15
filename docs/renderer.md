@@ -338,11 +338,11 @@ Own additions, all under the setting `atmosphere` (0, 1).
 * Shafts of light (`draw_air`, half size): each look is followed in 24 steps, short ones first, through the sun's shadow maps (2200 units) or at night those of the headlights (900); what
   is lit adds light, much more when looking towards the sun, 40 % of it in front of the sky. A 4 x 4 pattern shifts the steps, the way back to full size averages it out
   along the depth. Strength by weather: day 1, evening 1.3, morning 1.1, fog 0.5, snow 0.25, rain 0.15; cones of the headlights at night 0.3, in a rainy night 0.55. Needs shadows.
-* Light in the room (setting `volumetric`: 0 as before, 1 on, 2 strong; own): the sun's part of the shafts is followed in 40 steps instead, each pixel
+* Light in the room (setting `volumetric`: 0 as before, 1 on; own): the sun's part of the shafts is followed in 40 steps instead, each pixel
   shifted on its own, then blurred at half size along x and y (15 looks, not across edges of the depth). Lit air counts as before; lit air with shade
-  before and behind it on the way (within four steps) counts 7 (strong 10) times more, fading out far away, and is also seen from the side
+  before and behind it on the way (within four steps) counts 7 times more, fading out far away, and is also seen from the side
   (Henyey-Greenstein, g = 0.45): beams through openings of tunnels, over walls, between trees. Open air stays as it was. Density by weather: fog 3,
-  morning 1.7, rain 1.6, snow 1.3, evening 1.2 (strong 1.2 times all); none at night. Good places: `italien1` road points 522 and 688 by day,
+  morning 1.7, rain 1.6, snow 1.3, evening 1.2; none at night. Good places: `italien1` road points 522 and 688 by day,
   `austria3` 560 in the evening. The window gallery of `austria1` (595 to 620) faces away from the sun. Cost 0.17 ms at 3440x1440 (2.44 / 2.61 ms).
 * Haze: by day and in the evening far things go over into the sky's own colour near the horizon (half of it, half grey blue), e-fold after 13000 units by day, 9000 in the
   evening. The other conditions have the original's fog. Not in the rear-view mirror.
