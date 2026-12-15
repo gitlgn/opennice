@@ -25,6 +25,7 @@
 #include "tables.h"
 #include "music.h"
 #include "cheat.h"
+#include "n1car.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1};
 int g_event, g_hunt, g_death;
@@ -303,7 +304,7 @@ static void find_cars(void)
     char pat[300];
     struct _finddata_t f;
     intptr_t h;
-    int n;
+    int n, i;
     snprintf(pat, sizeof pat, "%s\\Autos\\*", g_game_dir);
     if ((h = _findfirst(pat, &f)) == -1)
         return;
@@ -315,6 +316,10 @@ static void find_cars(void)
     if (g_set.demo && n2d_extra()[0])
         for (n = g_ncars, add_car("ford"), add_car("vw"); n < g_ncars; n++)
             g_cars[n].demo = 1;
+    for (n = g_ncars, i = 0; i < n1_cars(); i++)         /* the cars of N.I.C.E. 1 (n1car.c): like the demo's, not in career or arcade */
+        add_car(n1_car(i));
+    for (; n < g_ncars; n++)
+        g_cars[n].demo = 1;
     qsort(g_cars, (size_t)g_ncars, sizeof *g_cars, by_title);
 }
 

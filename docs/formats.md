@@ -832,3 +832,36 @@ r(N1) / r(template). Everything else (`#GRIP` 1, 3, 4, `#REFU`, sound) as the te
 speed sits between the two figures, with N2's fastest (Ninja 354 km/h); the nitro booster is its turbine. The Mustang's
 engine explosion and the Impala's sturdy body have no counterpart in N2's car values and are left out. N1's tuning (five
 levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's workshop applies unchanged.
+
+### The N1 cars as N2 car folders (`game/n1car.c`, 2026-12-15)
+
+`Autos\N1Impala`, `N1Mustang`, `N1Hellcat` (codes `N1IMPALA` ...) are served from the N1 folder while they are read:
+
+* **Text:** the template's `<car>.txt` out of the player's N2 data, changed as in the table above. `#GETR` ratios are also
+  multiplied by r(N1) / r(template), so the limiter speeds are the table's. `#REIF` from the N1 mesh: axles and wheel radius
+  measured on the painted wheels (below), half track = the body's side beside the wheel + 0.1 - half the wheel's width (0.4 r);
+  `#REIF` 6 = the template's x r / r(template). `#LITS` from the body's box (N1 keeps its lamps in the exe). `#GRIP` 1, 3, 4,
+  `#REIF` 7..9, `#SOUN`, `#VCAM`, `#REFU` as the template's.
+* **Meshes:** `hidt` and `norm` = `<car>_dt1.TBO`, `ldt1` = dt2, `ldt2` = dt3; x 1/12, y moved so that the painted wheels'
+  centre is at the body's origin (where an N2 wheel stands at rest: the ground is one wheel radius below). Faces of more than 10
+  corners in fans; textured faces (flag 0x20, all on page 0 = the paint) become 0x120 with the texture named like the code (the
+  paint replaces it), the others flat 0x100 with N1's RGB 565 colour. N1's corner order already turns like N2's. uv: 1/16 pixel
+  of the paint page (512 wide; 482, 529 and 425 high) to N2's /4096. `shadow`, `view1`/`view2` (cockpit) are not used.
+* **Wheels:** N1 has no wheel meshes. The wheels are painted on the body's sides, and the exe draws them as pictures out of
+  `TXPAGES\<car>\reifen.tga` (6 x 4 pictures of a turning wheel, about 60 x 50 px; Mustang 6 x 2 of 71 x 73; the Hellcat
+  has `REIFENV` (front, smaller) and `REIFENH` (rear) too). Measured on the paints (side faces map u, v linearly to z, y):
+
+  | | radius | centre y | front axle z | rear axle z | (N1 units; the body reaches y = -80) |
+  |---|---|---|---|---|---|
+  | Impala | 29 | -48 | 197.5 | -147.5 | |
+  | Mustang | 34 | -44 | 167.5 | -167.5 | |
+  | Hellcat | front 43, rear 55: 49 | -29 | 262 | -223 | wheelbase 40 N2 units, sgtt's 23 |
+
+  `R_<code>.OIF` is made: a disc of ten sides, the first picture of the wheel sheet on both sides (texture `<code>W`), a dark
+  tread. One size for all four wheels (N2 has one wheel mesh).
+* **Paints:** the pictures of `TXPAGES\<car>` but `reifen*`, by name, the first 8 (N1 has 21, 23, 20).
+* `colli.OIF`: the body's box. Sounds (`motor`, `motor2`, `hupe`): the template's files.
+
+Measured alone on the track (`--check-race`, best lap of two): Austria 1 Impala 84.2 s (Phantom 84.0, Eagle 83.4), Mustang
+79.1, Hellcat 70.6 (sgtt 70.5, Ninja 69.0); Arizona 1 Impala 82.9 (Phantom 82.6), Mustang 78.8, Hellcat 72.2 (sgtt 71.3).
+The Hellcat with sgtt's wheelbase would be 0.4 s faster on Austria 1: its own is kept.

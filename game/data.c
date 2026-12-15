@@ -6,6 +6,7 @@
 #include "data.h"
 #include "alps4.h"
 #include "n1track.h"
+#include "n1car.h"
 #include <math.h>
 #include <io.h>
 #include <stdio.h>
@@ -139,6 +140,8 @@ uint8_t *n2d_load(const char *path, size_t *size)
     uint8_t *b = _strnicmp(path, "Austria\\", 8) ? NULL : alps4_file(path + 8, size ? size : &dummy);
     if (n1_is_track(path))                               /* the tracks of N.I.C.E. 1, n1track.c */
         return n1_file(path, size ? size : &dummy);
+    if (n1_is_car(path))                                 /* the cars of N.I.C.E. 1, n1car.c */
+        return n1_car_file(path, size ? size : &dummy);
     return b ? b : n2d_load_packed(path, size);
 }
 
