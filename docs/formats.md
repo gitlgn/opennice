@@ -840,9 +840,21 @@ Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of 
 * over a gap a car in the air feels 55 % of the race's gravity (the engine's own on a wheel in the air: 9.81 x setting / 100
   in its 0.1-unit velocity), so it clears the gap from about 150 km/h; one that falls into it anyway is put on the road three
   points behind the gap (`n2_grid_place`, as the engine's reset);
-* in a loop a car is led along the road: from its place along, across and above the road on, at its speed (at least
-  108 km/h), its frame and velocity the road's. Tried first: gravity towards the road, as the proposal had it; the cars
-  still went back and forth near the top, so the guided way was taken.
+* in a loop a car drives freely, as in N.I.C.E. 1 (2026-12-16, the owner's wish; first it was led along the road at
+  108 km/h at least, which felt like a roller coaster). How N1 does it (nice1.exe, the same in nice4.exe): a car is a free
+  body, three probes along its own down axis find the road whatever way up it is; on the road gravity (2560 units/s²,
+  1/256 m units) acts only along the car's forward axis, so a car slows going up and rolls back when too slow; upside down
+  (up.y < 0) below 80 km/h the probes are cut short and the car falls; a car that fell is put back behind (its respawn
+  point, 1000 above, speed 0). Here (`loop_ride`): the engine's world gravity (9.81 for a wheel on the road, the race's in
+  the air) is taken back and N1's put in: along the car's way 4.69 (N1's in the km/h the speedometer shows, the loop here
+  being twice as big as in N1's physics), and towards the road as hard as the engine's own; upside down below 80 km/h
+  nothing is added, the car falls; farther than 200 from its road point it is put 80 points (some 290) before the loop
+  to run up. The engine's curve radius for the computer drivers (`road_radius`, taken on the map, where a loop is a
+  point) is cleared for loop points, else they braked to a crawl before the top; and on the road in a loop a computer
+  driver goes at least 104 km/h (N1's road points carry target speeds for its computer drivers; without it they came
+  back from a fall too slow and fell again, for ever, on Chicago II reversed). Through Egypt I's loop a Phantom comes
+  in at 200 km/h and over the top at about 120. All 24 tracks with four computer cars, 300 s: every car through every
+  loop (one to five times), a fall now and then (after a knock), put back and on.
 Two things of package 2 had to change for it: in a loop the right side is now carried along from point to point (before
 it was computed level from the direction, which turned sideways where a loop leans 0.1 to the side near the vertical);
 and faces and vertices now take the N1 point nearest in space, not on the map (on the map the road after a loop was

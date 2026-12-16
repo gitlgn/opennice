@@ -618,7 +618,7 @@ static int guard(EXCEPTION_POINTERS *e)
 
 /* ---- N.I.C.E. 1's jumps and loops: N2's physics stays as it is, this helps after each of its steps (only on N1 tracks,
  * the same on every computer). In the gap of a jump the air carries a car (gravity there N1_LIFT of the race's); a car that
- * fell into it is put behind it. Through a loop a car is led along the road (lead). Switched off with n1plain. */
+ * fell into it is put behind it. Through a loop a car drives as in N.I.C.E. 1 (loop_ride). Switched off with n1plain. */
 #define N1_LIFT 0.55f
 static signed char *g_zone;
 static int *g_land, g_nzone, g_n1cars;
@@ -633,8 +633,12 @@ static void n1_ready(const char *track, const char *level, int cars, int plain)
         free(g_zone), free(g_land), g_zone = NULL, g_land = NULL;
     else {
         int i, jump = 0, loop = 0;
-        for (i = 0; i < g_nzone; i++)
+        for (i = 0; i < g_nzone; i++) {
             jump += g_zone[i] == N1_JUMP, loop += g_zone[i] == N1_LOOP;
+            if (g_zone[i] == N1_LOOP)                    /* the engine's curve radius is taken on the map (world.c, road_radius),
+                                                            where a loop is a point: no radius, so computer drivers do not brake */
+                n2_put_f32(n2_u32(ROAD_BASE) + ROAD_SIZE * (uint32_t)i + 0x44, -1.0f);
+        }
         log_line("N.I.C.E. 1 track: %d road points over jumps, %d in loops", jump, loop);
     }
 }
@@ -642,59 +646,58 @@ static void n1_ready(const char *track, const char *level, int cars, int plain)
 static float rf(uint32_t a) { return (float)n2_f32(a); }
 static void wf32(uint32_t a, float v) { n2_put_f32(a, v); }
 
-/* Through a loop a car is led along the road: from where it is (along, across, above the road) on at its speed, at least
- * N1_LOOP_MIN, its frame the road's. Nothing is kept outside the engine's memory, so going back (LAN) stays right. */
-#define N1_LOOP_MIN 30.0f                                /* 108 km/h */
-static void lead(uint32_t car, int seg, float dt)
+/* Through a loop a car drives on its own, as in N.I.C.E. 1 (nice1.exe 0x41084f, 0x413554): on the road gravity acts only
+ * along the car's way, so it is slower going up, faster coming down, and rolls back when too slow; the road keeps it
+ * whatever way up it is. Upside down below N1_LOOP_FALL it lets go and falls; down on something else it is put back before
+ * the loop, as the original puts a fallen car back. The engine's own gravity (9.81 down for a wheel on the road, the race's
+ * for one in the air, phys_wheel.c) is taken back and the loop's put in its place: N1's 2560 units/s^2 in the km/h the
+ * speedometer shows, over a loop twice as big as N1's physics have it (1/12 of an N1 unit here, 1/256 m there). Nothing
+ * is kept outside the engine's memory, so going back (LAN) stays right. */
+#define N1_LOOP_G (2560.0f / 256 / 256 * 120)           /* 4.69 in the engine's velocity (m/s) a second */
+#define N1_LOOP_FALL (5688.89f / 256)                   /* 80 km/h */
+#define N1_LOOP_AI (N1_LOOP_FALL * 1.3f)                /* a computer driver in a loop at least: 104 km/h */
+#define N1_LOOP_RUN 80                                   /* put back this many road points (36) before the loop, to run up */
+#define N1_LOOP_AWAY 200.0f                              /* farther from the road point it belongs to: fallen (the road is
+                                                            some 210 wide, its points 36 apart) */
+static void loop_ride(uint32_t car, int seg, float dt, float air_g)
 {
-    uint32_t road = n2_u32(ROAD_BASE), p = road + ROAD_SIZE * (uint32_t)seg, q;
-    float d[3], along = 0, side = 0, above = 0, v = 0, t, at[3], m[9];
-    int k, i = seg;
+    uint32_t road = n2_u32(ROAD_BASE), p = road + ROAD_SIZE * (uint32_t)seg;
+    float d[3], above = 0, v = 0, fw[3], up[3], g, ru[3], rfw[3], dot = 0, len = 0;
+    int c = (int)((car - CARS) / CAR_SIZE), computer = n2_u32(N2_TOGETHER) ? !(n2_u32(N2_PEOPLE) >> c & 1) : c || n2_u32(0x4d8338),
+        k, wheels = n2_u32(car + 4 * FLAGS) & 0xf, start = seg, on = (wheels & 1) + (wheels >> 1 & 1) + (wheels >> 2 & 1) + (wheels >> 3);
     for (k = 0; k < 3; k++) {
         d[k] = rf(car + 4 * (POS + (unsigned)k)) - rf(p + 4 * (unsigned)k);
-        along += d[k] * rf(p + 0xc + 4 * (3 * (unsigned)k + 2)), side += d[k] * rf(p + 0xc + 12 * (unsigned)k), above += d[k] * rf(p + 0xc + 4 * (3 * (unsigned)k + 1));
+        ru[k] = rf(p + 0xc + 4 * (3 * (unsigned)k + 1)), rfw[k] = rf(p + 0xc + 4 * (3 * (unsigned)k + 2));
+        dot += ru[k] * rfw[k];
+        up[k] = rf(car + 4 * (ROT + 3 * (unsigned)k + 1)), fw[k] = rf(car + 4 * (ROT + 3 * (unsigned)k + 2));
         v += rf(car + 4 * (VEL + (unsigned)k)) * rf(car + 4 * (VEL + (unsigned)k));
     }
-    v = sqrtf(v) < N1_LOOP_MIN ? N1_LOOP_MIN : sqrtf(v);
-    above = above < 3 ? 3 : above > 12 ? 12 : above;
-    along += 10 * v * dt;                                /* the velocity is in 0.1 units a second */
-    for (;;) {                                           /* the road point it reaches */
-        uint32_t a = road + ROAD_SIZE * (uint32_t)i, b = road + ROAD_SIZE * (uint32_t)((i + 1) % g_nzone);
-        float len = 0;
-        for (k = 0; k < 3; k++)
-            len += (rf(b + 4 * (unsigned)k) - rf(a + 4 * (unsigned)k)) * (rf(b + 4 * (unsigned)k) - rf(a + 4 * (unsigned)k));
-        len = sqrtf(len);
-        if (along <= len || len <= 0)
-            break;
-        along -= len, i = (i + 1) % g_nzone;
-    }
-    p = road + ROAD_SIZE * (uint32_t)i, q = road + ROAD_SIZE * (uint32_t)((i + 1) % g_nzone);
-    {
-        float len = 0;
-        for (k = 0; k < 3; k++)
-            len += (rf(q + 4 * (unsigned)k) - rf(p + 4 * (unsigned)k)) * (rf(q + 4 * (unsigned)k) - rf(p + 4 * (unsigned)k));
-        t = sqrtf(len) > 0 ? along / sqrtf(len) : 0;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-    }
-    for (k = 0; k < 9; k++)
-        m[k] = rf(p + 0xc + 4 * (unsigned)k) * (1 - t) + rf(q + 0xc + 4 * (unsigned)k) * t;
+    for (k = 0; k < 3; k++)                              /* the road's up square to its way, so the way does not count */
+        ru[k] -= dot * rfw[k], len += ru[k] * ru[k];
     for (k = 0; k < 3; k++)
-        at[k] = rf(p + 4 * (unsigned)k) * (1 - t) + rf(q + 4 * (unsigned)k) * t + m[3 * k] * side + m[3 * k + 1] * above;
-    for (k = 0; k < 3; k++) {
-        wf32(car + 4 * (POS_PREV + (unsigned)k), rf(car + 4 * (POS + (unsigned)k)));
-        wf32(car + 4 * (POS + (unsigned)k), at[k]);
-        wf32(car + 4 * (VEL + (unsigned)k), m[3 * k + 2] * v);
-        wf32(car + 4 * (0x48 + (unsigned)k), 0);         /* no turning of its own */
+        above += d[k] * ru[k] / (len > 0 ? sqrtf(len) : 1);
+    if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > N1_LOOP_AWAY * N1_LOOP_AWAY) {   /* fell off, far from its road point */
+        while (g_zone[(start - 1 + g_nzone) % g_nzone] == N1_LOOP && start != (seg + 1) % g_nzone)
+            start = (start - 1 + g_nzone) % g_nzone;
+        n2_grid_place(car, (start - N1_LOOP_RUN + g_nzone) % g_nzone);
+        return;
     }
-    {
-        double o[9];
-        for (k = 0; k < 9; k++)
-            o[k] = m[k];
-        n2_orthonormalize(o);                            /* as the engine keeps a car's frame */
-        for (k = 0; k < 9; k++)
-            wf32(car + 4 * (ROT_PREV + (unsigned)k), rf(car + 4 * (ROT + (unsigned)k))), wf32(car + 4 * (ROT + (unsigned)k), (float)o[k]);
+    if (computer && sqrtf(v) < N1_LOOP_AI && wheels) {   /* computer drivers keep the speed N1's give them in loops (its road
+                                                            points carry their target speeds there) */
+        float f = N1_LOOP_AI / (sqrtf(v) > 1 ? sqrtf(v) : 1);
+        for (k = 0; k < 3; k++)
+            wf32(car + 4 * (VEL + (unsigned)k), sqrtf(v) > 1 ? rf(car + 4 * (VEL + (unsigned)k)) * f : fw[k] * N1_LOOP_AI);
+        v = N1_LOOP_AI * N1_LOOP_AI;
     }
-    n2_put_u32(car + 4 * 0x3b, (uint32_t)i);
+    if (up[1] < 0 && sqrtf(v) < N1_LOOP_FALL)            /* upside down and slow: the road lets go */
+        return;
+    if (!wheels && (above > 30 || above < -30))          /* off the road (bump or fall): the engine's air */
+        return;
+    g = (9.81f * (float)on + air_g * (float)(4 - on)) / 4;  /* per wheel: on the road or in the air */
+    for (k = 0; k < 3; k++)                              /* out: the engine's world gravity; in: the loop's along the way,
+                                                            pressing towards the road as hard as the engine's */
+        wf32(car + 4 * (VEL + (unsigned)k), rf(car + 4 * (VEL + (unsigned)k))
+             + dt * ((k == 1 ? g : 0) - N1_LOOP_G * fw[1] * fw[k] - g * up[k]));
 }
 
 static void n1_help(float dt)
@@ -708,7 +711,7 @@ static void n1_help(float dt)
             continue;
         p = road + ROAD_SIZE * (uint32_t)seg;
         if (g_zone[seg] == N1_LOOP)
-            lead(car, seg, dt);
+            loop_ride(car, seg, dt, g);
         else if (rf(car + 4 * (POS + 1)) < rf(p + 4) - 40)      /* down in the gap: behind it */
             n2_grid_place(car, g_land[seg]);
         else if (!ground)
