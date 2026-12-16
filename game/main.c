@@ -1960,6 +1960,40 @@ static void weapon(const draw_view *v)
         menu_cross(g_w, g_h, 0, 0, 0, g_display_tex);
 }
 
+/* N.I.C.E. 1's "Let's try again! Get back on the track!" out of the player's Div\monitor.tga (x 67, y 649, 475 x 84; at
+ * 83, 70 of its 640 x 480), black clear; -1 if there is none */
+static int retry_texture(void)
+{
+    static int tex = -2;
+    char path[300];
+    uint8_t *b;
+    size_t n;
+    n2d_image im;
+    if (tex != -2)
+        return tex;
+    tex = -1;
+    snprintf(path, sizeof path, "%s\\Div\\monitor.tga", n1_dir());
+    if (!n1_dir()[0] || (b = n2d_load_file(path, &n)) == NULL)
+        return tex;
+    if (n2d_tga(b, n, &im)) {
+        if (im.w >= 542 && im.h >= 733) {
+            uint8_t *cut = malloc(475 * 84 * 4);
+            int x, y;
+            for (y = 0; cut && y < 84; y++)
+                for (x = 0; x < 475; x++) {
+                    uint8_t *d = cut + (y * 475 + x) * 4, *f = im.rgba + ((size_t)(649 + y) * im.w + 67 + x) * 4;
+                    d[0] = f[0], d[1] = f[1], d[2] = f[2], d[3] = f[0] | f[1] | f[2] ? 255 : 0;
+                }
+            if (cut)
+                tex = draw_texture(cut, 475, 84, 1);
+            free(cut);
+        }
+        free(im.rgba);
+    }
+    free(b);
+    return tex;
+}
+
 static void displays(const draw_view *v, double frame)
 {
     if (!g_set.display || !g_play || g_menu)
@@ -1979,6 +2013,8 @@ static void displays(const draw_view *v, double frame)
     }
     if (g_live)
         weapon(v);
+    if (g_live && race_n1_retry(0) > 0 && retry_texture() >= 0)
+        menu_picture(g_w, g_h, 105, 712.5f, 126, retry_texture(), 1);
     if (g_set.mirror && with_car())
         menu_mirror(g_w, g_h, g_display_tex);
 }

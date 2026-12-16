@@ -81,6 +81,7 @@ int race_aim(float *pos);                /* 2: the place aimed at is in pos, 1: 
 /* what the player's hands feel after the last step, 0 .. 1: heavy = blows and rough ground, fine = sliding tyres and small bumps */
 void race_shake(float *heavy, float *fine);
 float race_damage(int car, int part);     /* 0 .. 1; parts see menu_damage */
+float race_n1_retry(int car);            /* N.I.C.E. 1 tracks: seconds left for "Let's try again!" after being put back */
 int race_flat(int car);                  /* burst tyres: 1 left side, 2 right side */
 int race_ammo(int item);                 /* what the player has left */
 int race_out(int car);                   /* through or out of the race */

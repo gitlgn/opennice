@@ -2770,6 +2770,15 @@ void menu_hud(int w, int h, const char *s)
     text_at(&g_text, g_wide - text_width(&g_text, s, 22) - 12, 8, 22, s, white, 0.9f);
 }
 
+void menu_picture(int w, int h, float y, float bw, float bh, int tex, float a)   /* centred, in the 720 units high */
+{
+    static const float uv[4] = {0, 0, 1, 1};
+    float c[4] = {1, 1, 1, 1};
+    c[3] = a;
+    measure(w, h);
+    box4((g_wide - bw) / 2, y, bw, bh, uv, tex, c, c);
+}
+
 #ifdef N2_MOVIE
 /* for the film mode beside the game (movie/movie.c): window size w x h, places in 720 high units, x 0 .. menu_movie_wide */
 float menu_movie_wide(int w, int h) { measure(w, h); return g_wide; }

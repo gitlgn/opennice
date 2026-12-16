@@ -855,6 +855,14 @@ Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of 
   back from a fall too slow and fell again, for ever, on Chicago II reversed). Through Egypt I's loop a Phantom comes
   in at 200 km/h and over the top at about 120. All 24 tracks with four computer cars, 300 s: every car through every
   loop (one to five times), a fall now and then (after a knock), put back and on.
+* putting back as N.I.C.E. 1 does it (2026-12-16; nice1.exe 0x40da8c, reset when the car is below the ground, off the
+  road for 0.5 s or 16384 units from its road point; N1's road index only goes forward, 0x40ae04, so driving that far
+  against the way puts a car back): each car keeps the farthest road point it reached; more than 38 points (N1's 16384
+  units) behind it, it is put on the point before (not in a gap or loop), facing along, at rest. A jump of more than 8
+  points in one step is a putting back (the engine's own for a car stuck, or this help's) and starts it afresh. After any
+  putting back of this help the player sees N1's picture "Let's try again! Get back on the track!!!!!" for 3.5 s, cut out
+  of the player's `Div\monitor.tga` (x 67, y 649, 475 x 84, black clear; at 83, 70 of N1's 640 x 480). N1's other two
+  reasons are N2's own business here. 24 tracks with four computer cars, 300 s: no car put back for the way.
 Two things of package 2 had to change for it: in a loop the right side is now carried along from point to point (before
 it was computed level from the direction, which turned sideways where a loop leans 0.1 to the side near the vertical);
 and faces and vertices now take the N1 point nearest in space, not on the map (on the map the road after a loop was

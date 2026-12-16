@@ -124,6 +124,7 @@ void menu_note(const char *text);                        /* one more line below 
 void menu_saved(int how);                                /* 0 not yet, 1 saved, -1 that failed */
 int  menu_shows_car(void);                               /* the scene should show the car, not the track */
 const char *menu_replay(void);                           /* the file chosen with MENU_REPLAY */
+void menu_picture(int w, int h, float y, float bw, float bh, int tex, float a);   /* centred, in the 720 units high */
 #ifdef N2_MOVIE
 float menu_movie_wide(int w, int h);
 float menu_movie_text(int w, int h, float x, float y, float size, int align, int title, const char *s, const float *rgb, float a);   /* align 0 left, 1 middle, 2 right; width */
