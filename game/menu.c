@@ -51,7 +51,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
-    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
+    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"retrocockpit", &g_set.retro, 0, 2}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
@@ -2022,6 +2022,10 @@ static void build(void)
         snprintf(value(T("Speed", "Geschwindigkeit"), &g_set.mph, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.mph ? "mph" : "km/h");
         onoff(T("See-through ghost", "Durchsichtiger Geist"), &g_set.clearghost, 0, T("In the time attack", "Beim Zeitfahren"));
         onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("F7 in the race; red: too fast for the curves ahead", "F7 im Rennen; rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
+        if (n1_dir()[0])
+            snprintf(value(T("Retro cockpit", "Retro-Cockpit"), &g_set.retro, 0, 2, 1, 0, T("N.I.C.E. 1's dashboard as a view after the bonnet; chosen: the one of N2's cars",
+                     "Armaturenbrett von N.I.C.E. 1 als Ansicht nach der Motorhaube; gew\xe4hlt: das der N2-Autos"))->shown,
+                     64, "%s", g_set.retro == 2 ? "Hellcat" : g_set.retro ? "Mustang" : T("off", "aus"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_QUIT:
@@ -2876,7 +2880,8 @@ void menu_race(int w, int h, const menu_dash *d)
         snprintf(s, sizeof s, T("Record   %s", "Rekord   %s"), clock_text(a, d->record));
         text_at(&g_text, 22, y, 21, s, grey, 1);
     }
-    dials(d, part);
+    if (!d->nodials)                                     /* N.I.C.E. 1's cockpit has its own */
+        dials(d, part);
     if (d->heat >= 0) {                                  /* the booster heats the engine */
         float hot = d->heat > 1 ? 1 : d->heat;
         int much = hot > 0.8f;                           /* from here on it damages the engine */

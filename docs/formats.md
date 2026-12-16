@@ -904,3 +904,37 @@ r(N1) / r(template). Everything else (`#GRIP` 1, 3, 4, `#REFU`, sound) as the te
 speed sits between the two figures, with N2's fastest (Ninja 354 km/h); the nitro booster is its turbine. The Mustang's
 engine explosion and the Impala's sturdy body have no counterpart in N2's car values and are left out. N1's tuning (five
 levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's workshop applies unchanged.
+
+### N.I.C.E. 1's cockpit
+
+`game/n1cockpit.c` (own addition, the view "Retro cockpit") reads everything at run time out of the player's N1 folder.
+
+* **Panels** `PANELS\Impala\IMPALA1..9[N].TGA` (640 x 218), `PANELS\Mustang\MUSTANG1..13[N].TGA` (640 x 415),
+  `PANELS\HELLCAT\HELLCOCK[N].TGA` (640 x 391); 16-bit TGA, black = see-through (the windscreen), `N` = the night picture
+  (lit dials). `PANELS\WCOCKPIT.TGA` (640 x 107) is the strip of the outside views, not used here. Each panel lies on the
+  bottom of N1's screen of 640 x 480.
+* **Which panel**: nice1.exe holds, per car, a list of three strings after each other: the paint
+  (`?TxPages\<car>\<paint>.TGA`), its day panel (`?Panels\...`) and night panel (`Panels\...`). The game reads this list
+  out of the player's nice1.exe and picks by the name of the car's paint; every Hellcat paint has the one Hellcat panel.
+  Cars that are not N1's get Mustang 1, the black dashboard, or the Hellcat's, as the player chooses.
+* **Needles** (Impala, Mustang): centres on N1's screen Impala revs 190, 405 and speed 371, 404; Mustang 209, 423 and
+  347, 414. Angle from straight up, clockwise, in radians: revs × 0.00043478 − 2.08, speed km/h / 90 − 2.3 (the dial shows
+  mph). N1 draws them as a textured polygon; the game draws an own thin orange needle.
+* **`Div\monitor.tga`** (640 x 734) holds the monitor's parts: item names 73 x 12 (English column x 0, German x 76, row
+  12 × item), item pictures 56 x 36 (x 320 + 56 × (item & 1), y 38 × (item >> 1)), status lines 82 x 12 (English x 152,
+  German x 234; READY, ACTIVE, MALFUNCTION, JAMMING, DAMAGE CRITICAL, TIRE BLOWN, TURBINE ACTIVE, "that hurts", EMPTY),
+  small figures 9 x 10 at y 182 / 192 / 202 (green, yellow above 50, red above 70), the labels DAMAGE % 76 x 10 and
+  WEAP. % 70 x 10 at y 214 (German) and 224 (English), large load figures 0..5 18 x 20 at 152 + 18 n, 214, the
+  Hellcat's bars 55 x 13 at 434, 2 + 14 × lit and its green speed figures 28 x 52 at 32 × figure, 420 with KM/H and MPH
+  34 x 12 at 354, 438 and 456. N1's items: MGUN, MISSILE, CB MODULE, MINE, TIRE SLASH, OIL, EMP ROCKET, NAILS, BALLS,
+  N. BOOSTER, SUCTION D, REPAIR KIT.
+* **Places on N1's screen** (picture, name, load, WEAP. label, DAMAGE label, status; damage figures, item figures):
+  Impala and Mustang 556, 363; 556, 351; 613, 371; 557, 434; 557, 420; 556, 403; 603, 420; 599, 434. Hellcat 204, 357;
+  82, 411; 102, 429; 66, 467; 364, 352; 65, 451; 411, 352; 108, 467; its bars revs at 474, 353 (lit = revs × 0.0004,
+  0..3) and turbine at 108, 353, the speed `%03d` at 273, 329 with the unit at 359, 367.
+* What the game puts in them: damage = the largest of N2's damage parts; the item in use, N1's picture and name where N1
+  has the same item (Gatling, oil, nails, slicer, mines, homing and EMP missile, repair, ground effect, ball bearings),
+  else N2's picture; WEAP. % = what is left of a full load; the Hellcat's turbine bar = the engine's heat.
+* The panel is drawn as wide as the window, its bottom on the window's bottom; the eye is the bonnet camera, turned
+  down so that the horizon lies at 4/5 of the height of the windscreen left above the panel (at 4:3 the Mustang's comes
+  out level, as in N1).

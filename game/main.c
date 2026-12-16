@@ -41,6 +41,7 @@
 #include "keymap.h"
 #include "music.h"
 #include "n1track.h"
+#include "n1cockpit.h"
 #include "version.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -219,8 +220,10 @@ static double g_since;                                   /* seconds since the la
 static float g_haze[3] = {0.6f, 0.66f, 0.74f};           /* far away, from the sky's picture */
 static car_model g_car[16];
 
-enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD, VIEW_SEAT /* further back, the own car in sight */ };
-#define ON_CAR (g_view == VIEW_HOOD || g_view == VIEW_SEAT)
+enum { VIEW_CHASE, VIEW_FREE, VIEW_TOP, VIEW_TV, VIEW_RIDE, VIEW_SHOW, VIEW_HOOD, VIEW_SEAT /* further back, the own car in sight */,
+       VIEW_RETRO /* own: the eye of VIEW_HOOD behind N.I.C.E. 1's dashboard (n1cockpit.c) */ };
+#define ON_CAR (g_view == VIEW_HOOD || g_view == VIEW_SEAT || g_view == VIEW_RETRO)
+#define INSIDE (g_view == VIEW_HOOD || g_view == VIEW_RETRO)
 static int g_view, g_follow;
 static int g_w, g_h;
 static int g_cast;                                       /* what throws shadows is drawn: 1 sun, 2 + car for its lamps */
@@ -817,7 +820,7 @@ static void draw_cars(const draw_view *v, double frame)
         gather_mud(frame);
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
         const car_model *c = &g_car[i];
-        int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
+        int inside = !g_cast && (INSIDE || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
         float ahead = 0;
         if (!c->body || g_cast == 2 + i || (g_around && i == g_follow))
@@ -1333,7 +1336,7 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
             break;
         }
         case SHOT_LIGHTNING:
-            if (s->car >= 0 && s->car < g_rep->ncars && !(s->car == g_follow && g_view == VIEW_HOOD)) {
+            if (s->car >= 0 && s->car < g_rep->ncars && !(s->car == g_follow && INSIDE)) {
                 const car_model *c = &g_car[s->car];
                 n2d_pose q = pose_at(s->car, frame);
                 car_point(&q, 0, c->info.radius, 0, p);
@@ -1515,6 +1518,21 @@ static void keep_in(float *eye, const float *at)
             eye[k] = from[k] + d[k] * fmaxf(best - 0.08f, 0.1f);
 }
 
+static void cockpit_car(n1cockpit_state *c, int night);
+static void retro_eye(draw_view *v)                      /* behind N.I.C.E. 1's dashboard: the horizon at 4/5 of the windscreen's height */
+{
+    n1cockpit_state c = {0};
+    float top, k, cs, sn, f[3], u[3];
+    int i;
+    cockpit_car(&c, v->night);
+    if ((top = n1cockpit_top(g_w, g_h, &c)) <= 0 || (k = (g_h / 2.0f - 0.8f * top) / (g_h / 2.0f)) <= 0)
+        return;
+    k = atanf(k * v->tan_y), cs = cosf(k), sn = sinf(k);
+    for (i = 0; i < 3; i++)                              /* looking down a little */
+        f[i] = v->fwd[i] * cs - v->up[i] * sn, u[i] = v->up[i] * cs + v->fwd[i] * sn;
+    memcpy(v->fwd, f, 12), memcpy(v->up, u, 12);
+}
+
 static void camera(draw_view *v, double frame)
 {
     float at[3], dir[3], f[3];
@@ -1559,6 +1577,8 @@ static void camera(draw_view *v, double frame)
             for (i = 0; i < 3; i++)
                 v->eye[i] = p.pos[i] + (g_car[g_follow].info.radius + up) * p.rot[3 + i] + ahead * dir[i];
             memcpy(v->right, p.rot, 12), memcpy(v->up, p.rot + 3, 12), memcpy(v->fwd, dir, 12);
+            if (g_view == VIEW_RETRO)
+                retro_eye(v);
             return;
         }
         if (g_behind[0] || g_behind[2])
@@ -1950,7 +1970,8 @@ static void weapon(const draw_view *v)
     float left, at[3], x = 0, y = 0, z = 0;
     if (!race_items(0, slot, &left, &active))
         return;
-    menu_weapon(g_w, g_h, slot, left, active, g_icon_tex, g_display_tex);
+    if (g_view != VIEW_RETRO)                            /* the cockpit's monitor shows it */
+        menu_weapon(g_w, g_h, slot, left, active, g_icon_tex, g_display_tex);
     if ((how = race_aim(at)) == 2) {
         for (k = 0; k < 3; k++)
             x += (at[k] - v->eye[k]) * v->right[k], y += (at[k] - v->eye[k]) * v->up[k], z += (at[k] - v->eye[k]) * v->fwd[k];
@@ -1994,17 +2015,50 @@ static int retry_texture(void)
     return tex;
 }
 
+static int next_view(void)                               /* the key for the view while racing */
+{
+    if (g_view == VIEW_HOOD && g_set.retro && n1cockpit_ready())
+        return VIEW_RETRO;
+    return g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
+}
+
+static void cockpit_car(n1cockpit_state *c, int night)  /* which panel */
+{
+    const car_model *m = &g_car[g_follow];
+    int k = g_rep->driver[g_follow].paint;
+    c->car = g_rep->driver[g_follow].car, c->night = night, c->hellcat = g_set.retro == 2;
+    c->paint = m->info.npaints ? m->info.paint[k < m->info.npaints ? k : 0].name : NULL;
+}
+
+static void cockpit(const draw_view *v)                  /* N.I.C.E. 1's dashboard, own addition */
+{
+    n1cockpit_state c = {0};
+    race_standing s;
+    int k, slot[3];
+    race_stand(0, &s);
+    cockpit_car(&c, v->night);
+    c.rpm = s.rpm, c.kmh = s.speed, c.heat = s.heat, c.mph = g_set.mph, c.german = g_set.german;
+    for (k = 0; g_set.damage && k < 9; k++)
+        c.damage = max(c.damage, race_damage(0, k));
+    c.flat = race_flat(0), c.icons = g_icon_tex, c.weapon = -1;
+    if (race_items(0, slot, &c.left, &c.active) && slot[0] >= 0)
+        c.weapon = slot[0], c.ammo = slot[0] == 22 ? (int)lrintf(c.left * 5) : race_ammo(slot[0]);
+    n1cockpit_draw(g_w, g_h, &c);
+}
+
 static void displays(const draw_view *v, double frame)
 {
+    if (g_set.display && g_play && !g_menu && g_set.names && g_rep)
+        names(v, frame);
+    if (g_view == VIEW_RETRO && g_live && g_play && !g_menu)
+        cockpit(v);                                      /* over the names of those behind the dashboard */
     if (!g_set.display || !g_play || g_menu)
         return;
-    if (g_set.names && g_rep)
-        names(v, frame);
     if (g_set.map && g_map >= 0)
         map(v, frame);
     if (g_set.arrows && g_live && g_arrow_shown > 0)
         menu_arrow(g_w, g_h, g_arrow_tex, g_arrow, g_arrow_over, g_arrow_shown);
-    if (g_set.wear && g_live && g_set.damage) {
+    if (g_set.wear && g_live && g_set.damage && g_view != VIEW_RETRO) {
         float d[9];
         int i;
         for (i = 0; i < 9; i++)
@@ -2076,7 +2130,7 @@ static void key(HWND h, WPARAM k)
         else if (display_key(k))
             return;
         else if (bind_has(BIND_KEYS, CTL_VIEW, (int)k))
-            g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
+            g_view = next_view();
         else if (k == VK_F12 && g_live == 1) {
             if (ALONE || race_in_pit())
                 g_menu = 1, menu_open(SCREEN_TUNE);
@@ -3178,6 +3232,7 @@ static void dashboard(void)
     d.event = g_event == 7 ? 1 : ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
     d.parts = g_display_tex, d.temp = s.heat;
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
+    d.nodials = g_view == VIEW_RETRO;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
     if (g_death)
@@ -3631,7 +3686,7 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
             g_pad.keys |= v[i] > 0.5f ? flag[i] : 0;
         view = v[CTL_VIEW] > 0.5f;
         if (view && !view_was)
-            g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
+            g_view = next_view();
         view_was = view;
         if (b & ~before & XINPUT_GAMEPAD_A && g_live == 2)
             key(h, VK_RETURN);

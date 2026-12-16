@@ -39,6 +39,7 @@ typedef struct {
     int vol;                                             /* own: light of the sun in the air as beams through openings (0 = as before) */
     int n1plain;                                         /* own: N.I.C.E. 1's tracks without the help over jumps and through loops (0 = with it) */
     int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
+    int retro;                                           /* own: N.I.C.E. 1's cockpit as one more view (n1cockpit.c), N2 cars with 1 the Mustang's, 2 the Hellcat's panel; 0 = as before */
 } menu_settings;
 extern menu_settings g_set;
 
@@ -83,7 +84,7 @@ extern const char *g_film_now;                           /* file of the clip tha
 void menu_film(int w, int h, int tex, float u, float v, int fw, int fh);
 void menu_draw(int w, int h);                            /* window size */
 void menu_hud(int w, int h, const char *text);           /* a line of text at the top right */
-typedef struct { int alive /* death match: cars left */, place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; int hunt; float lost, wait; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
+typedef struct { int alive /* death match: cars left */, place, cars, lap, laps, gear; float speed, rpm, left, time, last, best, record, heat; int nitro, pad, event, against, parts; float temp; float delta; const char *message; int hunt; float lost, wait; int nodials; } menu_dash;    /* against a ghost: delta seconds behind it */    /* heat: < 0 = no nitro */
 void menu_race(int w, int h, const menu_dash *d);        /* what the driver sees; left: seconds until the start */
 typedef struct { float x, y; int kind; } menu_dot;       /* place in the map picture, 0 .. 1; kind 0 other car, 1 out or through, 2 own, 3 the fox */
 void menu_map(int w, int h, int tex, const menu_dot *dot, int n);
