@@ -1235,6 +1235,119 @@ static int g_bolt_tex = -1, g_fire_tex = -1, g_icon_tex = -1;
 static n2d_mesh *g_shape[SHOTS];                         /* what is drawn as light or as a stain */
 static draw_mesh *g_solid[SHOTS];
 
+/* N1's ball bearings as steel balls lying still: where they lie and how big they are is read from N1's flat patch
+ * (Objects\kucheln.TBO, its picture on TXPAGES\sprites.tga): each bright spot of the picture is a ball, a larger spot
+ * several. Rows of the mesh: x across the way it was dropped, y up, z along. NULL = no N1 folder. */
+#define BALL_MAX 400
+static draw_mesh *n1_balls(void)
+{
+    enum { RING = 8, BANDS = 5 };                        /* a ball: 8 around, 5 from bottom to top */
+    float t[15 * 16], m[6], ball[BALL_MAX][3];
+    int n = n1_object("kucheln", t, 16), nb = 0, x, y, k, j, x0, x1, y0, y1, *stack = NULL, *pix = NULL;
+    char path[300];
+    uint8_t *b, *seen = NULL;
+    size_t size;
+    n2d_image im;
+    draw_mesh *mesh = NULL;
+    snprintf(path, sizeof path, "%s\\TXPAGES\\sprites.tga", n1_dir());
+    if (n <= 0 || (b = n2d_load_file(path, &size)) == NULL)
+        return NULL;
+    if (!n2d_tga(b, size, &im)) {
+        free(b);
+        return NULL;
+    }
+    free(b);
+    {                                                    /* picture to patch: x and z linear in u and v (one triangle) */
+        double u[3], v[3], det;
+        for (j = 0; j < 3; j++)
+            u[j] = t[5 * j + 3] * im.w, v[j] = t[5 * j + 4] * im.h;
+        det = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+        if (fabs(det) < 1e-6) {
+            free(im.rgba);
+            return NULL;
+        }
+        for (k = 0; k < 2; k++) {                        /* k 0: x, 1: z */
+            double q0 = t[k * 2], q1 = t[5 + k * 2], q2 = t[10 + k * 2];
+            m[3 * k] = (float)(((q1 - q0) * (v[2] - v[0]) - (q2 - q0) * (v[1] - v[0])) / det);
+            m[3 * k + 1] = (float)(((u[1] - u[0]) * (q2 - q0) - (u[2] - u[0]) * (q1 - q0)) / det);
+            m[3 * k + 2] = (float)(q0 - m[3 * k] * u[0] - m[3 * k + 1] * v[0]);
+        }
+    }
+    x0 = y0 = 1 << 20, x1 = y1 = -1;
+    for (j = 0; j < 3 * n; j++) {
+        int u = (int)(t[5 * j + 3] * im.w), v = (int)(t[5 * j + 4] * im.h);
+        x0 = min(x0, u), x1 = max(x1, u), y0 = min(y0, v), y1 = max(y1, v);
+    }
+    x0 = max(x0, 0), y0 = max(y0, 0), x1 = min(x1, im.w - 1), y1 = min(y1, im.h - 1);
+    if (x1 > x0 && y1 > y0)
+        seen = calloc((size_t)im.w * im.h, 1), stack = malloc(sizeof *stack * (size_t)im.w * im.h), pix = malloc(sizeof *pix * (size_t)im.w * im.h);
+#define BRIGHT(px, py) (im.rgba[((size_t)(py) * im.w + (px)) * 4] + im.rgba[((size_t)(py) * im.w + (px)) * 4 + 1] + im.rgba[((size_t)(py) * im.w + (px)) * 4 + 2] > 90)
+    for (y = y0; seen && stack && pix && y <= y1; y++)
+        for (x = x0; x <= x1; x++) {
+            int top = 0, np = 0, parts, i;
+            if (seen[(size_t)y * im.w + x] || !BRIGHT(x, y))
+                continue;
+            seen[(size_t)y * im.w + x] = 1, stack[top++] = y * im.w + x;
+            while (top) {                                /* the spot */
+                int at = stack[--top], ax = at % im.w, ay = at / im.w, d;
+                pix[np++] = at;
+                for (d = 0; d < 4; d++) {
+                    int cx = ax + (d == 0) - (d == 1), cy = ay + (d == 2) - (d == 3);
+                    if (cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1 && !seen[(size_t)cy * im.w + cx] && BRIGHT(cx, cy))
+                        seen[(size_t)cy * im.w + cx] = 1, stack[top++] = cy * im.w + cx;
+                }
+            }
+            if (np < 2)
+                continue;
+            parts = max(1, (np + 5) / 10);               /* a ball is 5 to 12 pixels */
+            {                                            /* several: along the spot's longer side, in equal shares */
+                int sx0 = 1 << 20, sx1 = -1, sy0 = 1 << 20, sy1 = -1, wide, a2, b2;
+                for (i = 0; i < np; i++)
+                    sx0 = min(sx0, pix[i] % im.w), sx1 = max(sx1, pix[i] % im.w), sy0 = min(sy0, pix[i] / im.w), sy1 = max(sy1, pix[i] / im.w);
+                wide = sx1 - sx0 >= sy1 - sy0;
+                for (a2 = 1; a2 < np; a2++)              /* sorted along that side */
+                    for (b2 = a2; b2 > 0 && (wide ? pix[b2 - 1] % im.w > pix[b2] % im.w : pix[b2 - 1] / im.w > pix[b2] / im.w); b2--) {
+                        int sw = pix[b2]; pix[b2] = pix[b2 - 1], pix[b2 - 1] = sw;
+                    }
+                for (k = 0; k < parts && nb < BALL_MAX; k++) {
+                    double su = 0, sv = 0;
+                    int from = np * k / parts, to = np * (k + 1) / parts;
+                    for (i = from; i < to; i++)
+                        su += pix[i] % im.w + 0.5, sv += pix[i] / im.w + 0.5;
+                    su /= to - from, sv /= to - from;
+                    ball[nb][0] = (float)(m[0] * su + m[1] * sv + m[2]), ball[nb][1] = (float)(m[3] * su + m[4] * sv + m[5]);
+                    ball[nb++][2] = 0.5f * sqrtf((float)(to - from) / 3.1416f) * sqrtf(m[0] * m[0] + m[1] * m[1]) * 2;      /* radius */
+                }
+            }
+        }
+#undef BRIGHT
+    free(seen), free(stack), free(pix), free(im.rgba);
+    if (nb > 0) {
+        int per = RING * (BANDS - 1) * 6, i;
+        draw_vertex *dv = calloc((size_t)nb * per, sizeof *dv), *o = dv;
+        draw_part part;
+        for (i = 0; dv && i < nb; i++)
+            for (y = 0; y < BANDS - 1; y++)
+                for (x = 0; x < RING; x++) {
+                    static const int quad[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+                    for (k = 0; k < 6; k++, o++) {
+                        float lat = 3.1416f * ((float)(y + quad[k][1]) / (BANDS - 1) - 0.5f), lon = 6.2832f * (float)(x + quad[k][0]) / RING;
+                        float nx = cosf(lat) * cosf(lon), ny = sinf(lat), nz = cosf(lat) * sinf(lon), r = 0.7f * ball[i][2];      /* the spot has its shade around */
+                        o->pos[0] = ball[i][0] + r * nx, o->pos[1] = r + r * ny, o->pos[2] = ball[i][1] + r * nz;
+                        o->normal[0] = nx, o->normal[1] = ny, o->normal[2] = nz;
+                        o->color[0] = 0.82f, o->color[1] = 0.84f, o->color[2] = 0.88f;
+                        o->a = 0.7f, o->b = 0.3f, o->light = 1;
+                        o->kind = (float)DRAW_SMOOTH, o->shine = (float)SHINE_GLOSS;
+                    }
+                }
+        part.tex = -1, part.first = 0, part.count = nb * per;
+        if (dv)
+            mesh = draw_mesh_new(dv, nb * per, &part, 1);
+        free(dv);
+    }
+    return mesh;
+}
+
 static void load_weapons(void)
 {
     static const char *const name[SHOTS] = {"oelfleck", "nagfleck", "shot", "rakete1", "mine1", "granate1", NULL, "brutz", "bcoll", NULL};
@@ -1250,28 +1363,8 @@ static void load_weapons(void)
         add_mesh(&t, g_shape[i], "Div", NULL, NULL, MESH_OBJECT, -1, NULL);
         g_solid[i] = tris_mesh(&t);
     }
-    if (n1_dir()[0]) {                                   /* N1's ball bearings: its own flat patch on its sprite page */
-        float t[15 * 16];
-        int n = n1_object("kucheln", t, 16), tex, j;
-        char path[300];
-        draw_vertex dv[96];
-        draw_part part;
-        snprintf(path, sizeof path, "%s\\N1Egypt\\SPRITES.TGA", hd_dir());   /* made by the HD add-on (n1_picture) */
-        if (!g_set.hdtex || !hd_dir()[0] || (tex = texture_file(path, 0)) < 0)
-            snprintf(path, sizeof path, "%s\\TXPAGES\\sprites.tga", n1_dir()), tex = texture_file(path, 0);
-        if (n > 0 && tex >= 0) {
-            memset(dv, 0, sizeof dv);
-            for (j = 0; j < 3 * n; j++) {
-                memcpy(dv[j].pos, t + 5 * j, 12), dv[j].uv[0] = t[5 * j + 3], dv[j].uv[1] = t[5 * j + 4];
-                dv[j].normal[1] = 1, dv[j].color[0] = dv[j].color[1] = dv[j].color[2] = 1, dv[j].a = 1, dv[j].light = 1;
-                dv[j].kind = (float)DRAW_FLAT_OBJECT, dv[j].shine = (float)SHINE_NONE;
-            }
-            for (j = 0; j < 3 * n; j++)                  /* both sides: seen from above whichever way N1 wound it */
-                dv[3 * n + j] = dv[j - j % 3 + 2 - j % 3];
-            part.tex = tex, part.first = 0, part.count = 6 * n;
-            g_solid[SHOT_BALLS] = draw_mesh_new(dv, 6 * n, &part, 1);
-        }
-    }
+    if (n1_dir()[0])
+        g_solid[SHOT_BALLS] = n1_balls();
     g_bolt_tex = texture_as("Div", "brutz_", 1), g_fire_tex = texture_as("Div", "xplani1", 1), g_icon_tex = texture_as("Div", "tuni", 1);
 }
 
@@ -1347,13 +1440,9 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
             memcpy(w, s->rot, 36), memcpy(w + 9, p, 12);
             if (s->kind == SHOT_BALLS && g_cast)          /* flat on the road: no shadow */
                 continue;
-            if (s->kind == SHOT_BALLS) {                 /* N1's patch lies flat: a little above the road, smaller at the end */
-                for (d2 = 0, k = 0; k < 3; k++)
-                    d2 += (p[k] - v->eye[k]) * (p[k] - v->eye[k]);
+            if (s->kind == SHOT_BALLS)                   /* smaller at the end */
                 for (k = 0; k < 9; k++)
                     w[k] *= s->size;
-                w[10] += 0.15f + 0.0004f * sqrtf(d2);
-            }
             draw_mesh_draw(g_solid[s->kind], w);
         }
         switch (s->kind) {

@@ -771,8 +771,8 @@ The weapons' marks on the road are flat `.TBO` objects (y = 0, a fan of faces, f
 `TXPAGES\sprites.tga` (512 x 384): `kucheln` (ball bearings, x -767..1001 across, z -534..583 along, the steel balls at u
 191..333, v 266..356 px), `naegel` (nails, u 336..465), `oel_lache` (oil, flags `0x820`, u 8..174). The game that drops
 them plays sound 26 of its list (`NAGEL.WAV`) for nails and ball bearings, 20 (`OEL.WAV`) for oil; `LPMODUL.WAV` (30)
-loops while one of the car's timed items is on. `game/main.c` draws the ball bearings with `kucheln` (`n1_object` in
-`game/n1track.c`, 1/12 scale).
+loops while one of the car's timed items is on. `game/main.c` turns the bright spots of `kucheln`'s picture into steel balls
+(`n1_object` in `game/n1track.c`, 1/12 scale; a spot of 5 to 12 pixels is one ball, a larger one several).
 
 Pages per scenario, by day (entries 8..14 of each list; the land is entry 2 and the sky entry 1; the night lists use
 copies ending in `N`):

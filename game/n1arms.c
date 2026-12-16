@@ -4,7 +4,6 @@
  * engine knows 22 items and stays as it is, these two work around it, after each of its steps. Everything a race depends
  * on lies in the engine's memory (N2_OWN + 0x800), so that going back over the LAN and every computer come out the same. */
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "n1arms.h"
