@@ -1256,8 +1256,10 @@ static void load_weapons(void)
         char path[300];
         draw_vertex dv[96];
         draw_part part;
-        snprintf(path, sizeof path, "%s\\TXPAGES\\sprites.tga", n1_dir());
-        if (n > 0 && (tex = texture_file(path, 0)) >= 0) {
+        snprintf(path, sizeof path, "%s\\N1Egypt\\SPRITES.TGA", hd_dir());   /* made by the HD add-on (n1_picture) */
+        if (!g_set.hdtex || !hd_dir()[0] || (tex = texture_file(path, 0)) < 0)
+            snprintf(path, sizeof path, "%s\\TXPAGES\\sprites.tga", n1_dir()), tex = texture_file(path, 0);
+        if (n > 0 && tex >= 0) {
             memset(dv, 0, sizeof dv);
             for (j = 0; j < 3 * n; j++) {
                 memcpy(dv[j].pos, t + 5 * j, 12), dv[j].uv[0] = t[5 * j + 3], dv[j].uv[1] = t[5 * j + 4];

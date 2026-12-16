@@ -549,7 +549,7 @@ static void n1_out(const char *path, char *out, size_t room)
 
 static void n1_pictures(void)
 {
-    char path[80], src[80], made[6 * 16][80], madeout[6 * 16][600];
+    char path[80], src[80], made[6 * 16 + 1][80], madeout[6 * 16 + 1][600];
     int i, text, nmade = 0, can_text = text_model();
     for (i = 0; !g_quit && n1_picture(i, path, src, &text); i++) {
         char out[600];
@@ -567,7 +567,7 @@ static void n1_pictures(void)
                 free(pic);
             }
         }
-        if (good && nmade < 6 * 16)
+        if (good && nmade < 6 * 16 + 1)
             snprintf(made[nmade], 80, "%s", src), snprintf(madeout[nmade++], 600, "%s", out);
         lock();
         if (good)

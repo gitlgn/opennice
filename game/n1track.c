@@ -869,6 +869,11 @@ int n1_picture(int i, char path[80], char src[80], int *text)
     const scenario *c = &g_scen[i / EACH];
     int k = i % EACH;
     const char *name, *file;
+    if (i == 6 * EACH && n1_dir()[0]) {                  /* the sprite page of the ball bearings (main.c), once */
+        snprintf(path, 80, "%s\\Textures\\sprites.TGA", g_scen[0].dir), snprintf(src, 80, "TXPAGES\\sprites.tga");
+        *text = 0;
+        return 1;
+    }
     if (i < 0 || i >= 6 * EACH || !n1_dir()[0])
         return 0;
     if (k < PAGES)

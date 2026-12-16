@@ -332,7 +332,7 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   HDCube, x4plus, x4plus-anime and 4x-Ground, HDCube frays small letters and digits, animevideov3 keeps them clean and
   sharp (the owner's choice 2026-12-16, sample sheets kept locally); for everything else HDCube stays better. The pages are
   16 bit without alpha; black stays their colour key. 96 pictures, 44 made and 52 copied, 2 min 24 s on a Radeon RX 9070 XT,
-  255 MB. The paints and dials of the N1 cars are not yet made (their branch is not merged).
+  255 MB. The sprite page of the ball bearings is made too, as `hd\N1Egypt\SPRITES.TGA` (97 pictures). The paints and dials of the N1 cars are not yet made (their branch is not merged).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),
