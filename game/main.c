@@ -4252,8 +4252,12 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--hdmake")) {             /* the HD add-on without a window: makes what is missing, then ends */
             hd_state h;
             int last = -1;
+            int j;
             if (!hd_tool_there())
                 return fprintf(stderr, "no HD add-on (folder hdtool beside the program)\n"), 1;
+            for (j = first; j + 1 < argc; j += 2)        /* the N1 tracks' pictures too, from that folder */
+                if (!strcmp(argv[j], "--set") && !strncmp(argv[j + 1], "nice1dir=", 9))
+                    n1_set_dir(argv[j + 1] + 9);
             hd_toggle();
             do {
                 Sleep(500);

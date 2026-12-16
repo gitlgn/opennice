@@ -22,7 +22,8 @@ Needed: a graphics card with Vulkan (any current one of AMD, Nvidia or Intel) an
 
 What is in it
 -------------
-hdtool\realesrgan-ncnn-vulkan.exe, vcomp140.dll, realesrgan-x4plus.param
+hdtool\realesrgan-ncnn-vulkan.exe, vcomp140.dll, realesrgan-x4plus.param,
+realesr-animevideov3-x4.param, realesr-animevideov3-x4.bin
     from Real-ESRGAN-ncnn-vulkan v0.2.5.0 by Xintao Wang, unchanged
     (MIT licence, LICENSE-Real-ESRGAN-ncnn-vulkan.txt)
     https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0
@@ -31,5 +32,5 @@ hdtool\4x_HDCube_200k.pth
     (HDcube Model License, LICENSE-HDCube.txt)
     https://github.com/Venomalia/HDcube
 
-If you prefer to download them yourself: put the same four files from the two pages above
+If you prefer to download them yourself: put the same six files from the two pages above
 into a folder "hdtool" beside opennice2.exe.

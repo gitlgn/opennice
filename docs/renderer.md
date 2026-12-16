@@ -324,6 +324,15 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   leaves away and made trees 10 % darker. Holes stay where the colour key of the original is black; nothing else turns
   black. Picture memory per race about 250 MB track + 65 MB Div + 45 MB per car (uncompressed); no cost per frame measured
   (7.61 / 7.64 ms).
+  The tracks of N.I.C.E. 1, if its folder is known (`n1_picture` in `game/n1track.c`): their 96 pictures (6 x 7 pages, land,
+  sky, the road's second names of the pages) are read as the renderer reads them and written to `hd\N1Egypt\SIGNS.TGA` ...,
+  where `texture_as` already looks; a page of the same N1 file once more is copied, not made again. Pages that are mostly
+  lettering (`signs`, `werbung*`) are made by Real-ESRGAN's own model `realesr-animevideov3-x4` (two files of the same ZIP
+  as the upscaler, unchanged, copied from `hdtool` to `hdtool\models`; without them HDCube): compared on N1's pages with
+  HDCube, x4plus, x4plus-anime and 4x-Ground, HDCube frays small letters and digits, animevideov3 keeps them clean and
+  sharp (the owner's choice 2026-12-16, sample sheets kept locally); for everything else HDCube stays better. The pages are
+  16 bit without alpha; black stays their colour key. 96 pictures, 44 made and 52 copied, 2 min 24 s on a Radeon RX 9070 XT,
+  255 MB. The paints and dials of the N1 cars are not yet made (their branch is not merged).
 * Eye adaptation (setting `eye`, own): the light of the picture is measured every picture (log mean of 12 x 8 places of the scene, before the
   glow) and the eye follows it, into the dark with 1.5 s, into the light with 0.4 s; a cut starts it again. Where it is darker than the open air
   of the weather (day 0.20, rain 0.13, snow 0.16, fog 0.12, evening 0.15, morning 0.18; measured; not at night, tunnels have lamps there),

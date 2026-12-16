@@ -863,6 +863,31 @@ uint8_t *n1_file(const char *path, size_t *size)
     return NULL;
 }
 
+int n1_picture(int i, char path[80], char src[80], int *text)
+{
+    enum { EACH = 2 * PAGES + 2 };                       /* the pages, the land, the sky, the pages once more for the road */
+    const scenario *c = &g_scen[i / EACH];
+    int k = i % EACH;
+    const char *name, *file;
+    if (i < 0 || i >= 6 * EACH || !n1_dir()[0])
+        return 0;
+    if (k < PAGES)
+        name = file = c->page[k];
+    else if (k == PAGES)
+        name = file = c->ground;
+    else if (k == PAGES + 1)
+        name = "back", file = c->sky;
+    else
+        name = NULL, file = c->page[k - PAGES - 2];
+    if (name)
+        snprintf(path, 80, "%s\\Textures\\%s.TGA", c->dir, name);
+    else
+        snprintf(path, 80, "%s\\Textures\\N1ROAD_%d.TGA", c->dir, k - PAGES - 2);
+    snprintf(src, 80, "%s\\%s.tga", k == PAGES + 1 ? "BackDrops" : "TXPAGES", file);
+    *text = !_strnicmp(file, "signs", 5) || !_strnicmp(file, "werbung", 7);
+    return 1;
+}
+
 int n1_level(int i, char dir[24], char level[24], char title[64])
 {
     static const char *const place[6] = {"Egypt", "Maya", "Arctic", "Chicago", "Cactus", "China"};

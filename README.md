@@ -36,7 +36,8 @@ Optional:
   both unchanged and with their own licences. Put its folder `hdtool` beside `opennice2.exe` and choose
   Settings > Picture > "Make HD textures": the **first run makes all of about 850 pictures once on your computer**
   (half an hour up to some hours, depending on the graphics card; it needs Vulkan and about 3 GB of space), then switch
-  "HD textures" on. Nothing upscaled is ever handed out.
+  "HD textures" on. With N.I.C.E. 1 there, the pictures of its twelve tracks are made too (about 100;
+  signs and adverts by Real-ESRGAN's model animevideov3, which keeps lettering cleaner). Nothing upscaled is ever handed out.
 
 **Windows N editions** (Europe, without Media Player) lack *Media Foundation*. opeNice2 starts anyway, but plays music
 only from WAV files then: the Steam soundtracks bring WAV, MP3 of your own need the

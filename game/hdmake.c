@@ -7,6 +7,7 @@
 #include "hdmake.h"
 #include "data.h"
 #include "demo.h"
+#include "n1track.h"
 #include <windows.h>
 #include <ctype.h>
 #include <stdint.h>
@@ -17,6 +18,7 @@
 #define TOOL_EXE "realesrgan-ncnn-vulkan.exe"
 #define MODEL_PTH "4x_HDCube_200k.pth"
 #define MODEL_TPL "realesrgan-x4plus.param"            /* the same network (RRDB 64 x 23) out of Real-ESRGAN's models */
+#define TEXT_MODEL "realesr-animevideov3-x4"            /* for lettering (N1's signs and adverts): HDCube frays small letters */
 #define LIMIT_MS 60000
 
 static hd_state g_hd;
@@ -226,6 +228,23 @@ static int make_model(void)
     return ok;
 }
 
+static int text_model(void)                              /* Real-ESRGAN's own model, unchanged: beside the tool, copied to models */
+{
+    static const char *const ext[2] = {"param", "bin"};
+    char from[400], to[400];
+    int k;
+    for (k = 0; k < 2; k++) {
+        snprintf(to, sizeof to, "%s\\" TEXT_MODEL ".%s", g_models, ext[k]);
+        snprintf(from, sizeof from, "%s\\" TEXT_MODEL ".%s", g_tool, ext[k]);
+        if (!there(to) && !there(from))
+            return 0;
+        make_dirs(to);
+        if (!there(to) && !CopyFileA(from, to, FALSE))
+            return 0;
+    }
+    return 1;
+}
+
 /* ---- PNG, only what the upscaler needs: written stored, read 8-bit RGB(A) ---- */
 static uint32_t g_crc[256];
 static uint32_t crc(uint32_t c, const uint8_t *b, size_t n)
@@ -341,7 +360,7 @@ done:
 }
 
 /* ---- one picture ---- */
-static int upscale(const char *exe_dir, const uint8_t *rgb, int w, int h, uint8_t **big)   /* 4 x, edges as if the picture repeats */
+static int upscale(const char *exe_dir, const uint8_t *rgb, int w, int h, int text, uint8_t **big)   /* 4 x, edges as if the picture repeats */
 {
     char in[400], up[400], cmd[1400];
     int pad = w / 4 < h / 4 ? w / 4 : h / 4, cw, ch, x, y, bw = 0, bh = 0, ok = 0;
@@ -362,7 +381,7 @@ static int upscale(const char *exe_dir, const uint8_t *rgb, int w, int h, uint8_
     free(canvas);
     if (!ok)
         return 0;
-    snprintf(cmd, sizeof cmd, "\"%s\\" TOOL_EXE "\" -i \"%s\" -o \"%s\" -n HDCube -m \"%s\"", exe_dir, in, up, g_models);
+    snprintf(cmd, sizeof cmd, "\"%s\\" TOOL_EXE "\" -i \"%s\" -o \"%s\" -n %s -s 4 -m \"%s\"", exe_dir, in, up, text ? TEXT_MODEL : "HDCube", g_models);
     memset(&si, 0, sizeof si), si.cb = sizeof si;
     if (!g_job && (g_job = CreateJobObjectA(NULL, NULL)) != NULL) {   /* the upscaler ends with the program, however that ends */
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION li;
@@ -403,7 +422,7 @@ static int upscale(const char *exe_dir, const uint8_t *rgb, int w, int h, uint8_
     return 1;
 }
 
-static int one_picture(const char *exe_dir, const uint8_t *file, size_t n, const char *out)
+static int one_picture(const char *exe_dir, const uint8_t *file, size_t n, int text, const char *out)
 {
     n2d_image im;
     uint8_t *rgb, *big = NULL, *o;
@@ -421,7 +440,7 @@ static int one_picture(const char *exe_dir, const uint8_t *file, size_t n, const
     }
     for (i = 0; i < (size_t)w * h; i++)
         memcpy(rgb + i * 3, im.rgba + i * 4, 3);
-    if (upscale(exe_dir, rgb, w, h, &big)) {
+    if (upscale(exe_dir, rgb, w, h, text, &big)) {
         f = w <= 256 && h <= 256 ? 4 : 2;                 /* at most 2048 wide or high */
         ow = w * f, oh = h * f, bpp = alpha ? 4 : 3;
         if ((o = malloc(18 + (size_t)ow * oh * bpp)) != NULL) {
@@ -515,6 +534,50 @@ static int entry_out(const archive *a, const uint8_t *e, char *out, size_t room)
     return 1;
 }
 
+/* ---- the tracks of N.I.C.E. 1 (n1track.c), if its folder is known: hd\\N1Egypt\\SIGNS.TGA ... as the renderer asks ---- */
+static void n1_out(const char *path, char *out, size_t room)
+{
+    char rel[80], *s;
+    size_t k;
+    snprintf(rel, sizeof rel, "%s", path);
+    if ((s = strstr(rel, "\\Textures\\")) != NULL)
+        memmove(s, s + 9, strlen(s + 9) + 1);             /* N1Egypt\\Textures\\signs.TGA -> N1Egypt\\signs.TGA */
+    for (k = (s ? (size_t)(s - rel) : 0); rel[k]; k++)
+        rel[k] = (char)toupper((unsigned char)rel[k]);
+    snprintf(out, room, "%s\\%s", g_out, rel);
+}
+
+static void n1_pictures(void)
+{
+    char path[80], src[80], made[6 * 16][80], madeout[6 * 16][600];
+    int i, text, nmade = 0, can_text = text_model();
+    for (i = 0; !g_quit && n1_picture(i, path, src, &text); i++) {
+        char out[600];
+        int good = 1, k;
+        n1_out(path, out, sizeof out);
+        if (!there(out)) {
+            for (k = 0; k < nmade && _stricmp(made[k], src); k++)
+                ;
+            if (k < nmade)                                /* the same N1 file once more: the same picture */
+                { make_dirs(out); good = CopyFileA(madeout[k], out, FALSE) != 0; }
+            else {
+                size_t m;
+                uint8_t *pic = n2d_load(path, &m);
+                good = pic && one_picture(g_tool, pic, m, text && can_text, out);
+                free(pic);
+            }
+        }
+        if (good && nmade < 6 * 16)
+            snprintf(made[nmade], 80, "%s", src), snprintf(madeout[nmade++], 600, "%s", out);
+        lock();
+        if (good)
+            g_hd.done++;
+        else if (!g_quit)
+            g_hd.failed++;
+        unlock();
+    }
+}
+
 static DWORD WINAPI work(LPVOID root_)
 {
     const char *root = root_;
@@ -534,6 +597,12 @@ static DWORD WINAPI work(LPVOID root_)
                 total += entry_out(&g_arch[i], e, out, sizeof out);
             }
         fclose(f);
+    }
+    {
+        char path[80], src[80];
+        int text;
+        for (i = 0; n1_picture(i, path, src, &text); i++)
+            total++;
     }
     lock(), g_hd.total = total, g_hd.done = g_hd.failed = 0, unlock();
     if (!total)
@@ -556,7 +625,7 @@ static DWORD WINAPI work(LPVOID root_)
                 if (!there(out)) {
                     size_t off = u32(e + 24), len = u32(e + 28), m;
                     uint8_t *pic = off <= n && len <= n - off ? n2d_unpack(s + off, len, &m) : NULL;
-                    good = pic && one_picture(g_tool, pic, m, out);
+                    good = pic && one_picture(g_tool, pic, m, 0, out);
                     free(pic);
                 }
                 lock();
@@ -568,6 +637,8 @@ static DWORD WINAPI work(LPVOID root_)
             }
             free(s);
         }
+    if (total && !g_quit && make_model())
+        n1_pictures();
     lock();
     g_hd.finished = !g_quit && g_hd.total && g_hd.done + g_hd.failed >= g_hd.total;
     g_hd.running = 0;

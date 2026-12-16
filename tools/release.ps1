@@ -40,6 +40,6 @@ if (!(Test-Path "$src\realesrgan")) { Expand-Archive "$src\realesrgan.zip" "$src
 Pack "opeNice2-HD-$v" {
     param($dir)
     New-Item -ItemType Directory "$dir\hdtool" | Out-Null
-    Copy-Item "$src\realesrgan\realesrgan-ncnn-vulkan.exe", "$src\realesrgan\vcomp140.dll", "$src\realesrgan\models\realesrgan-x4plus.param", "$src\4x_HDCube_200k.pth" "$dir\hdtool"
+    Copy-Item "$src\realesrgan\realesrgan-ncnn-vulkan.exe", "$src\realesrgan\vcomp140.dll", "$src\realesrgan\models\realesrgan-x4plus.param", "$src\realesrgan\models\realesr-animevideov3-x4.param", "$src\realesrgan\models\realesr-animevideov3-x4.bin", "$src\4x_HDCube_200k.pth" "$dir\hdtool"
     Copy-Item "$src\LICENSE-HDCube.txt", "$src\LICENSE-Real-ESRGAN-ncnn-vulkan.txt", "$r\release\HD-LIESMICH.txt", "$r\release\HD-README.txt" $dir
 }

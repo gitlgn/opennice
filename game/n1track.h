@@ -12,6 +12,9 @@ int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 
 /* A flat object of N1 (Objects\<name>.TBO, its picture on TXPAGES\sprites.tga) as triangles: per corner x, y, z in N2
  * units, u, v of the page (0..1); count of triangles, 0 = none */
 int n1_object(const char *name, float *out, int max_tris);
+/* i-th picture of the N1 tracks for the HD add-on: its path as the renderer asks for it, the N1 file it comes from
+ * (pictures of the same file are the same), and whether it is mostly lettering (signs, adverts); 0 = no more */
+int n1_picture(int i, char path[80], char src[80], int *text);
 enum { N1_JUMP = 1, N1_LOOP = 2 };
 /* Per road point of a level of N1 (as the engine numbers them): N1_JUMP over a jump's gap (land: where a fallen car goes),
  * N1_LOOP in a loop, else 0. 0 = not a track of N1. */
