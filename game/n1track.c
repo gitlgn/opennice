@@ -72,7 +72,7 @@ static int scenario_of(const char *path, const char **rest)
 int n1_is_track(const char *path)
 {
     const char *rest;
-    return scenario_of(path, &rest) >= 0;
+    return !_strnicmp(path, "N1\\sounds\\", 10) || scenario_of(path, &rest) >= 0;
 }
 
 static uint8_t *n1_load(const char *sub, size_t *size)  /* a file of the N1 folder */
@@ -82,6 +82,54 @@ static uint8_t *n1_load(const char *sub, size_t *size)  /* a file of the N1 fold
         return NULL;
     snprintf(p, sizeof p, "%s\\%s", g_dir, sub);
     return n2d_load_file(p, size);
+}
+
+int n1_object(const char *name, float *out, int max_tris)
+{
+    char sub[80];
+    size_t n, np;
+    uint8_t *b, *pg;
+    int nv, nf, f, k, count = 0;
+    unsigned w, h;
+    snprintf(sub, sizeof sub, "Objects\\%s.TBO", name);
+    if ((b = n1_load(sub, &n)) == NULL)
+        return 0;
+    if ((pg = n1_load("TXPAGES\\sprites.tga", &np)) == NULL || np < 18) {
+        free(b);
+        return 0;
+    }
+    w = pg[12] | pg[13] << 8, h = pg[14] | pg[15] << 8;
+    free(pg);
+    nv = n >= 8 ? b[0] | b[1] << 8 : 0, nf = n >= 8 ? b[2] | b[3] << 8 : 0;
+    {
+        size_t o = 8 + 12 * (size_t)nv;
+        for (f = 0; f < nf && w && h && o + 20 <= n; f++) {
+            int nc = b[o] | b[o + 1] << 8;
+            size_t c0 = o + 20;
+            o = c0 + 8 * (size_t)nc;
+            if (o > n)
+                break;
+            for (k = 2; k < nc && count < max_tris; k++, count++) {
+                const int pick[3] = {0, k - 1, k};
+                int j;
+                for (j = 0; j < 3; j++) {
+                    const uint8_t *c = b + c0 + 8 * (size_t)pick[j];
+                    int vi = c[0] | c[1] << 8, a;
+                    float *d = out + 15 * count + 5 * j;
+                    if (vi >= nv)
+                        vi = 0;
+                    for (a = 0; a < 3; a++) {
+                        float x;
+                        memcpy(&x, b + 8 + 12 * (size_t)vi + 4 * (size_t)a, 4);
+                        d[a] = x * SCALE;
+                    }
+                    d[3] = (float)(c[2] | c[3] << 8) / 16 / (float)w, d[4] = (float)(c[4] | c[5] << 8) / 16 / (float)h;
+                }
+            }
+        }
+    }
+    free(b);
+    return count;
 }
 
 static uint8_t *text(const char *s, size_t *size)       /* with the zero byte behind, as n2d_load gives it */
@@ -764,6 +812,8 @@ uint8_t *n1_file(const char *path, size_t *size)
     int s = scenario_of(path, &rest), second, back;
     size_t n = strlen(g_scen[s < 0 ? 0 : s].dir);
     *size = 0;
+    if (!_strnicmp(path, "N1\\sounds\\", 10))          /* N1's sounds, for its weapons */
+        return n1_load(path + 3, size);
     if (s < 0 || !n1_dir()[0])
         return NULL;
     if (!_strnicmp(rest, "Textures\\256col\\", 16)) {

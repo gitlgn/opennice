@@ -546,14 +546,13 @@ static void record_shots(n2d_replay *r)
         }
     for (i = 0; i < N1_PATCHES; i++) {                   /* N1's ball bearings */
         n2d_shot *o;
-        float pos[3], size;
-        if (!n1arms_patch(i, pos, &size) || (o = grow(r->shot, &g_shot_room, n + 1, sizeof *o)) == NULL)
+        float pos[3], way[2], size;
+        if (!n1arms_patch(i, pos, way, &size) || (o = grow(r->shot, &g_shot_room, n + 1, sizeof *o)) == NULL)
             continue;
         r->shot = o, o += n++;
         memset(o, 0, sizeof *o);
         o->kind = SHOT_BALLS, o->slot = i, o->car = -1, o->size = size, memcpy(o->pos, pos, 12);
-        for (k = 0; k < 3; k++)
-            o->rot[4 * k] = 1;
+        o->rot[0] = way[1], o->rot[2] = -way[0], o->rot[4] = 1, o->rot[6] = way[0], o->rot[8] = way[1];   /* rows: across, up, along */
         r->shot_at[r->nframes + 1] = n;
     }
 }
@@ -620,7 +619,7 @@ static int guard(EXCEPTION_POINTERS *e)
  * the same on every computer). In the gap of a jump the air carries a car (gravity there N1_LIFT of the race's); a car that
  * fell into it is put behind it. Through a loop a car drives as in N.I.C.E. 1 (loop_ride). Switched off with n1plain. */
 #define N1_LIFT 0.55f
-#define N1_AT(c) (N2_OWN + 0xc00 + 16 * (uint32_t)(c))   /* per car: farthest road point, time of the picture, last road point */
+#define N1_AT(c) (N2_OWN + 0xe00 + 16 * (uint32_t)(c))   /* per car: farthest road point, time of the picture, last road point */
 static signed char *g_zone;
 static int *g_land, g_nzone, g_n1cars;
 

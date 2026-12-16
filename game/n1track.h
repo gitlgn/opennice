@@ -6,9 +6,12 @@
 #include "data.h"
 void n1_set_dir(const char *dir);                        /* "" = look for the game of GOG.com */
 const char *n1_dir(void);                                /* "" = none found */
-int n1_is_track(const char *path);                       /* a path below one of the N1 track folders */
+int n1_is_track(const char *path);                       /* a path below one of the N1 track folders, or N1\sounds\<file> */
 uint8_t *n1_file(const char *path, size_t *size);        /* NULL = not there */
 int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 0..11, for the menus; 0 = no N1 folder */
+/* A flat object of N1 (Objects\<name>.TBO, its picture on TXPAGES\sprites.tga) as triangles: per corner x, y, z in N2
+ * units, u, v of the page (0..1); count of triangles, 0 = none */
+int n1_object(const char *name, float *out, int max_tris);
 enum { N1_JUMP = 1, N1_LOOP = 2 };
 /* Per road point of a level of N1 (as the engine numbers them): N1_JUMP over a jump's gap (land: where a fallen car goes),
  * N1_LOOP in a loop, else 0. 0 = not a track of N1. */

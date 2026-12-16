@@ -767,6 +767,13 @@ compared with the `.ACT` palette the steps 0, 8, 12, 16, 20, 24, 31 give about 0
 the page's colour: measured on the tables, the renderer itself is not traced). `view1`/`view2` are the high-detail car
 shifted up and down (cockpit and mirror?).
 
+The weapons' marks on the road are flat `.TBO` objects (y = 0, a fan of faces, flags `0x2020`) textured from
+`TXPAGES\sprites.tga` (512 x 384): `kucheln` (ball bearings, x -767..1001 across, z -534..583 along, the steel balls at u
+191..333, v 266..356 px), `naegel` (nails, u 336..465), `oel_lache` (oil, flags `0x820`, u 8..174). The game that drops
+them plays sound 26 of its list (`NAGEL.WAV`) for nails and ball bearings, 20 (`OEL.WAV`) for oil; `LPMODUL.WAV` (30)
+loops while one of the car's timed items is on. `game/main.c` draws the ball bearings with `kucheln` (`n1_object` in
+`game/n1track.c`, 1/12 scale).
+
 Pages per scenario, by day (entries 8..14 of each list; the land is entry 2 and the sky entry 1; the night lists use
 copies ending in `N`):
 

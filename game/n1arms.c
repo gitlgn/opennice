@@ -4,6 +4,8 @@
  * engine knows 22 items and stays as it is, these two work around it, after each of its steps. Everything a race depends
  * on lies in the engine's memory (N2_OWN + 0x800), so that going back over the LAN and every computer come out the same. */
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "n1arms.h"
 #include "../engine/world.h"
@@ -11,7 +13,7 @@
 #define AT           (N2_OWN + 0x800u)
 #define ON           AT                                  /* i32: this race has them */
 #define CAR_AT(c)    (AT + 0x20u + 0x20u * (uint32_t)(c))   /* i32 chosen, balls, deflector; f32 the computer's next chance, the glance going on */
-#define PATCH(i)     (AT + 0x300u + 0x14u * (uint32_t)(i))  /* f32 x, y, z, seconds left; i32 who */
+#define PATCH(i)     (AT + 0x300u + 0x1cu * (uint32_t)(i))  /* f32 x, y, z, seconds left; i32 who; f32 way x, z */
 #define CARS_MAX     8
 #define G_TIME       0x4d4048u                           /* race time */
 #define G_MODE       0x4ab894u
@@ -19,8 +21,10 @@
 #define DRV_SLOTS    0x4c5bc2u                           /* i16 per slot: -1 none, driver * 372 + slot * 8 */
 #define BALLS        5                                   /* loads, as in N1 */
 #define LIFE         30.0f                               /* seconds on the road */
-#define RADIUS       22.0f                               /* of a load, in N2 units (a car is about 40 long) */
-#define BEHIND       28.0f                               /* where it falls, behind the car's middle */
+#define ACROSS       74.0f                               /* a load's half size across and along the way: N1's patch
+                                                            (Objects\\kucheln.TBO, 1768 x 1117 N1 units) */
+#define ALONG        46.0f
+#define BEHIND       70.0f                               /* where its middle falls, behind the car's (a car is about 40 long) */
 #define SLIDE        0.25f                               /* what the tyres can still do on them */
 #define KNOCK        2.0f                                /* a change of velocity in one step that is no tyre's (0.1 units/s) */
 #define GLANCE       0.92f                               /* the speed kept when the deflector turns a car */
@@ -80,6 +84,7 @@ static void drop(int c)
         fx /= l, fz /= l;
     n2_put_f32(PATCH(best), rf(car + 4 * POS) - fx * BEHIND), n2_put_f32(PATCH(best) + 4, rf(car + 4 * (POS + 1)));
     n2_put_f32(PATCH(best) + 8, rf(car + 4 * (POS + 2)) - fz * BEHIND), n2_put_f32(PATCH(best) + 12, LIFE), n2_put_u32(PATCH(best) + 16, (uint32_t)c);
+    n2_put_f32(PATCH(best) + 20, fx), n2_put_f32(PATCH(best) + 24, fz);
     n2_put_u32(CAR_AT(c) + 4, n2_u32(CAR_AT(c) + 4) - 1);
 }
 
@@ -141,7 +146,8 @@ static int on_balls(int c)
     int i;
     for (i = 0; i < N1_PATCHES; i++) {
         float dx = rf(car + 4 * POS) - rf(PATCH(i)), dy = rf(car + 4 * (POS + 1)) - rf(PATCH(i) + 4), dz = rf(car + 4 * (POS + 2)) - rf(PATCH(i) + 8);
-        if (rf(PATCH(i) + 12) > 0 && dx * dx + dz * dz < RADIUS * RADIUS && fabsf(dy) < 15)
+        float fx = rf(PATCH(i) + 20), fz = rf(PATCH(i) + 24), along = (dx * fx + dz * fz) / ALONG, across = (dx * fz - dz * fx) / ACROSS;
+        if (rf(PATCH(i) + 12) > 0 && along * along + across * across < 1 && fabsf(dy) < 15)
             return 1;
     }
     return 0;
@@ -216,12 +222,12 @@ int n1arms_balls(int c) { return n2_base && c >= 0 && c < CARS_MAX ? n2_i32(CAR_
 int n1arms_chosen(int c) { return n2_base && c >= 0 && c < CARS_MAX && n2_u32(ON) && n2_i32(CAR_AT(c)) != 0; }
 int n1arms_deflector(int c) { return n2_base && c >= 0 && c < CARS_MAX && n2_u32(ON) ? n2_i32(CAR_AT(c) + 8) : 0; }
 
-int n1arms_patch(int i, float pos[3], float *size)
+int n1arms_patch(int i, float pos[3], float way[2], float *size)
 {
     float left;
     if (!n2_base || !n2_u32(ON) || i < 0 || i >= N1_PATCHES || (left = rf(PATCH(i) + 12)) <= 0)
         return 0;
-    pos[0] = rf(PATCH(i)), pos[1] = rf(PATCH(i) + 4), pos[2] = rf(PATCH(i) + 8);
+    pos[0] = rf(PATCH(i)), pos[1] = rf(PATCH(i) + 4), pos[2] = rf(PATCH(i) + 8), way[0] = rf(PATCH(i) + 20), way[1] = rf(PATCH(i) + 24);
     *size = left > 2 ? 1 : left / 2;
     return 1;
 }

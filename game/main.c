@@ -29,6 +29,7 @@
 #include "lan.h"
 #include "video.h"
 #include "audio.h"
+#include "n1arms.h"
 #include "race.h"
 #include "cheat.h"
 #include "log.h"
@@ -1249,6 +1250,26 @@ static void load_weapons(void)
         add_mesh(&t, g_shape[i], "Div", NULL, NULL, MESH_OBJECT, -1, NULL);
         g_solid[i] = tris_mesh(&t);
     }
+    if (n1_dir()[0]) {                                   /* N1's ball bearings: its own flat patch on its sprite page */
+        float t[15 * 16];
+        int n = n1_object("kucheln", t, 16), tex, j;
+        char path[300];
+        draw_vertex dv[96];
+        draw_part part;
+        snprintf(path, sizeof path, "%s\\TXPAGES\\sprites.tga", n1_dir());
+        if (n > 0 && (tex = texture_file(path, 0)) >= 0) {
+            memset(dv, 0, sizeof dv);
+            for (j = 0; j < 3 * n; j++) {
+                memcpy(dv[j].pos, t + 5 * j, 12), dv[j].uv[0] = t[5 * j + 3], dv[j].uv[1] = t[5 * j + 4];
+                dv[j].normal[1] = 1, dv[j].color[0] = dv[j].color[1] = dv[j].color[2] = 1, dv[j].a = 1, dv[j].light = 1;
+                dv[j].kind = (float)DRAW_FLAT_OBJECT, dv[j].shine = (float)SHINE_NONE;
+            }
+            for (j = 0; j < 3 * n; j++)                  /* both sides: seen from above whichever way N1 wound it */
+                dv[3 * n + j] = dv[j - j % 3 + 2 - j % 3];
+            part.tex = tex, part.first = 0, part.count = 6 * n;
+            g_solid[SHOT_BALLS] = draw_mesh_new(dv, 6 * n, &part, 1);
+        }
+    }
     g_bolt_tex = texture_as("Div", "brutz_", 1), g_fire_tex = texture_as("Div", "xplani1", 1), g_icon_tex = texture_as("Div", "tuni", 1);
 }
 
@@ -1273,6 +1294,34 @@ static void ghost(quads *q, const n2d_mesh *m, const float *at, const float *rot
     }
 }
 
+/* N1's weapons sound as in N1 (an own addition, like the weapons): NAGEL.WAV where ball bearings fall (seen in the recorded
+ * shots, so replays have it too), LPMODUL.WAV where the deflector turns a car (only while driving: not recorded) */
+static void n1_noises(double frame, int live)
+{
+    static int last = -1, left[16], drop = -2, glance = -2;
+    static const float still[3];
+    int f = (int)frame, i, j, c, v;
+    if (!n1_dir()[0] || !g_rep || !g_rep->shot_at || f >= g_rep->nframes || f == last)
+        return;
+    if (drop == -2)
+        drop = audio_load("N1\\sounds\\NAGEL.WAV"), glance = audio_load("N1\\sounds\\LPMODUL.WAV");
+    for (i = g_rep->shot_at[f]; drop >= 0 && last >= 0 && last < f && f - last < 30 && i < g_rep->shot_at[f + 1]; i++) {
+        const n2d_shot *s = &g_rep->shot[i];
+        int was = 0;
+        for (j = g_rep->shot_at[last]; s->kind == SHOT_BALLS && j < g_rep->shot_at[last + 1] && !was; j++)
+            was = g_rep->shot[j].kind == SHOT_BALLS && g_rep->shot[j].slot == s->slot;
+        if (s->kind == SHOT_BALLS && !was && (v = audio_play(drop, 0, AUDIO_PLACED, 1)) >= 0)
+            audio_place(v, s->pos, still), audio_range(v, 30);
+    }
+    for (c = 0; c < g_rep->ncars && c < 16; c++) {
+        int n = live ? n1arms_deflector(c) : 0;
+        if (live && last >= 0 && last < f && n < left[c] && glance >= 0 && (v = audio_play(glance, 0, AUDIO_PLACED, 1)) >= 0)
+            audio_place(v, g_rep->pose[(size_t)f * g_rep->ncars + c].pos, still), audio_range(v, 30);
+        left[c] = n;
+    }
+    last = f;
+}
+
 static void shots(const draw_view *v, double frame, int solid)       /* the solid ones with the cars, the others later */
 {
     static const float white[3] = {1, 1, 1}, yellow[3] = {1, 0.88f, 0.2f}, blue[3] = {0.25f, 0.45f, 1}, black[3];
@@ -1283,7 +1332,7 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
     for (i = g_rep->shot_at[f]; i < g_rep->shot_at[f + 1]; i++) {
         const n2d_shot *s = &g_rep->shot[i], *n = NULL;
         float p[3], w[12], d2 = 0, grow;
-        if ((s->kind >= SHOT_ROCKET && s->kind <= SHOT_GRENADE) != solid)
+        if ((s->kind >= SHOT_ROCKET && s->kind <= SHOT_GRENADE || (s->kind == SHOT_BALLS && g_solid[SHOT_BALLS])) != solid)
             continue;
         memcpy(p, s->pos, 12);
         for (j = g_rep->shot_at[f + 1]; f + 1 < g_rep->nframes && j < g_rep->shot_at[f + 2] && !n; j++)
@@ -1294,6 +1343,15 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
             p[k] += (n->pos[k] - s->pos[k]) * t;
         if (solid && g_solid[s->kind]) {
             memcpy(w, s->rot, 36), memcpy(w + 9, p, 12);
+            if (s->kind == SHOT_BALLS && g_cast)          /* flat on the road: no shadow */
+                continue;
+            if (s->kind == SHOT_BALLS) {                 /* N1's patch lies flat: a little above the road, smaller at the end */
+                for (d2 = 0, k = 0; k < 3; k++)
+                    d2 += (p[k] - v->eye[k]) * (p[k] - v->eye[k]);
+                for (k = 0; k < 9; k++)
+                    w[k] *= s->size;
+                w[10] += 0.15f + 0.0004f * sqrtf(d2);
+            }
             draw_mesh_draw(g_solid[s->kind], w);
         }
         switch (s->kind) {
@@ -1309,7 +1367,9 @@ static void shots(const draw_view *v, double frame, int solid)       /* the soli
             }
             break;
         case SHOT_TRACER: ghost(&g_shine, g_shape[SHOT_TRACER], p, s->rot, 1, white, 1, 1); break;
-        case SHOT_BALLS: {                               /* N1's ball bearings: the nails' patch twice, turned, steel */
+        case SHOT_BALLS: {                               /* without N1's own patch: the nails' patch twice, turned, steel */
+            if (g_solid[SHOT_BALLS])
+                break;
             const float steel[3] = {0.45f * dim, 0.5f * dim, 0.58f * dim}, turn[9] = {0, 0, 1, 0, 1, 0, -1, 0, 0};
             p[1] += 0.12f;
             ghost(&g_floor, g_shape[SHOT_NAILS], p, s->rot, s->size * 1.4f, steel, 1, 0.12f);
@@ -3127,6 +3187,8 @@ static void race_time(double dt)
         boost = g_nitro > 1 && in.pedal > 0 && g_live == 1;
     }
     race_boost(boost, dt);
+    if (g_rep && g_rep->nframes > 0)
+        n1_noises(g_rep->nframes - 1, 1);
     race_crickets(g_set.nature && (g_set.weather == 1 || g_set.weather == 5) ? g_levels[g_set.track].dir : NULL, g_set.track_sounds * 0.001f, dt);
     if (g_event >= 4 && g_event != 7 && g_live == 1)
         count_laps();
@@ -3481,7 +3543,7 @@ static void step(double dt)                              /* time passes */
     } else if ((!g_menu && !g_pause) || (g_menu && g_raced))      /* behind the result the race runs again */
         g_frame += dt * rate(), g_ride += dt * 8;
     if (g_stage && g_play && !g_menu && !g_pause)
-        race_hear(g_rep, min(g_frame, g_rep->nframes - 1), g_follow, g_view == VIEW_CHASE || ON_CAR, (float)dt);
+        race_hear(g_rep, min(g_frame, g_rep->nframes - 1), g_follow, g_view == VIEW_CHASE || ON_CAR, (float)dt), n1_noises(min(g_frame, g_rep->nframes - 1), 0);
     if (g_frame >= (g_rep ? g_rep->nframes - 1 : 0))
         g_frame = 0;
     if (g_level && g_ride >= g_level->nroad)

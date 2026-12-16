@@ -14,5 +14,5 @@ void n1arms_after(float dt);                                 /* after it */
 int n1arms_balls(int c);                                     /* loads left; -1 = none in this race */
 int n1arms_chosen(int c);                                    /* 1 = the ball bearings are the chosen weapon */
 int n1arms_deflector(int c);                                 /* hits left */
-int n1arms_patch(int i, float pos[3], float *size);          /* the ball bearings on the road, i = 0 .. N1_PATCHES - 1 */
+int n1arms_patch(int i, float pos[3], float way[2], float *size);          /* the ball bearings on the road, i = 0 .. N1_PATCHES - 1 */
 #define N1_PATCHES 24
