@@ -31,6 +31,16 @@ menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
+
+static float in_unit(float km)                           /* own: kilometres, or miles when the speed is shown in mph */
+{
+    return g_set.mph ? km * 0.62137f : km;
+}
+
+static const char *unit_name(void)
+{
+    return g_set.mph ? "mi" : "km";
+}
 menu_level *g_levels;
 menu_car *g_cars;
 int g_nlevels, g_ncars, g_nhidden;
@@ -668,10 +678,10 @@ static void distance(void)
 {
     if (g_set.bykm)
         snprintf(value(T("Distance", "Renndistanz"), &g_set.km, 5, 100, 5, 0, T("In whole laps; the race options change it back to laps", "In ganzen Runden; die Rennoptionen stellen auf Runden um"))->shown, 64,
-                 menu_laps() == 1 ? T("%d km  (%d lap)", "%d km  (%d Runde)") : T("%d km  (%d laps)", "%d km  (%d Runden)"), g_set.km, menu_laps());
+                 menu_laps() == 1 ? T("%.*f %s  (%d lap)", "%.*f %s  (%d Runde)") : T("%.*f %s  (%d laps)", "%.*f %s  (%d Runden)"), g_set.mph, in_unit((float)g_set.km), unit_name(), menu_laps());
     else
         snprintf(value(T("Laps", "Runden"), &g_set.laps, 1, 24, 1, 0, T("The time before the first start line does not count as a lap", "Die Zeit bis zur ersten Startlinie z\xe4hlt nicht als Runde"))->shown, 64,
-                 T("%d  (%.1f km)", "%d  (%.1f km)"), g_set.laps, g_set.laps * g_lap_km);
+                 T("%d  (%.1f %s)", "%d  (%.1f %s)"), g_set.laps, in_unit(g_set.laps * g_lap_km), unit_name());
 }
 
 /* ---- the arcade game ---- */
@@ -1180,11 +1190,11 @@ static void dealer_rows(void)
         snprintf(value(label, &g_deal, 0, g_ndeal - 1, 1, MENU_CAR, T("The cheapest first, new and used", "Die billigsten zuerst, neu und gebraucht"))->shown, 64, "%.48s", g_cars[g_set.car].title);
         if (used) {                                      /* as it is: its paint, its kilometres, its damage */
             info(T("Used", "Gebraucht"), "");
-            snprintf(g_row[g_nrow - 1].shown, 64, T("%d km,  repairs %s $%s", "%d km,  Reparatur %s $%s"), used->km, career_money(a, career_repair_cost(used)), used->nitro ? T(",  nitro", ",  Nitro") : "");
+            snprintf(g_row[g_nrow - 1].shown, 64, T("%.0f %s,  repairs %s $%s", "%.0f %s,  Reparatur %s $%s"), in_unit((float)used->km), unit_name(), career_money(a, career_repair_cost(used)), used->nitro ? T(",  nitro", ",  Nitro") : "");
         } else
             snprintf(value(T("Paint", "Lackierung"), &g_set.paint, 0, menu_paints(g_set.car) - 1, 1, MENU_CAR, T("The sponsors' colours", "Farben der Sponsoren"))->shown, 64, "%d / %d", g_set.paint + 1, menu_paints(g_set.car));
         info(T("Power, top speed", "Leistung, Spitze"), "");
-        snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %d km/h", "%d PS,  %d km/h"), career_fact(car, "Leistung"), career_fact(car, "TopSpeed"));
+        snprintf(g_row[g_nrow - 1].shown, 64, T("%d hp,  %.0f %s", "%d PS,  %.0f %s"), career_fact(car, "Leistung"), in_unit((float)career_fact(car, "TopSpeed")), g_set.mph ? "mph" : "km/h");
         info(T("Weight", "Gewicht"), "");
         snprintf(g_row[g_nrow - 1].shown, 64, "%d kg", career_fact(car, "AutoGewicht"));
         if (g_carinfo) {                                 /* cheat CARINFO (0x4beec2): the car's numbers, as the original's LOGWINDOW */
@@ -1197,7 +1207,7 @@ static void dealer_rows(void)
             char b[16];
             snprintf(g_row[g_nrow - 1].shown, 64, "%s $,  %s $", career_money(a, career_price(car)), career_money(b, career_worth(c)));
             info(T("Repairs, kilometres", "Reparatur, Kilometer"), "");
-            snprintf(g_row[g_nrow - 1].shown, 64, "%s $,  %d km", career_money(a, career_repair_cost(c)), c->km);
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s $,  %.0f %s", career_money(a, career_repair_cost(c)), in_unit((float)c->km), unit_name());
             info(T("Levels, nitro", "Stufen, Nitro"), "");
             snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %d,  %s", c->part[0], c->part[1], c->part[2], c->part[3], c->part[4], c->nitro ? T("yes", "ja") : T("no", "nein"));
         }
@@ -1886,7 +1896,7 @@ static void build(void)
         }
         onoff("Nitro", &g_set.nitro, 0, T("For all cars; three times the power while N or Shift is held, but the engine gets hot", "F\xfcr alle Autos; dreifache Kraft, solange N oder Umschalt gehalten wird, aber der Motor wird hei\xdf"));
         onoff(T("Solid trees", "Feste B\xe4ume"), &g_set.trees, 0, T("Off: cars drive through trees, as the original does by default", "Aus: Autos fahren durch B\xe4ume hindurch, wie im Original voreingestellt"));
-        snprintf(value(T("Race length", "Rennl\xe4nge"), &g_set.bykm, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.bykm ? T("in kilometres", "in Kilometern") : T("in laps", "in Runden"));
+        snprintf(value(T("Race length", "Rennl\xe4nge"), &g_set.bykm, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.bykm ? (g_set.mph ? T("in miles", "in Meilen") : T("in kilometres", "in Kilometern")) : T("in laps", "in Runden"));
         snprintf(value(T("Engine power", "Motorleistung"), &g_set.realistic, 0, 1, 1, 0, T("Realistic: the real data of the cars, slower and with less grip", "Realistisch: echte Daten der Autos, langsamer und mit weniger Haftung"))->shown,
                  64, "%s", g_set.realistic ? T("realistic", "realistisch") : T("tuned", "ver\xe4ndert"));
         strcat(value(T("Gravity", "Schwerkraft"), &g_set.gravity, 100, 300, 10, 0, T("Normal is 180 %; with less the cars fly further", "Normal sind 180 %; mit weniger fliegen die Autos weiter"))->shown, " %");
@@ -1905,7 +1915,7 @@ static void build(void)
         snprintf(value(T("Goal", "Ziel"), &g_set.goal, 0, 1, 1, 0, T("Training goes on until you end it", "Das Training l\xe4uft, bis du es beendest"))->shown, 64, "%s",
                  g_set.goal ? T("best race", "bestes Rennen") : T("best lap (training)", "beste Runde (Training)"));
         if (g_set.goal)
-            snprintf(value(T("Laps", "Runden"), &g_set.triallaps, 1, 24, 1, 0, "")->shown, 64, "%d  (%.1f km)", g_set.triallaps, g_set.triallaps * g_lap_km);
+            snprintf(value(T("Laps", "Runden"), &g_set.triallaps, 1, 24, 1, 0, "")->shown, 64, "%d  (%.1f %s)", g_set.triallaps, in_unit(g_set.triallaps * g_lap_km), unit_name());
         ghost_row();
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres; with F12 also while driving", "Fahrwerk, Getriebe und Reifen; mit F12 auch w\xe4hrend der Fahrt"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -2624,7 +2634,7 @@ static void card(void)                                   /* the car's values of 
     snprintf(shown[0], 24, T("%.0f hp", "%.0f PS"), v[0]);
     v[1] = table_number("AutoDB", at, "TopSpeed"), full[1] = 400, label[1] = T("Top speed", "Spitze");
     snprintf(shown[1], 24, g_set.mph ? "%.0f mph" : "%.0f km/h", v[1] * (g_set.mph ? 0.6214 : 1));
-    v[2] = table_number("AutoDB", at, "Beschleunigungvon0-100"), label[2] = T("0 - 100 km/h", "0 - 100 km/h");
+    v[2] = table_number("AutoDB", at, "Beschleunigungvon0-100"), label[2] = g_set.mph ? "0 - 62 mph" : "0 - 100 km/h";
     snprintf(shown[2], 24, v[2] < 10 ? "%.1f s" : "%.0f s", v[2]);
     if (g_set.german && strchr(shown[2], '.'))
         *strchr(shown[2], '.') = ',';
