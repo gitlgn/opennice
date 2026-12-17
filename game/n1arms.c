@@ -11,7 +11,7 @@
 
 #define AT           (N2_OWN + 0x800u)
 #define ON           AT                                  /* i32: this race has them */
-#define CAR_AT(c)    (AT + 0x20u + 0x20u * (uint32_t)(c))   /* i32 chosen, balls, deflector; f32 the computer's next chance, the glance going on */
+#define CAR_AT(c)    (AT + 0x20u + 0x20u * (uint32_t)(c))   /* i32 chosen, balls, deflector; f32 the computer's next chance, the glance going on, sliding */
 #define PATCH(i)     (AT + 0x300u + 0x1cu * (uint32_t)(i))  /* f32 x, y, z, seconds left; i32 who; f32 way x, z */
 #define CARS_MAX     8
 #define G_TIME       0x4d4048u                           /* race time */
@@ -19,7 +19,8 @@
 #define G_OPTIONS    0x4d3e3cu
 #define DRV_SLOTS    0x4c5bc2u                           /* i16 per slot: -1 none, driver * 372 + slot * 8 */
 #define BALLS        5                                   /* loads, as in N1 */
-#define LIFE         30.0f                               /* seconds on the road */
+#define LIFE         20.0f                               /* seconds on the road, as in N1 (its race frame) */
+#define SLIP         1.0f                                /* seconds a car slides after it touched them, as in N1 */
 #define ACROSS       74.0f                               /* a load's half size across and along the way: N1's patch
                                                             (Objects\\kucheln.TBO, 1768 x 1117 N1 units) */
 #define ALONG        46.0f
@@ -42,7 +43,7 @@ void n1arms_start(int ncars, int on, unsigned seed)
     n2_put_u32(ON, (uint32_t)(on != 0));
     for (c = 0; c < CARS_MAX; c++) {
         n2_put_u32(CAR_AT(c), 0), n2_put_u32(CAR_AT(c) + 4, (uint32_t)(on && c < g_ncars ? BALLS : -1));
-        n2_put_u32(CAR_AT(c) + 8, (uint32_t)(on && c < g_ncars ? 5 + (int)((seed >> (c * 3)) % 6u) : 0)), n2_put_f32(CAR_AT(c) + 12, 3.0f + (float)(c * 7 % 10)), n2_put_f32(CAR_AT(c) + 16, 0);   /* not all at once */
+        n2_put_u32(CAR_AT(c) + 8, (uint32_t)(on && c < g_ncars ? 5 + (int)((seed >> (c * 3)) % 6u) : 0)), n2_put_f32(CAR_AT(c) + 12, 3.0f + (float)(c * 7 % 10)), n2_put_f32(CAR_AT(c) + 16, 0), n2_put_f32(CAR_AT(c) + 20, 0);   /* not all at once */
     }
     for (i = 0; i < N1_PATCHES; i++)
         n2_put_f32(PATCH(i) + 12, 0);
@@ -190,7 +191,11 @@ void n1arms_after(float dt)
         for (k = 0; k < 3; k++)
             v[k] = rf(car + 4 * (VEL + (unsigned)k)), d[k] = v[k] - g_vel[c][k];
         kick = sqrtf(d[0] * d[0] + d[2] * d[2]);
-        if (ground && kick < KNOCK && on_balls(c)) {     /* the tyres hold only a part */
+        if (ground && kick < KNOCK && on_balls(c))
+            n2_put_f32(CAR_AT(c) + 20, SLIP);
+        if (rf(CAR_AT(c) + 20) > 0)
+            n2_put_f32(CAR_AT(c) + 20, rf(CAR_AT(c) + 20) - dt);
+        if (ground && kick < KNOCK && rf(CAR_AT(c) + 20) > 0) {     /* the tyres hold only a part */
             n2_put_f32(car + 4 * VEL, g_vel[c][0] + d[0] * SLIDE);
             n2_put_f32(car + 4 * (VEL + 2), g_vel[c][2] + d[2] * SLIDE);
             continue;

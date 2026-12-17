@@ -3307,6 +3307,11 @@ static void race_time(double dt)
             g_hunt_end = hunt_over();
         if (g_roll ? s.finished || s.wrecked || g_hunt_end || (g_death && still_driving() < 2) : s.finished || s.wrecked || race_over() || g_hunt_end || (g_death && still_driving() < 2))
             g_live = 2, g_after = 0;
+        if (g_live == 2 && s.finished && !s.wrecked && s.rank >= 1 && s.rank <= 3 && n1_dir()[0] && !_strnicmp(g_levels[g_set.track].dir, "N1", 2)) {
+            int organ = audio_load("N1\\sounds\\ORGEL.WAV");    /* N1 plays its organ for the first three (its lap count) */
+            if (organ >= 0)
+                audio_play(organ, 0, 0, 1);
+        }
     } else if (g_roll) {                                 /* until it is decided for all */
         g_after += dt;
         if (g_hunt)

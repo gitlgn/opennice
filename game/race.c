@@ -658,7 +658,10 @@ static void wf32(uint32_t a, float v) { n2_put_f32(a, v); }
  * picture. */
 #define N1_RETRY 3.5f
 #define N1_LEAP 8                                     /* more road points in one step: put there, not driven */
-#define N1_BACK 38                                       /* N1: 16384 units from its road point, some 38 points here */
+#define N1_BACK 38
+#define N1_FAR (16384.0f / 12)                 /* N1: more than 16384 of its units from the road point */
+#define N1_BELOW 150.0f                          /* fallen this far below the road (its lowest point of the next N1_AHEAD) */
+#define N1_AHEAD 12                                       /* N1: 16384 units from its road point, some 38 points here */
 static void n1_back(uint32_t car, int point)
 {
     uint32_t c = (car - CARS) / CAR_SIZE;
@@ -756,9 +759,16 @@ static void n1_help(float dt)
             continue;
         }
         n2_put_f32(N1_AT(c) + 12, still);
-        if (!g_zone[seg])
-            continue;
         p = road + ROAD_SIZE * (uint32_t)seg;
+        if (!g_zone[seg]) {                              /* N1's putting back: far from its road point, or fallen below it */
+            float dx = rf(car + 4 * POS) - rf(p), dy = rf(car + 4 * (POS + 1)) - rf(p + 4), dz = rf(car + 4 * (POS + 2)) - rf(p + 8), low = rf(p + 4);
+            int k;
+            for (k = 1; k <= N1_AHEAD; k++)              /* a step down the way (a jump driven the other way round) is no fall */
+                low = fminf(low, rf(road + ROAD_SIZE * (uint32_t)((seg + k) % g_nzone) + 4));
+            if (dx * dx + dy * dy + dz * dz > N1_FAR * N1_FAR || (rf(car + 4 * (POS + 1)) < low - N1_BELOW && !ground))
+                n1_back(car, seg);
+            continue;
+        }
         if (g_zone[seg] == N1_LOOP)
             loop_ride(car, seg, dt, g);
         else if (rf(car + 4 * (POS + 1)) < rf(p + 4) - 40)      /* down in the gap: behind it */
