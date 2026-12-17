@@ -288,7 +288,7 @@ static void find_levels(void)                            /* Strecken.txt: #folde
         }
         free(t);
     }
-    for (n = 0; g_nlevels && (int)n < 12; n++) {      /* the tracks of N.I.C.E. 1, when its folder is there (n1track.c) */
+    for (n = 0; g_nlevels && (int)n < N1_LEVELS; n++) {        /* the tracks of N.I.C.E. 1, when its folder is there (n1track.c) */
         menu_level *l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1));
         if (!l)
             break;

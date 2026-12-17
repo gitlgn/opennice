@@ -6,7 +6,8 @@ Only for looking at the files; nothing of N.I.C.E. 1 is used by the game yet.
 The formats are described in docs/formats.md, section "N.I.C.E. 1".
 
 usage:
-  n1.py check <nice1 folder>           read every .rda and .TBO and check that each ends exactly
+  n1.py check <nice1 folder>           read every .rda (LvlMaps, and Lvlmaps2 of the German TRACK PACK) and .TBO
+                                       and check that each ends exactly
   n1.py obj <file.rda|file.TBO> <out.obj>  write the mesh as OBJ (keep it outside the repository)
 """
 import glob
@@ -97,10 +98,12 @@ def write_obj(meshes, out):
 
 def main(argv):
     if len(argv) == 2 and argv[0] == 'check':
-        for p in sorted(glob.glob(os.path.join(argv[1], 'LvlMaps', '*'))):
-            t = read_rda(p)
-            nf = sum(len(m.faces) for m in t.cells.values())
-            print(f'{os.path.basename(p):12s} road points {len(t.road):4d}  cells {len(t.cells):5d}  faces {nf:6d}  exact {t.exact}')
+        for sub in ('LvlMaps', 'Lvlmaps2'):                 # glob ignores case on Windows only: list the folder
+            d = next((os.path.join(argv[1], e) for e in os.listdir(argv[1]) if e.lower() == sub.lower()), None)
+            for p in sorted(glob.glob(os.path.join(d, '*.[rR][dD][aA]')) if d else [], key=lambda s: int(''.join(c for c in os.path.basename(s) if c.isdigit()) or 0)):
+                t = read_rda(p)
+                nf = sum(len(m.faces) for m in t.cells.values())
+                print(f'{sub:8s} {os.path.basename(p):12s} road points {len(t.road):4d}  cells {len(t.cells):5d}  faces {nf:6d}  exact {t.exact}')
         for p in sorted(glob.glob(os.path.join(argv[1], 'Objects', '*.TBO'))):
             m, ok = read_tbo(p)
             print(f'{os.path.basename(p):20s} vertices {len(m.verts):4d}  faces {len(m.faces):4d}  exact {ok}')

@@ -8,7 +8,8 @@ void n1_set_dir(const char *dir);                        /* "" = look for the ga
 const char *n1_dir(void);                                /* "" = none found */
 int n1_is_track(const char *path);                       /* a path below one of the N1 track folders, or N1\sounds\<file> */
 uint8_t *n1_file(const char *path, size_t *size);        /* NULL = not there */
-int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 0..11, for the menus; 0 = no N1 folder */
+enum { N1_LEVELS = 25 };                                 /* 12 of the game, 13 of the TRACK PACK (German ALL IN ONE only) */
+int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 0..N1_LEVELS-1, for the menus; 0 = not there */
 /* A flat object of N1 (Objects\<name>.TBO, its picture on TXPAGES\sprites.tga) as triangles: per corner x, y, z in N2
  * units, u, v of the page (0..1); count of triangles, 0 = none */
 int n1_object(const char *name, float *out, int max_tris);

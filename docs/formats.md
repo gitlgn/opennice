@@ -703,7 +703,7 @@ but loose files instead of SYN archives. Differences:
 ## N.I.C.E. 1
 
 Checked 2026-12-15 on the GOG build "Have a N.I.C.E. day!" (English, `nice1.exe`, 481 KB, Watcom C, DirectDraw software
-renderer with 8 bit palettes and 16 bit pages). Reader: `tools/n1.py` (`check` reads all 12 tracks and 26 meshes, each ends
+renderer with 8 bit palettes and 16 bit pages). Reader: `tools/n1.py` (`check` reads all 12 tracks, the 13 of the German TRACK PACK and 26 meshes, each ends
 exactly; `obj` writes a mesh as OBJ). Nothing of N.I.C.E. 1 is used by the game. **No format is the one of N.I.C.E. 2**:
 no SYN archives, no `!SSM`, no `.LVL`/`.OIF`/`.TXI`/`.OBI`/`.SND`, no car text files. Only TGA, WAV and AVI are shared.
 
@@ -720,6 +720,27 @@ no SYN archives, no `!SSM`, no `.LVL`/`.OIF`/`.TXI`/`.OBI`/`.SND`, no car text f
 The exe names the tracks only by number; the lengths of the `.idl` files pair them: test1 Aegypten, 2 Maya, 3 Arktik,
 4 Chicago, 5 Kaktus, 6 China, 7..12 the same scenarios' second tracks (`Aegypten2` ... `China2`), each with its own list of
 texture pages in the exe (ground, road, lights, sprites, signs, tunnel, scenery; `N` = night copies).
+
+### The German "ALL IN ONE" and its TRACK PACK (checked 2026-12-17)
+
+GOG sells two builds under the same game id (both write the same registry key, the last one installed wins): the English
+one (`nice1.exe` ... `nice4.exe`, folders as above) and the German "ALL IN ONE" (`niceaio.exe`, folder names in capitals:
+`LVLMAPS`, `IDLS`, `OBJECTS`, `PALETTEN`, `BACKDROPS`). The German one adds the TRACK PACK and a BONUSTRACK, 13 tracks in
+`Lvlmaps2\test1..13.rda` with `IDLS2\*.IDL` and `Paletten2\` (same file formats; `tools/n1.py check` reads all 25 exactly).
+The game's twelve are the same in both builds: every `.rda`, `.idl`, mesh, sound and sky is byte for byte the same; 12 of the
+English texture pages differ from the German ones, same size, only in their lettering (adverts `WERBUNG1..6`, `Signs`,
+`BOX`, `BoxN`, `WERBUNG4N` and a sign on `arktic`/`arkticN`).
+
+Pairs by the `.idl` lengths: test1 `Grieche`, 2 `Sifi`, 3 `Schotte`, 4 `Schweiz`, 5 `Moskau`, 6 `Malta`, 7..12 the same
+scenarios' second tracks, 13 `Bonus`. The lists of texture pages follow China's in `niceaio.exe`, in the same layout
+(day and night): road `street<place>`, adverts `werbung1..6`, `signs`, `Box`, then `<Place>2`, `<Place>`, `<Place>1`;
+skies `BackDrops\<Place>_.tga`, land `ground_<place>`. These skies are 512 x 180, the picture in the left 480 and black
+to the right (the game's are 480 wide). New in the tracks:
+* jumps whose road points go on every 2048 over the gap (the game's have one segment of 8192): the gap is where the points
+  have no road faces (`0x8020`) nearest to them; one to four gaps on 10 of 13 tracks, none on test3, test4, test10;
+* raised roads at 1024 to 4096 above the ground, a slow spiral climb to 6145 (test6, test10), loops on raised road (test8,
+  test10, top 12291);
+* face flags 9 and 16 (test3, test9) and point flag `0x4021` (test10), not decoded.
 
 ### `.rda` track
 
@@ -842,8 +863,10 @@ back; N2's physics does not go round them.
 
 Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of the engine, which stays as it is
 (`race.c`, `n1_help`), only on N1 tracks, switchable (`nice1plain=1`: plain N2 physics; sent along over LAN):
-* `n1_zones` marks the road points: a jump's gap (an N1 segment above the ground and longer than 4096: 8192) and a loop (a run
-  of points above the ground that reaches 5000, one point more each side); found in the geometry, no table per track;
+* `n1_zones` marks the road points: a jump's gap (an N1 segment above the ground and longer than 4096: 8192; on the TRACK
+  PACK also a segment above the ground with an end without road faces) and a loop (a run of points above the ground that
+  reaches 5000, one point more each side, and within 5 points of a segment steeper than 1 in 2: the same points on the
+  game's twelve, on the TRACK PACK not its long raised roads); found in the geometry, no table per track;
 * over a gap a car in the air feels 55 % of the race's gravity (the engine's own on a wheel in the air: 9.81 x setting / 100
   in its 0.1-unit velocity), so it clears the gap from about 150 km/h; one that falls into it anyway is put on the road three
   points behind the gap (`n2_grid_place`, as the engine's reset);

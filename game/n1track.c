@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * opeNice2 - open reimplementation of N.I.C.E. 2
- * The twelve tracks of N.I.C.E. 1 as N.I.C.E. 2 tracks (n1track.h). Each scenario is a folder of its own (N1Egypt ...)
- * with two levels (N1Egypt1, N1Egypt2). Read from the player's N1 folder and turned into a LVL with its lists while it is
+ * The tracks of N.I.C.E. 1 as N.I.C.E. 2 tracks (n1track.h): the twelve of the game and, when the folder is the German
+ * "ALL IN ONE", the thirteen of its TRACK PACK and BONUSTRACK (Lvlmaps2, IDLS2). Each scenario is a folder of its own
+ * (N1Egypt ...) with two levels (N1Egypt1, N1Egypt2; the bonus track has one). Read from the player's N1 folder and turned into a LVL with its lists while it is
  * read; always the same, so that a race over the network agrees (no angle functions). R1Egypt1 is the reversed twin.
  * Road points, racing line (.idl), curve hints, tunnels, road surface; no objects, sounds, pit lane yet.
  * Formats: docs/formats.md, "N.I.C.E. 1". */
@@ -18,14 +19,25 @@
 enum { CELL = 4096, PAGES = 7, GROUND_TEX = PAGES, ROAD_TEX = PAGES + 1, MARGIN = 12, GROUND_Y = -16, TILES = 8, MAXV = 65535,
        SUB = 5 /* N2 points per N1 point */, WIN = 3 /* N1 points to each side in a draw range */, REACH = 3500 /* N1 units */, MAXROAD = 4000 };
 
-typedef struct { const char *dir, *page[PAGES], *ground, *sky; } scenario;
-static const scenario g_scen[6] = {                      /* the exe's lists of pages by day: entries 8 to 14, 2 and 1 */
-    {"N1Egypt", {"streetn1", "werbung1", "signs", "Box", "tunegypt", "Egypten", "Wueste"}, "ground_egypt", "Egypten"},
-    {"N1Maya", {"streetn2", "werbung2", "signs", "Box", "tunnel", "advpark", "dschu"}, "ground_maya", "advpark"},
-    {"N1Arctic", {"street3", "werbung3", "signs", "Box", "tuarktic", "arktic", "arktic1"}, "ground_ice", "Eis"},
-    {"N1Chicago", {"streetn3", "werbung4", "signs", "Box", "ami", "haus1c", "baum"}, "ground_chic", "Amerika"},
-    {"N1Cactus", {"streetn4", "werbung5", "signs", "Box", "Kaktus2", "Kaktus", "Kaktus1"}, "ground_Kak", "Kaktus"},
-    {"N1China", {"streetn", "werbung6", "signs", "Box", "China2", "China", "China1"}, "ground_China", "ChinaBack"}};
+/* pack: 1 = TRACK PACK (Lvlmaps2, IDLS2, only in the German ALL IN ONE, niceaio.exe); rda: test<n>.rda of the first and
+ * second track (0 = none); idl: the racing lines' files; snow: the land is snow */
+typedef struct { const char *dir, *page[PAGES], *ground, *sky; int pack, rda[2]; const char *idl[2], *place; int snow; } scenario;
+enum { SCENS = 13, N1_PACK = 6 /* first scenario of the TRACK PACK */ };
+static const scenario g_scen[SCENS] = {                  /* the exe's lists of pages by day: entries 8 to 14, 2 and 1 */
+    {"N1Egypt", {"streetn1", "werbung1", "signs", "Box", "tunegypt", "Egypten", "Wueste"}, "ground_egypt", "Egypten", 0, {1, 7}, {"Aegypten", "Aegypten2"}, "Egypt", 0},
+    {"N1Maya", {"streetn2", "werbung2", "signs", "Box", "tunnel", "advpark", "dschu"}, "ground_maya", "advpark", 0, {2, 8}, {"Maya", "Maya2"}, "Maya", 0},
+    {"N1Arctic", {"street3", "werbung3", "signs", "Box", "tuarktic", "arktic", "arktic1"}, "ground_ice", "Eis", 0, {3, 9}, {"Arktic", "Arktic2"}, "Arctic", 1},
+    {"N1Chicago", {"streetn3", "werbung4", "signs", "Box", "ami", "haus1c", "baum"}, "ground_chic", "Amerika", 0, {4, 10}, {"Chicago", "Chicago2"}, "Chicago", 0},
+    {"N1Cactus", {"streetn4", "werbung5", "signs", "Box", "Kaktus2", "Kaktus", "Kaktus1"}, "ground_Kak", "Kaktus", 0, {5, 11}, {"Kaktus", "Kaktus2"}, "Cactus", 0},
+    {"N1China", {"streetn", "werbung6", "signs", "Box", "China2", "China", "China1"}, "ground_China", "ChinaBack", 0, {6, 12}, {"China", "China2"}, "China", 0},
+    /* niceaio.exe: the lists after China's; page 4 (the tunnel's) is <place>2 */
+    {"N1Greece", {"streetgrieche", "werbung1", "signs", "Box", "Griche2", "Griche", "Griche1"}, "ground_grieche", "Griche_", 1, {1, 7}, {"Grieche", "Grieche2"}, "Greece", 0},
+    {"N1SciFi", {"streetsifi", "werbung2", "signs", "Box", "sifi2", "sifi", "sifi1"}, "ground_sifi", "sifi_", 1, {2, 8}, {"Sifi", "Sifi2"}, "Sci-Fi", 0},
+    {"N1Scotland", {"streetschotte", "werbung4", "signs", "Box", "schotte2", "schotte", "schotte1"}, "ground_schotte", "Schotte_", 1, {3, 9}, {"Schotte", "Schotte2"}, "Scotland", 0},
+    {"N1Swiss", {"streetschweiz", "werbung3", "signs", "Box", "schweiz2", "Schweiz", "Schweiz1"}, "ground_schweiz", "Schweiz_", 1, {4, 10}, {"Schweiz", "Schweiz2"}, "Switzerland", 1},
+    {"N1Moscow", {"streetmoskau", "werbung5", "signs", "Box", "Moskau2", "Moskau", "Moskau1"}, "ground_Moskau", "Moskau_", 1, {5, 11}, {"Moskau", "Moskau2"}, "Moscow", 0},
+    {"N1Malta", {"streetmalta", "werbung6", "signs", "Box", "Malta2", "Malta", "Malta1"}, "ground_Malta", "Malta_", 1, {6, 12}, {"Malta", "Malta2"}, "Malta", 0},
+    {"N1Bonus", {"streetbns", "werbung6", "signs", "Box", "Bonus2", "Bonus", "Bonus1"}, "ground_Bonus", "Bonus_", 1, {13, 0}, {"Bonus", NULL}, "Bonus track", 0}};
 
 /* Brightness of N1's light steps 0..31 (face word +2 of textured faces), measured on the palette tables (row 4 x step of
  * 0_0.IPL against 0_0.ACT): a hypothesis, the 8 bit renderer that uses them is not traced. */
@@ -59,7 +71,7 @@ const char *n1_dir(void)
 static int scenario_of(const char *path, const char **rest)
 {
     int s;
-    for (s = 0; s < 6; s++) {
+    for (s = 0; s < SCENS; s++) {
         size_t n = strlen(g_scen[s].dir);
         if (!_strnicmp(path, g_scen[s].dir, n) && path[n] == '\\') {
             *rest = path + n + 1;
@@ -155,6 +167,7 @@ typedef struct {                                         /* an N1 track as read 
     int nroad, ncell, nv, nf, gx0, gz0, gw, gh, *tile, *order;   /* tile: nearest N1 point of each piece of land; order: tiles by it */
     cell *c;
     char *tunnel;                                        /* per N1 point: its road has the tunnel's page */
+    char *paved;                                         /* per N1 point: road faces nearest to it (none over a TRACK PACK gap) */
     float *idl;
 } source;
 typedef struct { float pos[3], line, dist, mat[9]; unsigned vis[5]; int curve, land; char tunnel, zone; } point;
@@ -240,23 +253,25 @@ static int face_point(const source *t, const cell *c, const uint8_t *f)  /* its 
     return d2 < (float)REACH * REACH ? a : -1;
 }
 
-static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->idl), memset(t, 0, sizeof *t); }
+static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->paved), free(t->idl), memset(t, 0, sizeof *t); }
 
 static int read_track(int s, int second, source *t)      /* 0 = not there or broken */
 {
-    static const char *const idl[6] = {"Aegypten", "Maya", "Arktik", "Chicago", "Kaktus", "China"};   /* names of the files */
+    const scenario *c = &g_scen[s];
     char path[40];
     uint32_t p, base, h;
     size_t n;
     int i, k;
     uint8_t *b;
     memset(t, 0, sizeof *t);
-    snprintf(path, sizeof path, "LvlMaps\\test%d.rda", s + 1 + (second ? 6 : 0));
+    if (!c->rda[second != 0])
+        return 0;
+    snprintf(path, sizeof path, "%s\\test%d.rda", c->pack ? "Lvlmaps2" : "LvlMaps", c->rda[second != 0]);
     if ((t->raw = n1_load(path, &t->n)) == NULL || t->n < 8)
         goto bad;
     t->nroad = (int)rd32(t->raw), p = 8 + 16 * rd32(t->raw) + rd32(t->raw + 4);
     if (t->nroad < 8 || t->nroad * SUB > MAXROAD || (size_t)p + 2048 + 8 > t->n || (t->c = calloc(4096, sizeof *t->c)) == NULL ||
-        (t->tunnel = calloc((size_t)t->nroad, 1)) == NULL || (t->idl = calloc((size_t)t->nroad, sizeof *t->idl)) == NULL)
+        (t->tunnel = calloc((size_t)t->nroad, 1)) == NULL || (t->paved = calloc((size_t)t->nroad, 1)) == NULL || (t->idl = calloc((size_t)t->nroad, sizeof *t->idl)) == NULL)
         goto bad;
     base = p + 4 * rd32(t->raw + p);
     for (h = 0; h < 256; h++) {                          /* the hash table of the cells (0x40d18c) */
@@ -288,10 +303,14 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
             t->nv += cv, t->nf += pieces;
             t->gx0 = min(t->gx0, t->c[i].cx), gx1 = max(gx1, t->c[i].cx), t->gz0 = min(t->gz0, t->c[i].cz), gz1 = max(gz1, t->c[i].cz);
             for (k = 0, e = t->c[i].mesh + 24 + 12 * (size_t)cv; k < cf; k++, e += 20 + 8 * (size_t)rd16(e))
-                if ((rd32(e + 4) & 0x8020) == 0x8020 && (rd32(e + 4) >> 16 & 0xff) == 4) {    /* road with the tunnel's page */
+                if ((rd32(e + 4) & 0x8020) == 0x8020) {  /* road: paved there; with the tunnel's page: a tunnel */
                     float x, y, z;
+                    int at;
                     middle(t, &t->c[i], e, &x, &y, &z);
-                    t->tunnel[nearest(t, 0, t->nroad - 1, x, y, z, NULL)] = 1;
+                    at = nearest(t, 0, t->nroad - 1, x, y, z, NULL);
+                    t->paved[at] = 1;
+                    if ((rd32(e + 4) >> 16 & 0xff) == 4)
+                        t->tunnel[at] = 1;
                 }
         }
         t->gx0 -= MARGIN, t->gz0 -= MARGIN, t->gw = gx1 + MARGIN - t->gx0 + 1, t->gh = gz1 + MARGIN - t->gz0 + 1;
@@ -309,7 +328,7 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
         t->order[i] = i;
     }
     g_sort = t, qsort(t->order, (size_t)(t->gw * t->gh), sizeof *t->order, cmp_tile);
-    snprintf(path, sizeof path, "idls\\%s%s.idl", idl[s], second ? "2" : "");
+    snprintf(path, sizeof path, "%s\\%s.idl", c->pack ? "IDLS2" : "idls", c->idl[second != 0]);
     if ((b = n1_load(path, &n)) != NULL && n == 2 * (size_t)t->nroad)        /* the racing line: N1 units to the right */
         for (i = 0; i < t->nroad; i++)
             t->idl[i] = (float)rd16s(b + 2 * i);
@@ -330,14 +349,23 @@ static float slope(float a, float b, float c, float d, float u)
     return 0.5f * (c - a + u * (2 * (2 * a - 5 * b + 4 * c - d) + 3 * u * (3 * (b - c) + d - a)));
 }
 
-/* What N1 point a's segment (to a + 1) is: the gap of a jump (8192 long, above the ground), part of a loop (a run of points
- * above the ground that reaches 5000; one point more to each side), or nothing. */
+static int steep(const source *t, int a)                 /* segment a climbs or falls more than 1 in 2: in a loop */
+{
+    float dx = n1c(t, a + 1, 0) - n1c(t, a, 0), dy = n1c(t, a + 1, 1) - n1c(t, a, 1), dz = n1c(t, a + 1, 2) - n1c(t, a, 2);
+    return 4 * dy * dy > dx * dx + dz * dz;
+}
+
+/* What N1 point a's segment (to a + 1) is: the gap of a jump (above the ground, 8192 long in the game's twelve; in the TRACK
+ * PACK the points go on every 2048 over the gap, without road faces), part of a loop (a run of points above the ground that
+ * reaches 5000, one point more to each side, and a steep segment at most 5 away: the TRACK PACK has long raised roads, a
+ * slow climb to 6145 and loops on them; on the game's twelve the same points as without it), or nothing. */
 static int zone_of(const source *t, int a)
 {
     float dx = n1c(t, a + 1, 0) - n1c(t, a, 0), dz = n1c(t, a + 1, 2) - n1c(t, a, 2);
     int lo, hi, k;
     float top = 0;
-    if (n1c(t, a, 1) > 0 && n1c(t, a + 1, 1) > 0 && dx * dx + dz * dz > 4096.0f * 4096)
+    int b = (a + 1) % t->nroad;
+    if (n1c(t, a, 1) > 0 && n1c(t, a + 1, 1) > 0 && (dx * dx + dz * dz > 4096.0f * 4096 || !t->paved[a % t->nroad] || !t->paved[b]))
         return N1_JUMP;
     for (k = a - 1; k <= a + 2 && n1c(t, k, 1) <= 0; k++)
         ;
@@ -349,7 +377,12 @@ static int zone_of(const source *t, int a)
         ;
     for (; lo <= hi; lo++)
         top = n1c(t, lo, 1) > top ? n1c(t, lo, 1) : top;
-    return top > 5000 ? N1_LOOP : 0;
+    if (top <= 5000)
+        return 0;
+    for (k = a - 5; k <= a + 5; k++)
+        if (steep(t, k))
+            return N1_LOOP;
+    return 0;
 }
 
 /* Curve hints as alps4.c gives them, without angle functions (the same on every computer): the arrow comes some 22 points
@@ -666,6 +699,22 @@ static void bf(uint8_t **o, float f) { uint32_t u; memcpy(&u, &f, 4), b32(o, u);
 /* The sky: N1 draws a flat picture (480 x 180, the horizon at its lower edge) behind everything. Here it goes round a
  * ball of sixteen sides as N2's (radius 100, from 10 below to 48.5 above, a top at 62.5), four times round, lit by itself;
  * the faces above and below are filled with colours by the renderer as for N2's balls (main.c, add_sky). */
+/* The skies of the TRACK PACK are 512 wide, the picture 480 of it and black to the right (the game's are 480): cut to 480 */
+static uint8_t *sky_picture(uint8_t *b, size_t *size)
+{
+    unsigned w, h, y, off;
+    if (!b || *size < 18 || b[2] != 2 || b[16] != 16 || b[1] || (w = rd16(b + 12)) != 512 || !(h = rd16(b + 14)))
+        return b;
+    off = 18u + b[0];
+    if ((size_t)off + (size_t)w * h * 2 > *size)
+        return b;
+    for (y = 0; y < h; y++)                              /* rows of 480, in place */
+        memmove(b + off + (size_t)y * 960, b + off + (size_t)y * 1024, 960);
+    b[12] = 480 & 0xff, b[13] = 480 >> 8;
+    *size = off + (size_t)h * 960;
+    return b;
+}
+
 static uint8_t *sky_ball(size_t *size)
 {
     enum { SIDES = 16, NV = 2 * SIDES + 2, NP = 3 * SIDES };
@@ -727,7 +776,7 @@ static uint8_t *surfaces(int s, size_t *size)            /* TXExtra: road as N2'
     int k, n = 0;
     for (k = 0; k < PAGES; k++)
         n += snprintf(b + n, sizeof b - (size_t)n, "N1ROAD_%d,80,0,0.4\r\n", k);
-    snprintf(b + n, sizeof b - (size_t)n, "%s,%s\r\n", g_scen[s].ground, s == 2 ? "0,10,3.0,0.1,0.45,0.001" : "0,3,2.0,0.15,0.7,0.3");
+    snprintf(b + n, sizeof b - (size_t)n, "%s,%s\r\n", g_scen[s].ground, g_scen[s].snow ? "0,10,3.0,0.1,0.45,0.001" : "0,3,2.0,0.15,0.7,0.3");
     return text(b, size);
 }
 
@@ -776,7 +825,7 @@ static int level_of(int s, const char *name, int *second, int *back)    /* N1Egy
     if (_strnicmp(name + 1, g_scen[s].dir + 1, n - 1) || (!*back && (*name | 32) != 'n') || (name[n] != '1' && name[n] != '2'))
         return 0;
     *second = name[n] == '2';
-    return 1;
+    return g_scen[s].rda[*second] != 0;
 }
 
 int n1_zones(const char *track, const char *level, int n, signed char *zone, int *land)
@@ -827,7 +876,7 @@ uint8_t *n1_file(const char *path, size_t *size)
     if (!_strnicmp(rest, "Textures\\", 9)) {
         if (!_stricmp(rest + 9, "back.TGA")) {           /* the sky ball's picture */
             snprintf(sub, sizeof sub, "BackDrops\\%s.tga", g_scen[s].sky);
-            return n1_load(sub, size);
+            return sky_picture(n1_load(sub, size), size);
         }
         if (!_strnicmp(rest + 9, "N1ROAD_", 7) && rest[16] >= '0' && rest[16] < '0' + PAGES && !_stricmp(rest + 17, ".TGA"))
             snprintf(sub, sizeof sub, "TXPAGES\\%s.tga", g_scen[s].page[rest[16] - '0']);
@@ -846,6 +895,8 @@ uint8_t *n1_file(const char *path, size_t *size)
         (dot = strchr(rest, '.')) != rest + n + 1)
         return NULL;
     second = rest[n] == '2', dot++;
+    if (!g_scen[s].rda[second])
+        return NULL;
     if (!_stricmp(dot, "LVL"))
         return level(s, second, back, size);
     if (!_stricmp(dot, "TXI"))
@@ -863,18 +914,21 @@ uint8_t *n1_file(const char *path, size_t *size)
     return NULL;
 }
 
+static int has_pack(void);
+
 int n1_picture(int i, char path[80], char src[80], int *text)
 {
     enum { EACH = 2 * PAGES + 2 };                       /* the pages, the land, the sky, the pages once more for the road */
     const scenario *c = &g_scen[i / EACH];
     int k = i % EACH;
     const char *name, *file;
-    if (i == 6 * EACH && n1_dir()[0]) {                  /* the sprite page of the ball bearings (main.c), once */
+    int scens = has_pack() ? SCENS : N1_PACK;
+    if (i == scens * EACH && n1_dir()[0]) {                  /* the sprite page of the ball bearings (main.c), once */
         snprintf(path, 80, "%s\\Textures\\sprites.TGA", g_scen[0].dir), snprintf(src, 80, "TXPAGES\\sprites.tga");
         *text = 0;
         return 1;
     }
-    if (i < 0 || i >= 6 * EACH || !n1_dir()[0])
+    if (i < 0 || i >= scens * EACH || !n1_dir()[0])
         return 0;
     if (k < PAGES)
         name = file = c->page[k];
@@ -893,12 +947,30 @@ int n1_picture(int i, char path[80], char src[80], int *text)
     return 1;
 }
 
+static int has_pack(void)                                /* the TRACK PACK of the German ALL IN ONE */
+{
+    static char seen[260];
+    static int has;
+    char p[300];
+    if (strcmp(seen, n1_dir())) {
+        snprintf(seen, sizeof seen, "%s", n1_dir());
+        snprintf(p, sizeof p, "%s\\Lvlmaps2\\test1.rda", seen);
+        has = seen[0] && GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
+    }
+    return has;
+}
+
 int n1_level(int i, char dir[24], char level[24], char title[64])
 {
-    static const char *const place[6] = {"Egypt", "Maya", "Arctic", "Chicago", "Cactus", "China"};
-    if (i < 0 || i >= 12 || !n1_dir()[0])
+    int s, k;
+    if (i < 0 || !n1_dir()[0])
         return 0;
-    snprintf(dir, 24, "%s", g_scen[i / 2].dir), snprintf(level, 24, "%s%d", g_scen[i / 2].dir, i % 2 + 1);
-    snprintf(title, 64, "N.I.C.E. 1: %s %s", place[i / 2], i % 2 ? "II" : "I");
-    return 1;
+    for (s = 0; s < SCENS && (s < N1_PACK || has_pack()); s++)
+        for (k = 0; k < 2; k++)
+            if (g_scen[s].rda[k] && !i--) {
+                snprintf(dir, 24, "%s", g_scen[s].dir), snprintf(level, 24, "%s%d", g_scen[s].dir, k + 1);
+                snprintf(title, 64, "N.I.C.E. 1: %s%s", g_scen[s].place, !g_scen[s].rda[1] ? "" : k ? " II" : " I");
+                return 1;
+            }
+    return 0;
 }
