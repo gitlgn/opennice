@@ -5,6 +5,8 @@
 #pragma once
 #include "data.h"
 void n1_set_dir(const char *dir);                        /* "" = look for the game of GOG.com */
+int n1_chosen(void);                                     /* the folder was set (settings file, menu, --set), not found */
+int n1_is_folder(const char *dir);                       /* a folder of N.I.C.E. 1 with its tracks */
 const char *n1_dir(void);                                /* "" = none found */
 int n1_is_track(const char *path);                       /* a path below one of the N1 track folders, or N1\sounds\<file> */
 uint8_t *n1_file(const char *path, size_t *size);        /* NULL = not there */

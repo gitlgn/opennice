@@ -3405,6 +3405,23 @@ static void ask_music(void)                              /* the player's own mus
     settings_save();
 }
 
+static void ask_n1(void)                                 /* the folder of N.I.C.E. 1, for its tracks and cars */
+{
+    char dir[MAX_PATH] = "";
+    BROWSEINFOA b = {0};
+    PIDLIST_ABSOLUTE id;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    b.hwndOwner = g_window, b.pszDisplayName = dir, b.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    b.lpszTitle = g_set.german ? "Ordner von N.I.C.E. 1 (\"Have a N.I.C.E. day!\", mit LvlMaps)" : "Folder of N.I.C.E. 1 (\"Have a N.I.C.E. day!\", with LvlMaps)";
+    if ((id = SHBrowseForFolderA(&b)) == NULL)
+        return;
+    if (SHGetPathFromIDListA(id, dir) && n1_is_folder(dir))
+        menu_n1_folder(dir), log_line("N.I.C.E. 1 folder: %s", dir);
+    else
+        MessageBoxA(g_window, g_set.german ? "Dort ist kein N.I.C.E. 1 (es fehlt LvlMaps\\test1.rda)." : "No N.I.C.E. 1 there (LvlMaps\\test1.rda is missing).", "opeNice2", MB_OK | MB_ICONINFORMATION);
+    CoTaskMemFree(id);
+}
+
 static int save_replay(void)
 {
     char path[300], level[24] = "";
@@ -3487,6 +3504,8 @@ static void act(int what)                                /* what a menu entry as
     case MENU_CAR: show_replay(standing_car(g_cars[g_set.car].dir, menu_paint(g_set.car, g_set.paint), start_point)); break;
     case MENU_SAVE: menu_saved(save_replay() ? 1 : -1); break;
     case MENU_MUSICDIR: ask_music(); break;
+    case MENU_N1DIR: ask_n1(); break;
+    case MENU_N1GOG: menu_n1_folder(""); break;
     case MENU_IMPORT:
         if (!ask_demo())
             break;                                       /* else as if switched on */

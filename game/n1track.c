@@ -45,9 +45,10 @@ static const float g_bright[32] = {.48f, .48f, .49f, .51f, .52f, .54f, .55f, .57
                                    .80f, .86f, .89f, .91f, .94f, .96f, .97f, .99f, 1.02f, 1.04f, 1.05f, 1.06f, 1.09f, 1.11f, 1.14f, 1.16f};
 
 static char g_dir[260];
-static int g_looked;
+static int g_looked, g_chosen;
 
-void n1_set_dir(const char *dir) { snprintf(g_dir, sizeof g_dir, "%s", dir ? dir : ""), g_looked = 0; }
+void n1_set_dir(const char *dir) { snprintf(g_dir, sizeof g_dir, "%s", dir ? dir : ""), g_looked = 0, g_chosen = g_dir[0] != 0; }
+int n1_chosen(void) { return g_chosen; }
 
 static int has_tracks(const char *dir)
 {
@@ -55,6 +56,8 @@ static int has_tracks(const char *dir)
     snprintf(p, sizeof p, "%s\\LvlMaps\\test1.rda", dir);
     return GetFileAttributesA(p) != INVALID_FILE_ATTRIBUTES;
 }
+
+int n1_is_folder(const char *dir) { return dir && dir[0] && has_tracks(dir); }
 
 const char *n1_dir(void)
 {
@@ -244,13 +247,50 @@ static void middle(const source *t, const cell *c, const uint8_t *f, float *x, f
     (void)t;
 }
 
+static int steep(const source *t, int a);
+
+static float side(float px, float pz, float qx, float qz, float x, float z) { return (qx - px) * (z - pz) - (qz - pz) * (x - px); }
+
+/* A see-through face (colour-keyed, not road) that hangs across the road at the height of the cars: the lower part of an
+ * arch's banner on test10 of the TRACK PACK. Seen from one side the engine stops the cars there (they stood still before
+ * it on the reversed twin); in N.I.C.E. 1 they drive through. Not in a loop (a steep segment near), where the road's
+ * line seen from above says nothing. */
+static int curtain(const source *t, const cell *c, const uint8_t *f, int a)
+{
+    int n = (int)rd16(f), i, j, k, bi = 0, bj = 0;
+    float best = -1, lo = 1e9f, hi = -1e9f, p[12][3];
+    if ((rd32(f + 4) & 0xa000) != 0x2000 || n > 12)
+        return 0;
+    for (k = -10; k <= 10; k++)
+        if (steep(t, a + k))
+            return 0;
+    for (i = 0; i < n; i++) {
+        const uint8_t *q = c->mesh + 24 + 12 * (size_t)rd16(f + 20 + 8 * (size_t)i);
+        p[i][0] = rdf(q) + (float)c->cx * CELL, p[i][1] = rdf(q + 4), p[i][2] = rdf(q + 8) + (float)c->cz * CELL;
+        lo = fminf(lo, p[i][1]), hi = fmaxf(hi, p[i][1]);
+    }
+    for (i = 0; i < n; i++)                              /* its line seen from above: the two corners farthest apart */
+        for (j = i + 1; j < n; j++) {
+            float dx = p[j][0] - p[i][0], dz = p[j][2] - p[i][2];
+            if (dx * dx + dz * dz > best)
+                best = dx * dx + dz * dz, bi = i, bj = j;
+        }
+    for (k = -2; k < 2; k++) {                           /* across the road's centre line near its point (or up to it) */
+        float ax = n1c(t, a + k, 0), az = n1c(t, a + k, 2), bx = n1c(t, a + k + 1, 0), bz = n1c(t, a + k + 1, 2), y = n1c(t, a + k, 1);
+        if (side(p[bi][0], p[bi][2], p[bj][0], p[bj][2], ax, az) * side(p[bi][0], p[bi][2], p[bj][0], p[bj][2], bx, bz) < 0 &&
+            side(ax, az, bx, bz, p[bi][0], p[bi][2]) * side(ax, az, bx, bz, p[bj][0], p[bj][2]) <= 0 && lo < y + 400 && hi > y)
+            return 1;
+    }
+    return 0;
+}
+
 static int face_point(const source *t, const cell *c, const uint8_t *f)  /* its N1 point; -1: no car can reach it (REACH) */
 {
     float x, y, z, d2;
     int a;
     middle(t, c, f, &x, &y, &z);
     a = nearest(t, 0, t->nroad - 1, x, y, z, &d2);
-    return d2 < (float)REACH * REACH ? a : -1;
+    return d2 < (float)REACH * REACH && !curtain(t, c, f, a) ? a : -1;
 }
 
 static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->paved), free(t->idl), memset(t, 0, sizeof *t); }

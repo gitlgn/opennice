@@ -99,6 +99,8 @@ void settings_load(const char *file)
             snprintf(g_game_dir, sizeof g_game_dir, "%s", v);
         if (!strcmp(line, "musicdir"))
             snprintf(g_music_dir, sizeof g_music_dir, "%s", v);
+        if (!strcmp(line, "nice1dir"))                   /* chosen in the menu; else the GOG installation (n1track.c) */
+            n1_set_dir(v);
         settings_put(line, atoi(v));
     }
     fclose(f);
@@ -118,6 +120,8 @@ void settings_save(void)
         fprintf(f, "game=%s\n", g_game_dir);
     if (g_music_dir[0])
         fprintf(f, "musicdir=%s\n", g_music_dir);
+    if (n1_chosen())
+        fprintf(f, "nice1dir=%s\n", n1_dir());
     for (i = 0; i < NSETTING; i++)
         fprintf(f, "%s=%d\n", setting[i].name, *setting[i].value);
     bind_save(f);
@@ -257,6 +261,8 @@ static const float white[3] = {1, 1, 1}, orange[3] = {1, 0.75f, 0}, cyan[3] = {0
 /* ---- lists ---- */
 static int by_title(const void *a, const void *b) { return _stricmp(((const menu_car *)a)->title, ((const menu_car *)b)->title); }
 
+static void add_n1_levels(void);
+
 static void find_levels(void)                            /* Strecken.txt: #folder, then level,title */
 {
     size_t n;
@@ -288,14 +294,36 @@ static void find_levels(void)                            /* Strecken.txt: #folde
         }
         free(t);
     }
-    for (n = 0; g_nlevels && (int)n < N1_LEVELS; n++) {        /* the tracks of N.I.C.E. 1, when its folder is there (n1track.c) */
+    add_n1_levels();
+}
+
+static void add_n1_levels(void)                          /* the tracks of N.I.C.E. 1, when its folder is there (n1track.c) */
+{
+    int n;
+    for (n = 0; g_nlevels && n < N1_LEVELS; n++) {
         menu_level *l = realloc(g_levels, sizeof *l * (size_t)(g_nlevels + 1));
         if (!l)
             break;
         g_levels = l;
-        if (n1_level((int)n, l[g_nlevels].dir, l[g_nlevels].level, l[g_nlevels].title))
+        if (n1_level(n, l[g_nlevels].dir, l[g_nlevels].level, l[g_nlevels].title))
             g_nlevels++, g_nhidden++;
     }
+}
+
+void menu_n1_folder(const char *dir)                     /* "" = the GOG installation; the lists of tracks and cars anew */
+{
+    char was[24] = "";
+    int i;
+    if (g_set.track < g_nlevels)
+        snprintf(was, sizeof was, "%s", g_levels[g_set.track].level);
+    n1_set_dir(dir);
+    while (g_nlevels && !_strnicmp(g_levels[g_nlevels - 1].dir, "N1", 2))      /* they are the last ones */
+        g_nlevels--, g_nhidden--;
+    add_n1_levels();
+    for (g_set.track = i = 0; i < g_nlevels; i++)
+        g_set.track = !_stricmp(g_levels[i].level, was) ? i : g_set.track;
+    menu_cars();
+    settings_save();
 }
 
 static int add_car(const char *dir)
@@ -1775,6 +1803,30 @@ static void bind_rows(int pad)
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
 }
 
+static void n1_rows(void)                                /* the folder of N.I.C.E. 1: its tracks (and cars) */
+{
+    static char about[160];
+    int n, i;
+    char d[24], l[24], t[64];
+    for (n = i = 0; i < N1_LEVELS; i++)
+        n += n1_level(i, d, l, t);
+    if (n1_dir()[0])
+        snprintf(about, sizeof about, T("%s: %d tracks; Enter chooses another folder", "%s: %d Strecken; Enter w\xe4hlt einen anderen Ordner"), n1_dir(), n);
+    else
+        snprintf(about, sizeof about, "%s", T("Not found. Enter chooses the folder of your N.I.C.E. 1 (\"Have a N.I.C.E. day!\")",
+                                              "Nicht gefunden. Enter w\xe4hlt den Ordner deines N.I.C.E. 1 (\"Have a N.I.C.E. day!\")"));
+    go(T("N.I.C.E. 1 folder", "N.I.C.E.-1-Ordner"), GO_DO + MENU_N1DIR, about);
+    {
+        const char *name = n1_dir(), *s;
+        for (s = name; *s; s++)
+            if ((*s == '\\' || *s == '/') && s[1])
+                name = s + 1;
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s", n1_dir()[0] ? name : T("none", "keiner"));
+    }
+    if (n1_chosen())
+        go(T("N.I.C.E. 1 from GOG", "N.I.C.E. 1 von GOG"), GO_DO + MENU_N1GOG, T("Back to the installation of GOG.com (the one installed last)", "Zur\xfc" "ck zur Installation von GOG.com (die zuletzt installierte)"));
+}
+
 static int g_title_on[96];                               /* the switches of the music screen, written back in change() */
 static void music_rows(void)
 {
@@ -1963,6 +2015,7 @@ static void build(void)
             onoff(T("Demo cars of 1998", "Demo-Autos 1998"), &g_set.demo, MENU_CARS, T("Two more cars, and the original names and looks of 19 others", "Zwei weitere Autos, dazu Originalnamen und -aussehen von 19 anderen"));
         else
             go(T("Add demo cars of 1998", "Demo-Autos 1998 laden"), GO_DO + MENU_IMPORT, T("From your own copy of the demo disc: ISO, ZIP or DATA1.CAB", "Aus deiner eigenen Demo-CD: ISO, ZIP oder DATA1.CAB"));
+        n1_rows();
         onoff(T("Full screen", "Vollbild"), &g_set.full, MENU_PICTURE, T("Also F11 at any time", "Auch jederzeit mit F11"));
         snprintf(value(T("Shadows", "Schatten"), &g_set.shadows, 0, 2, 1, MENU_PICTURE, T("Trees, houses and cars shade the road; at night in the headlights", "B\xe4ume, H\xe4user und Autos werfen Schatten; nachts im Scheinwerferlicht"))->shown,
                  64, "%s", g_set.shadows > 1 ? T("fine", "fein") : g_set.shadows ? T("normal", "normal") : T("as in 1998", "wie 1998"));

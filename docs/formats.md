@@ -740,7 +740,13 @@ to the right (the game's are 480 wide). New in the tracks:
   have no road faces (`0x8020`) nearest to them; one to four gaps on 10 of 13 tracks, none on test3, test4, test10;
 * raised roads at 1024 to 4096 above the ground, a slow spiral climb to 6145 (test6, test10), loops on raised road (test8,
   test10, top 12291);
-* face flags 9 and 16 (test3, test9) and point flag `0x4021` (test10), not decoded.
+* face flags without `0x20`: 9 (triangles, the second word an RGB 565 grey) and 16 (quads, second word 2..6), small
+  upright faces on test3 and test9 (27 and 3), flat-coloured like every untextured face; and `0x4021` (= the walls'
+  `0x4020` with bit `0x1`) on 1604 upright faces of test10 (4 also on the game's test1). The road points carry the same
+  flags 1..13 as the game's twelve; nothing new there. `niceaio.exe` tests face flags only as bytes `+5 & 0x01`, `0x08`
+  and `0x20` (bits `0x100`, `0x800`, `0x2000`) in its draw code; no test of bits `0x01`, `0x08` or `0x10` was found (all
+  `test`/`and` on `[reg + 4..7]` searched, 2026-12-17), so they look like leftovers of the editor (in N.I.C.E. 2 bit `0x01`
+  is the editor's and cleared on load). They change neither driving nor the computer drivers: nothing to port.
 
 ### `.rda` track
 
@@ -780,7 +786,7 @@ face[nFaces]    u16 corners (3..12), u16 ? (0 in most cars, varies in others), u
 
 u and v are in 1/16 pixel of the page. The flags share their bits with N.I.C.E. 2's faces: `0x20` textured, `0x2000`
 colour-keyed (holes); `0x8000` marks the road a car drives on
-(up-facing faces of page 0, and of page 4 in tunnels); `0x4000` appears on page 0 and is not decoded. In tracks, `(flags >> 16) & 0xff` = 0..6
+(up-facing faces of page 0, and of page 4 in tunnels); `0x4000` appears on page 0 on upright faces (walls) and is not decoded. In tracks, `(flags >> 16) & 0xff` = 0..6
 picks the page: entry 8 + page of the scenario's list of pages in the exe (the v values of each page index stay below the
 page's height: shown by `game/n1track.c`, signs read the right way). The second word is a colour in RGB 565 on faces
 without texture, and a light step 7..30 on textured ones (the 8 bit renderer takes row 4 x step of the scenario's `.IPL`;
@@ -893,6 +899,14 @@ Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of 
   putting back of this help the player sees N1's picture "Let's try again! Get back on the track!!!!!" for 3.5 s, cut out
   of the player's `Div\monitor.tga` (x 67, y 649, 475 x 84, black clear; at 83, 70 of N1's 640 x 480). N1's other two
   reasons are N2's own business here. 24 tracks with four computer cars, 300 s: no car put back for the way.
+* a computer driver that gets no farther for 15 s (not finished, not a wreck) is put 8 road points (some 270 units) past
+  its farthest point, on the road, at rest (`N1_STUCK`, `N1_PAST`; 2026-12-17: about one car in 70 had stood for a minute
+  or more, rolling up and down the edge of a curved climb on Switzerland II; put back behind, it stuck there again).
+* see-through faces (`0x2000`, not road) that hang across the road's centre line at the height of the cars (lower end less
+  than 400 N1 units above the road, upper end above it; not within 10 points of a loop) go with the far faces, which no
+  car hits (`curtain` in `n1track.c`): the engine stops a car at the front of any face in its road point's lists, and the
+  lower part of the arch's banner on test10 stopped every car on the reversed twin. All 25 tracks: only test10's two
+  arches (points 23 and 350) have such faces.
 Two things of package 2 had to change for it: in a loop the right side is now carried along from point to point (before
 it was computed level from the direction, which turned sideways where a loop leans 0.1 to the side near the vertical);
 and faces and vertices now take the N1 point nearest in space, not on the map (on the map the road after a loop was

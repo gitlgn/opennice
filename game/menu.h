@@ -55,7 +55,8 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
        MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES,
-       MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE, MENU_REMOVE, MENU_MUSICDIR /* choose the own folder */ };
+       MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE, MENU_REMOVE, MENU_MUSICDIR /* choose the own folder */,
+       MENU_N1DIR /* choose the folder of N.I.C.E. 1 */, MENU_N1GOG /* back to its GOG installation */ };
 int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */
 void menu_dealer(void);
 extern int g_death;                                      /* death match */
@@ -71,6 +72,7 @@ int  menu_laps(void);
 
 int  menu_init(const char *game_dir);                    /* lists, pictures, fonts; after draw_init */
 void menu_cars(void);                                    /* reads the list of cars again */
+void menu_n1_folder(const char *dir);                    /* another folder of N.I.C.E. 1 ("" = GOG): tracks, cars, saved */
 int  menu_paints(int car);                               /* how many paints in the chosen look, and one of them */
 int  menu_paint(int car, int paint);                     /* as n2d_driver wants it */
 int  menu_car_index(const char *dir);                     /* -1 = not there */
