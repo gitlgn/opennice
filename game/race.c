@@ -621,6 +621,8 @@ static int guard(EXCEPTION_POINTERS *e)
 #define N1_LIFT 0.55f
 #define N1_AT(c) (N2_OWN + 0xe00 + 16 * (uint32_t)(c))   /* per car: farthest road point, time of the picture, last road point,
                                                             seconds without getting farther */
+#define N1_MARK(c) (N2_OWN + 0xe80 + 4 * (uint32_t)(c))  /* per car: the farthest road point when its clock (N1_AT + 12) began */
+#define N1_ON 10                                         /* so many road points farther: getting on, the clock begins anew */
 #define N1_PAST 8                                        /* where to: so many road points (some 270 units) farther */
 #define N1_STUCK 15.0f                                   /* a computer driver no farther for so long: put back (N1 resets a car
                                                             off the road after 0.5 s; this only catches what the rest misses) */
@@ -645,7 +647,8 @@ static void n1_ready(const char *track, const char *level, int cars, int plain)
         }
         log_line("N.I.C.E. 1 track: %d road points over jumps, %d in loops", jump, loop);
         for (i = 0; i < RACE_CARS; i++)
-            n2_put_u32(N1_AT(i), 0xffffffffu), n2_put_f32(N1_AT(i) + 4, 0), n2_put_u32(N1_AT(i) + 8, 0xffffffffu), n2_put_f32(N1_AT(i) + 12, 0);
+            n2_put_u32(N1_AT(i), 0xffffffffu), n2_put_f32(N1_AT(i) + 4, 0), n2_put_u32(N1_AT(i) + 8, 0xffffffffu), n2_put_f32(N1_AT(i) + 12, 0),
+                n2_put_u32(N1_MARK(i), 0xffffffffu);
     }
 }
 
@@ -729,7 +732,7 @@ static void n1_help(float dt)
     uint32_t c, road = n2_u32(ROAD_BASE);
     for (c = 0; c < (uint32_t)g_n1cars && c < RACE_CARS; c++) {
         uint32_t car = CARS + CAR_SIZE * c, p;
-        int seg = n2_i32(car + 4 * 0x3b), ground = (n2_u32(car + 4 * FLAGS) & 0xf) != 0, top = n2_i32(N1_AT(c)), last, was,
+        int seg = n2_i32(car + 4 * 0x3b), ground = (n2_u32(car + 4 * FLAGS) & 0xf) != 0, top = n2_i32(N1_AT(c)), last,
             computer = n2_u32(N2_TOGETHER) ? !(n2_u32(N2_PEOPLE) >> c & 1) : c || n2_u32(0x4d8338);
         float still;
         float left = (float)n2_f32(N1_AT(c) + 4);
@@ -740,7 +743,6 @@ static void n1_help(float dt)
         last = n2_i32(N1_AT(c) + 8), n2_put_u32(N1_AT(c) + 8, (uint32_t)seg);
         if (last >= 0 && (seg - last + g_nzone) % g_nzone > N1_LEAP && (last - seg + g_nzone) % g_nzone > N1_LEAP)
             top = -1;                                    /* put elsewhere at once (the engine's own putting back): from there on */
-        was = top;
         if (top < 0 || top >= g_nzone || (seg - top + g_nzone) % g_nzone < g_nzone / 2)
             n2_put_u32(N1_AT(c), (uint32_t)seg), top = seg;     /* forward: the farthest point */
         else if ((top - seg + g_nzone) % g_nzone > N1_BACK) {   /* too far against the way: back where it was */
@@ -750,12 +752,18 @@ static void n1_help(float dt)
             n1_back(car, to);
             continue;
         }
-        still = top != was ? 0 : (float)n2_f32(N1_AT(c) + 12) + dt;
+        {                                                /* getting on: N1_ON points past the mark (a car put back
+                                                            and falling again a little farther does not count) */
+            int mark = n2_i32(N1_MARK(c)), on = (top - mark + g_nzone) % g_nzone;
+            still = (float)n2_f32(N1_AT(c) + 12) + dt;
+            if (mark < 0 || mark >= g_nzone || (on >= N1_ON && on < g_nzone - 2 * N1_ON))      /* or put far back */
+                n2_put_u32(N1_MARK(c), (uint32_t)top), still = 0;
+        }
         if (computer && !(n2_u32(car + 4 * FLAGS) & 0x21000) && still > N1_STUCK) {     /* not finished, not a wreck: */
             int to = (top + N1_PAST) % g_nzone;          /* past the place (back there it stuck again, on a climb) */
             while (g_zone[to] && to != top)              /* not in a jump's gap or a loop */
                 to = (to + 1) % g_nzone;
-            n1_back(car, to), n2_put_f32(N1_AT(c) + 12, 0);
+            n1_back(car, to), n2_put_f32(N1_AT(c) + 12, 0), n2_put_u32(N1_MARK(c), (uint32_t)to);
             continue;
         }
         n2_put_f32(N1_AT(c) + 12, still);
