@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include "race.h"
 #include "cheat.h"
+#include "n1car.h"
 #include "log.h"
 #include "audio.h"
 #include "n1track.h"
@@ -498,6 +499,9 @@ static int load_cars(const char *dir, const race_options *o)
         for (i = 0; i < 2 && n < 256; i++)
             if ((name[n] = _strdup(i ? "vw" : "ford")) != NULL)
                 n++;
+    for (i = 0; i < n1_cars() && n < 256; i++)           /* the cars of N.I.C.E. 1 (n1car.c) */
+        if ((name[n] = _strdup(n1_car(i))) != NULL)
+            n++;
     qsort(name, (size_t)n, sizeof *name, by_name);
     got = n2_load_car_types((const char *const *)name, n);
     for (i = 0; i < n; i++)

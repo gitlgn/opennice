@@ -54,11 +54,12 @@ typedef struct {
     char dir[32], wheel_mesh[33], title[48];
     float track_front, track_rear, z_front, z_rear, radius, wheel_y;
     float lights[6];                     /* #LITS: tail lights x, y, z, headlights x, y, z (both sides) */
-    int npaints; n2d_name paint[16];
+    int npaints; n2d_name paint[32];     /* N2's cars have 8 (the engine keeps 10), N.I.C.E. 1's up to 24 */
     int klass;                           /* the original races cars of one class against each other */
 } n2d_car;
 int n2d_car_load(const char *code, n2d_car *out);
-/* many cars had other names and paints in the demo; a driver's paint from OLD_PAINT on means that look */
+/* many cars had other names and paints in the demo; a driver's paint from OLD_PAINT on means that look (only cars
+ * that have one: they have 8 paints; for the others, such as N.I.C.E. 1's, every number is a paint of their own) */
 enum { OLD_PAINT = 16 };
 const char *n2d_old_car(const char *code);               /* the demo's folder of this car or NULL */
 

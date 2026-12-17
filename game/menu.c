@@ -26,6 +26,7 @@
 #include "music.h"
 #include "cheat.h"
 #include "n1track.h"
+#include "n1car.h"
 
 menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1};
 int g_event, g_hunt, g_death;
@@ -339,7 +340,7 @@ static int add_car(const char *dir)
     memset(c, 0, sizeof *c);
     snprintf(c->dir, sizeof c->dir, "%s", dir);
     snprintf(c->title, sizeof c->title, "%s", info.title[0] ? info.title : dir);
-    c->paints = info.npaints < 8 ? info.npaints : 8, c->klass = info.klass;
+    c->paints = info.npaints, c->klass = info.klass;     /* all: 8 for N2's cars, up to 24 for N.I.C.E. 1's */
     if (old && n2d_car_load(old, &info))
         c->old_paints = info.npaints, snprintf(c->old_title, sizeof c->old_title, "%s", info.title);
     return 1;
@@ -350,7 +351,7 @@ static void find_cars(void)
     char pat[300];
     struct _finddata_t f;
     intptr_t h;
-    int n;
+    int n, i;
     snprintf(pat, sizeof pat, "%s\\Autos\\*", g_game_dir);
     if ((h = _findfirst(pat, &f)) == -1)
         return;
@@ -362,6 +363,10 @@ static void find_cars(void)
     if (g_set.demo && n2d_extra()[0])
         for (n = g_ncars, add_car("ford"), add_car("vw"); n < g_ncars; n++)
             g_cars[n].demo = 1;
+    for (n = g_ncars, i = 0; i < n1_cars(); i++)         /* the cars of N.I.C.E. 1 (n1car.c): like the demo's, not in career or arcade */
+        add_car(n1_car(i));
+    for (; n < g_ncars; n++)
+        g_cars[n].demo = 1;
     qsort(g_cars, (size_t)g_ncars, sizeof *g_cars, by_title);
 }
 
