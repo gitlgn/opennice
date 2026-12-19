@@ -69,6 +69,8 @@ Bedienung
 ---------
 Menues: Pfeiltasten, Enter = weiter, Esc = zurueck; Gamepad und Maus gehen auch.
 Tasten und Gamepad im Rennen: Einstellungen > Steuerung (frei belegbar).
+Gamepad: Xbox-Controller und andere, die sich so melden (XInput). Lenkraeder, Joysticks und
+PlayStation-Controller werden nicht direkt unterstuetzt.
 Im Rennen wie im Original: F1 Kamera, F2 Karte, F3 Spiegel, F4 Namen, F7 Kurvenpfeile,
 F8 Anzeigen, F12 Abstimmung (Training), Esc Pause.
 F6 im Rennen setzt eine Marke ins Log, wenn dir etwas seltsam vorkommt.

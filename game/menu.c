@@ -231,14 +231,20 @@ static float text_width(const face *f, const char *s, float size)
     return w;
 }
 
+static int g_edge;                                       /* text with a dark edge all around, for the displays in the race */
+
 static void text_at(const face *f, float x, float y, float size, const char *s, const float *rgb, float a)
 {
+    static const float around[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-0.7f, -0.7f}, {0.7f, -0.7f}, {-0.7f, 0.7f}, {0.7f, 0.7f}};
+    const float thick = size > 60 ? 3 : 1.6f;
+    const int passes = g_edge ? 9 : 2;
     static const int corner[6] = {0, 1, 2, 0, 2, 3};
     draw_vertex v[6 * 160];
     int pass, i, n;
-    for (pass = 0; pass < 2; pass++) {                   /* shadow, then the text */
+    for (pass = 0; pass < passes; pass++) {              /* shadow or edge, then the text */
+        const int last = pass == passes - 1;
         const char *p = s;
-        float at = x + (pass ? 0 : size * 0.05f), top = y + (pass ? 0 : size * 0.06f);
+        float at = x + (last ? 0 : g_edge ? around[pass][0] * thick : size * 0.05f), top = y + (last ? 0 : g_edge ? around[pass][1] * thick : size * 0.06f);
         memset(v, 0, sizeof v);
         for (n = 0; *p && n < 6 * 160; p++) {
             int c = (uint8_t)*p;
@@ -247,9 +253,9 @@ static void text_at(const face *f, float x, float y, float size, const char *s, 
                 v[n].pos[0] = (at + (f->lead[c] + (r ? f->w[c] : 0)) * size) * 2 / g_wide - 1;
                 v[n].pos[1] = 1 - (top + (d ? size : 0)) / 360;
                 v[n].uv[0] = f->u[c][r ? 2 : 0], v[n].uv[1] = f->u[c][d ? 3 : 1];
-                if (pass)
+                if (last)
                     memcpy(v[n].color, rgb, 12);
-                v[n].a = pass ? a : a * 0.8f;
+                v[n].a = last ? a : g_edge ? a * 0.6f : a * 0.8f;
             }
             at += f->adv[c] * size;
         }
@@ -698,7 +704,7 @@ static void paint_row(void)
 static void car_rows(void)
 {
     if (g_nlevels)
-        snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64,
+        snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, "")->shown, 64,
                  "%s", g_levels[g_set.track].title);
     direction(&g_set.reverse, MENU_TRACK, 3, 1);
     if (g_ncars) {
@@ -767,7 +773,7 @@ static void arcade_rows(void)
     char name[64];
     int open[3], n;
     menu_arcade();
-    start(T("Start race", "Rennen starten"), GO_DO + MENU_ARCRACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
+    start(T("Start race", "Rennen starten"), GO_DO + MENU_ARCRACE, "", "");
     n = arcade_open(open);
     snprintf(label[0], sizeof label[0], T("Race %d of %d", "Rennen %d von %d"), g_arc.next + 1, g_arc.nplan);
     snprintf(value(label[0], &g_pick, 0, n - 1, 1, MENU_TRACK, T("You may choose among the next three races", "Du darfst unter den n\xe4" "chsten drei Rennen w\xe4hlen"))->shown, 64, "%.40s, %s", g_levels[g_set.track].title,
@@ -791,7 +797,7 @@ static void sign_rows(void)
 {
     if (!g_arc.name[0])
         snprintf(g_arc.name, sizeof g_arc.name, "%s", T("Player", "Spieler"));
-    snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("Just type; it goes into the Hall of Fame", "Einfach tippen; er kommt in die Hall of Fame"))->shown, 64, "%s%s", g_blank ? "" : g_arc.name, g_at == 0 ? "_" : "");
+    snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("For the Hall of Fame", "F\xfcr die Hall of Fame"))->shown, 64, "%s%s", g_blank ? "" : g_arc.name, g_at == 0 ? "_" : "");
     snprintf(value(T("Races in a level", "Rennen pro Level"), &g_new_per, 3, 24, 1, 0, T("There are four levels", "Es gibt vier Level"))->shown, 64, T("%d  (%d altogether)", "%d  (insgesamt %d)"), g_new_per, 4 * g_new_per);
     go(T("Start the game", "Spiel starten"), GO_DO + MENU_ARCNEW, g_arc.on ? T("This ends the running game", "Damit endet das laufende Spiel") : T("Eight drivers, the same ones in every race", "Acht Fahrer, in jedem Rennen dieselben"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -1057,7 +1063,7 @@ static void career_rows(void)
             go(T("Special race", "Sonderrennen"), SCREEN_HUNT, T("Fox hunting with your own car; no points, only money", "Fuchsjagd mit deinem eigenen Auto; keine Punkte, nur Geld"));
         else if (career_death())
             go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, career_weapon_car() ? T("With your weapon car; the last one who still drives wins. No points, only money", "Mit deinem Waffen-Auto; es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld")
-               : T("With a lent, armed car (or your own of class 9 from the dealer); the last one who still drives wins. No points, only money", "Mit einem bewaffneten Leihwagen (oder einem eigenen der Klasse 9 vom Autohaus); es gewinnt, wer als Letzter noch f\xe4hrt. Keine Punkte, nur Geld"));
+               : T("With a lent, armed car; the last one who still drives wins. Only money, no points", "Mit einem bewaffneten Leihwagen; es gewinnt, wer als Letzter noch f\xe4hrt. Nur Geld, keine Punkte"));
         else
             go(T("Special race", "Sonderrennen"), GO_DO + MENU_SPECIAL, T("With a car that is lent to you; no points, only money. Drive it or leave it", "Mit einem Leihwagen; keine Punkte, nur Geld. Fahren oder einfach liegen lassen"));
         snprintf(g_row[g_nrow - 1].shown, 64, T("%.30s,  %s $", "%.30s,  %s $"), text, career_money(a, k));
@@ -1124,7 +1130,7 @@ static void shop_rows(void)
     if (m->nitro)
         info("Nitro", T("built in", "eingebaut"));
     else {
-        go("Nitro", DO_NITRO, T("Three times the power while the key is held; the opponents have it then, too", "Dreifache Kraft, solange die Taste gehalten wird; die Gegner haben es dann auch"));
+        go("Nitro", DO_NITRO, T("Three times the power; the opponents have it then, too", "Dreifache Kraft; die Gegner haben es dann auch"));
         snprintf(g_row[g_nrow - 1].shown, 64, "%s $", career_money(a, career_nitro_cost(m)));
     }
     go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres", "Fahrwerk, Getriebe und Reifen"));
@@ -1150,7 +1156,7 @@ static void pick_rows(void)                              /* own: the eight weapo
         }
         was[k] = *a;
         snprintf(label[k], sizeof label[k], T("Weapon %d", "Waffe %d"), k + 1);
-        snprintf(value(label[k], a, 0, 22, 1, MENU_LIST, T("Left and right: the next one; it comes fully loaded", "Links und rechts: die n\xe4" "chste; sie kommt voll geladen"))->shown, 64, "%.40s",
+        snprintf(value(label[k], a, 0, 22, 1, MENU_LIST, T("Comes fully loaded", "Kommt voll geladen"))->shown, 64, "%.40s",
                  *a && career_goods(*a - 1, &t) ? t.name : "-");
     }
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -1168,7 +1174,7 @@ static void arms_rows(void)                               /* no sale of weapons:
     for (i = 0; i < 8; i++) {
         int it = g_car_game.set[g_edit_set][i];
         snprintf(slot[i], sizeof slot[i], T("Place %d", "Platz %d"), i + 1);
-        go(slot[i], DO_SLOT + i, n ? T("Enter: the next weapon you have, then empty", "Enter: die n\xe4" "chste Waffe, die du hast, dann leer") : T("Buy weapons first", "Erst Waffen kaufen"));
+        go(slot[i], DO_SLOT + i, n ? T("Swaps the weapon in this place", "Wechselt die Waffe auf diesem Platz") : T("Buy weapons first", "Erst Waffen kaufen"));
         if (it && career_goods(it - 1, &t))
             snprintf(g_row[g_nrow - 1].shown, 64, "%.30s  %d", t.name, g_car_game.item[it - 1] - 1);
         else
@@ -1180,7 +1186,7 @@ static void arms_rows(void)                               /* no sale of weapons:
         has = g_car_game.item[i], cost = career_load_cost(i);
         snprintf(name[i], sizeof name[i], "%.22s", strlen(t.name) > 19 && strrchr(t.name, ' ') ? strrchr(t.name, ' ') + 1 : t.name);
         if (!has) {
-            snprintf(help[i], sizeof help[i], T("Comes with %d shots; a new one costs %s $. It goes into a free place of the set for the races", "Kommt mit %d Ladungen; eine neue kostet %s $. Sie kommt auf einen freien Platz des Sets f\xfcr die Rennen"), t.full, career_money(a, t.ammo));
+            snprintf(help[i], sizeof help[i], T("Comes with %d shots; a new one costs %s $", "Kommt mit %d Ladungen; eine neue kostet %s $"), t.full, career_money(a, t.ammo));
             go(name[i], DO_ITEM + i, help[i]);
             snprintf(g_row[g_nrow - 1].shown, 64, T("buy: %s $", "kaufen: %s $"), career_money(a, t.price));
         } else if (has <= t.full) {
@@ -1306,7 +1312,7 @@ static void season_rows(void)
                 snprintf(label[i - 1], sizeof label[i - 1], "%d.  %s", i, k ? c->name[k][0] && c->name[k][0] != '-' ? c->name[k] : T("Driver", "Fahrer") : T("You", "Du"));
                 g_talk[g_nrow] = career_who(k);
                 if (k && career_who(k) >= 0)
-                    go(label[i - 1], DO_TALK, T("Enter: Eddi tells you about this driver", "Enter: Eddi erz\xe4hlt dir etwas \xfc" "ber diesen Fahrer"));
+                    go(label[i - 1], DO_TALK, T("Eddi tells you about this driver", "Eddi erz\xe4hlt dir etwas \xfc" "ber diesen Fahrer"));
                 else
                     info(label[i - 1], "");
                 snprintf(g_row[g_nrow - 1].shown, 64, c->out[k] ? T("out, %d points   %.30s", "raus, %d Punkte   %.30s") : T("%d points   %.40s", "%d Punkte   %.40s"), c->points[k], k && at >= 0 ? g_cars[at].title : "");
@@ -1420,7 +1426,7 @@ static void series_rows(void)
         return;
     }
     start(T("Start race", "Rennen starten"), GO_DO + MENU_SERIES, T("With your own car against the drivers of your championship", "Mit deinem Auto gegen die Fahrer deiner Meisterschaft"), "");
-    snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, T("Left and right change the track", "Links und rechts wechseln die Strecke"))->shown, 64, "%s", g_levels[g_set.track].title);
+    snprintf(value(T("Track", "Strecke"), &g_set.track, 0, g_nlevels - 1, 1, MENU_TRACK, "")->shown, 64, "%s", g_levels[g_set.track].title);
     direction(&g_set.reverse, MENU_TRACK, 3, 1);
     weather();
     distance();
@@ -1553,8 +1559,8 @@ static void lan_screen(void)
     int i, n = lan_games(found, 8);
     static char label[8][40], text[96];
     go(T("Open a game", "Spiel er\xf6" "ffnen"), GO_DO + MENU_LANOPEN, T("The others in your network see it at once", "Die anderen in deinem Netzwerk sehen es sofort"));
-    snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("Just type; the others see it", "Einfach tippen; die anderen sehen ihn"))->shown, 64, "%s%s", g_at != 1 ? menu_lan_name() : g_blank ? "" : g_arc.name, g_at == 1 ? "_" : "");
-    snprintf(add(ROW_TEXT, T("Password", "Passwort"), T("For the game you open or join; empty = open for everybody in the network", "F\xfcr das Spiel, das du er\xf6" "ffnest oder dem du beitrittst; leer = offen f\xfcr alle im Netzwerk"))->shown, 64, "%s%s",
+    snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("The others see this name", "Diesen Namen sehen die anderen"))->shown, 64, "%s%s", g_at != 1 ? menu_lan_name() : g_blank ? "" : g_arc.name, g_at == 1 ? "_" : "");
+    snprintf(add(ROW_TEXT, T("Password", "Passwort"), T("Empty = open for everybody in the network", "Leer = offen f\xfcr alle im Netzwerk"))->shown, 64, "%s%s",
              g_word[0] || g_at == 2 ? g_word : T("none", "keines"), g_at == 2 ? "_" : ""), g_row[g_nrow - 1].does = 1;
     if (g_lan.bad)
         add(ROW_INFO, side(g_lan.bad, text, sizeof text), "")->does = 1;
@@ -1635,7 +1641,7 @@ static void lobby_seats(void)
         else
             snprintf(g_seat_text[c], sizeof g_seat_text[c], "%d. %s", c + 1, s->name);
         if (g_lan.host && g_lan.phase == LAN_LOBBY && c != g_lan.me)
-            go(g_seat_text[c], GO_DO + MENU_REMOVE, g_sure_seat == c ? T("Enter again: this computer cannot come back into this game", "Nochmal Enter: dieser Computer kann nicht mehr in dieses Spiel zur\xfc" "ck") : T("Enter: remove the player", "Enter: Spieler entfernen")),
+            go(g_seat_text[c], GO_DO + MENU_REMOVE, g_sure_seat == c ? T("Once more: this computer cannot come back into this game", "Noch einmal: dieser Computer kann nicht mehr in dieses Spiel zur\xfc" "ck") : T("Enter: remove the player", "Enter: Spieler entfernen")),
                 r = &g_row[g_nrow - 1], r->does = c + 2;
         else
             r = add(ROW_INFO, g_seat_text[c], ""), r->does = c == g_lan.me;
@@ -1783,10 +1789,10 @@ static void film_rows(void)                              /* all clips of the gam
     snprintf(value(T("Eddi speaks up", "Eddi meldet sich"), &g_set.eddi, 0, 2, 1, MENU_LIST, T("Clips that come by themselves; any key ends them", "Filme, die von selbst kommen; jede Taste beendet sie"))->shown, 64, "%s",
              g_set.eddi > 1 ? T("everywhere", "\xfc" "berall") : g_set.eddi ? T("in the career", "in der Karriere") : T("never", "nie"));
     go(T("A tip from Eddi", "Ein Tipp von Eddi"), DO_TIP, g_film_tip[0] ? g_film_tip : T("What one should know", "Was man wissen sollte"));
-    snprintf(value(T("Clips", "Filme"), &g_film_group, 0, FILM_GROUPS - 1, 1, MENU_LIST, T("Left and right change the group", "Links und rechts wechseln die Gruppe"))->shown, 64, "%s", film_group(g_film_group));
+    snprintf(value(T("Clips", "Filme"), &g_film_group, 0, FILM_GROUPS - 1, 1, MENU_LIST, "")->shown, 64, "%s", film_group(g_film_group));
     for (i = 0; i < n; i++)
         if (f[i].group == g_film_group && left < 200)
-            go(f[i].title, DO_FILM, strlen(f[i].text) > 52 ? f[i].text : T("Enter: play", "Enter: abspielen")), g_row[g_nrow - 1].min = i, left++;
+            go(f[i].title, DO_FILM, strlen(f[i].text) > 52 ? f[i].text : ""), g_row[g_nrow - 1].min = i, left++;
     if (!n)
         add(ROW_OFF, T("The folders with the clips are missing", "Die Ordner mit den Filmen fehlen"), "");
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -1802,8 +1808,8 @@ static void bind_rows(int pad)
     for (i = 0; i < CTLS; i++) {
         row *r;
         go(bind_action(i, g_set.german), DO_BIND, g_catch_help[0] ? g_catch_help
-           : pad ? T("A, then the new button or stick; the old one stays as the second. The same one twice: only that one", "A, dann der neue Knopf oder Stick; der alte bleibt als zweiter. Derselbe zweimal: nur dieser")
-                 : T("Enter, then the new key; the old one stays as the second. The same one twice: only that one", "Enter, dann die neue Taste; die alte bleibt als zweite. Dieselbe zweimal: nur diese"));
+           : pad ? T("The new one comes first, the old one stays as the second", "Das neue gilt zuerst, das alte bleibt als zweites")
+                 : T("The new key comes first, the old one stays as the second", "Die neue Taste gilt zuerst, die alte bleibt als zweite"));
         r = &g_row[g_nrow - 1], r->min = i;
         snprintf(r->shown, sizeof r->shown, "%s", g_catch && g_catch_what == i ? (pad ? T("press ...   Start: cancel", "dr\xfc" "cken ...   Start: abbrechen") : T("press a key ...   Esc: cancel", "Taste dr\xfc" "cken ...   Esc: abbrechen"))
                  : bind_text(pad, i, g_set.german));
@@ -1820,10 +1826,9 @@ static void n1_rows(void)                                /* the folder of N.I.C.
     for (n = i = 0; i < N1_LEVELS; i++)
         n += n1_level(i, d, l, t);
     if (n1_dir()[0])
-        snprintf(about, sizeof about, T("%s: %d tracks; Enter chooses another folder", "%s: %d Strecken; Enter w\xe4hlt einen anderen Ordner"), n1_dir(), n);
+        snprintf(about, sizeof about, T("%s: %d tracks", "%s: %d Strecken"), n1_dir(), n);
     else
-        snprintf(about, sizeof about, "%s", T("Not found. Enter chooses the folder of your N.I.C.E. 1 (\"Have a N.I.C.E. day!\")",
-                                              "Nicht gefunden. Enter w\xe4hlt den Ordner deines N.I.C.E. 1 (\"Have a N.I.C.E. day!\")"));
+        snprintf(about, sizeof about, "%s", T("Not found; choose its folder (\"Have a N.I.C.E. day!\")", "Nicht gefunden; w\xe4hle den Ordner (\"Have a N.I.C.E. day!\")"));
     go(T("N.I.C.E. 1 folder", "N.I.C.E.-1-Ordner"), GO_DO + MENU_N1DIR, about);
     {
         const char *name = n1_dir(), *s;
@@ -1853,7 +1858,7 @@ static void music_rows(void)
         info("N.I.C.E. 2", T("no soundtrack found", "kein Soundtrack gefunden"));
     if (!music_where(MUSIC_N1)[0])
         info("N.I.C.E. 1", T("no soundtrack found", "kein Soundtrack gefunden"));
-    go(T("Own folder", "Eigener Ordner"), GO_DO + MENU_MUSICDIR, T("WAV, MP3, WMA, M4A or FLAC; Enter chooses the folder", "WAV, MP3, WMA, M4A oder FLAC; Enter w\xe4hlt den Ordner"));
+    go(T("Own folder", "Eigener Ordner"), GO_DO + MENU_MUSICDIR, T("WAV, MP3, WMA, M4A or FLAC", "WAV, MP3, WMA, M4A oder FLAC"));
     snprintf(g_row[g_nrow - 1].shown, 64, "%s", g_music_dir[0] ? (strrchr(g_music_dir, '\\') ? strrchr(g_music_dir, '\\') + 1 : g_music_dir) : T("none", "keiner"));
     if (g_music_dir[0]) {
         static char count[48];
@@ -1862,7 +1867,7 @@ static void music_rows(void)
         snprintf(count, sizeof count, T("%d titles in %s", "%d Titel in %s"), any, g_music_dir);
         onoff(T("Own music", "Eigene Musik"), &g_set.ownmusic, 0, count);
     }
-    go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The music follows from the next race on; without any soundtrack there is none", "Die Musik gilt ab dem n\xe4" "chsten Rennen; ohne Soundtrack gibt es keine"));
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("Changes count from the next race on", "\xc4nderungen gelten ab dem n\xe4" "chsten Rennen"));
 }
 
 int menu_catching(void) { return g_catch; }
@@ -1922,36 +1927,36 @@ static void content_rows(void)
         count[t[i].source]++;
     snprintf(path, sizeof path, "%s\\BreakNeck.exe", g_game_dir);
     snprintf(n2, sizeof n2, T("%s 1.0.4:  %d tracks, %d cars", "%s 1.0.4:  %d Strecken, %d Autos"), GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? T("English", "englisch") : T("German", "deutsch"), tracks, cars);
-    snprintf(help[0], sizeof help[0], T("%s;  Enter: open the folder", "%s;  Enter: Ordner \xf6" "ffnen"), g_game_dir);
-    snprintf(help[1], sizeof help[1], T("%s;  Enter: choose another folder", "%s;  Enter: anderen Ordner w\xe4hlen"), n1_dir());
+    snprintf(help[0], sizeof help[0], T("Open the folder %s", "Ordner %s \xf6" "ffnen"), g_game_dir);
+    snprintf(help[1], sizeof help[1], T("%s; choose another folder", "%s; anderen Ordner w\xe4hlen"), n1_dir());
     opens("N.I.C.E. 2", n2, g_game_dir, help[0]);
     if (!career_possible())
         add(ROW_OFF, T("Career data", "Karriere-Daten"), T("The file nice_2.dat of the original is missing: no career", "Die Datei nice_2.dat des Originals fehlt: keine Karriere")), shown(T("not found", "nicht gefunden"));
-    go("N.I.C.E. 1", GO_DO + MENU_N1DIR, there ? help[1] : T("Enter: choose the folder of your N.I.C.E. 1 (\"Have a N.I.C.E. day!\"); brings tracks, cars, weapons", "Enter: Ordner deines N.I.C.E. 1 (\"Have a N.I.C.E. day!\") w\xe4hlen; bringt Strecken, Autos, Waffen"));
+    go("N.I.C.E. 1", GO_DO + MENU_N1DIR, there ? help[1] : T("Choose its folder; brings more tracks, three cars and ball bearings", "W\xe4hle den Ordner; bringt weitere Strecken, drei Autos und Kugellager"));
     snprintf(n1, sizeof n1, T("%d tracks", "%d Strecken"), first);
     shown(there ? n1 : T("not found", "nicht gefunden"));
     if (there) {
         snprintf(name, sizeof name, T("%d tracks", "%d Strecken"), pack);
         add(ROW_INFO, "N.I.C.E. 1 Track Pack", ""), shown(pack ? name : T("only in the German version", "nur in der deutschen Fassung"));
     } else
-        opens(T("Get N.I.C.E. 1", "N.I.C.E. 1 holen"), "GOG.com", "https://www.gog.com/en/game/have_a_nice_day", T("Enter: opens the shop page in your browser; the German version also has the Track Pack", "Enter: \xf6" "ffnet die Shop-Seite im Browser; die deutsche Fassung hat auch das Track Pack"));
-    go(T("Demo cars of 1998", "Demo-Autos 1998"), GO_DO + MENU_IMPORT, n2d_extra()[0] ? T("Two more cars, and the original names and looks of 19 others; Enter: load them again", "Zwei weitere Autos, dazu Namen und Aussehen von 19 anderen; Enter: neu laden") : T("Two more cars, and the original names and looks of 19 others; Enter: choose the ISO or ZIP", "Zwei weitere Autos, dazu Namen und Aussehen von 19 anderen; Enter: ISO oder ZIP w\xe4hlen"));
+        opens(T("Get N.I.C.E. 1", "N.I.C.E. 1 holen"), "GOG.com", "https://www.gog.com/en/game/have_a_nice_day", T("Shop page in the browser; the German version has 13 more tracks", "Shopseite im Browser; die deutsche Fassung hat 13 Strecken mehr"));
+    go(T("Demo cars of 1998", "Demo-Autos 1998"), GO_DO + MENU_IMPORT, n2d_extra()[0] ? T("Two more cars, and the original names and looks of 19 others; load them again", "Zwei weitere Autos, dazu Originalnamen und Aussehen von 19 anderen; neu einlesen") : T("Two more cars, and the original names and looks of 19 others; choose the ISO or ZIP", "Zwei weitere Autos, dazu Originalnamen und Aussehen von 19 anderen; ISO oder ZIP w\xe4hlen"));
     shown(n2d_extra()[0] ? T("loaded", "geladen") : T("not found", "nicht gefunden"));
     if (!n2d_extra()[0])
-        opens(T("Get the demo", "Demo holen"), "archive.org", "https://archive.org/details/nice-2-demo", T("Enter: opens the free demo at the Internet Archive in your browser (ISO, 24 MB)", "Enter: \xf6" "ffnet die freie Demo beim Internet Archive im Browser (ISO, 24 MB)"));
+        opens(T("Get the demo", "Demo holen"), "archive.org", "https://archive.org/details/nice-2-demo", T("Free download in the browser (ISO, 24 MB)", "Gratis-Download im Browser (ISO, 24 MB)"));
     for (i = 0; i < 2; i++) {
         int s = i ? MUSIC_N1 : MUSIC_N2;
         snprintf(music[i], sizeof music[i], T("%d titles", "%d Titel"), count[s]);
         opens(i ? T("Music of N.I.C.E. 1", "Musik von N.I.C.E. 1") : T("Music of N.I.C.E. 2", "Musik von N.I.C.E. 2"), count[s] ? music[i] : T("not found", "nicht gefunden"), count[s] ? music_where(s) : shop[i],
-              count[s] ? music_where(s) : i ? T("Enter: opens the soundtrack on Steam in your browser (free addition, needs N.I.C.E. 1 there)", "Enter: \xf6" "ffnet den Soundtrack auf Steam im Browser (freier Zusatz, braucht dort N.I.C.E. 1)") : T("Enter: opens the soundtrack on Steam in your browser (free addition, needs N.I.C.E. 2 there)", "Enter: \xf6" "ffnet den Soundtrack auf Steam im Browser (freier Zusatz, braucht dort N.I.C.E. 2)"));
+              count[s] ? music_where(s) : i ? T("Free on Steam, but needs N.I.C.E. 1 there", "Gratis auf Steam, braucht dort aber N.I.C.E. 1") : T("Free on Steam, but needs N.I.C.E. 2 there", "Gratis auf Steam, braucht dort aber N.I.C.E. 2"));
     }
-    go(T("Own music", "Eigene Musik"), GO_DO + MENU_MUSICDIR, T("Enter: choose a folder with WAV, MP3, WMA, M4A or FLAC", "Enter: Ordner mit WAV, MP3, WMA, M4A oder FLAC w\xe4hlen"));
+    go(T("Own music", "Eigene Musik"), GO_DO + MENU_MUSICDIR, T("Choose a folder with WAV, MP3, WMA, M4A or FLAC", "W\xe4hle einen Ordner mit WAV, MP3, WMA, M4A oder FLAC"));
     snprintf(own, sizeof own, T("%d titles", "%d Titel"), count[MUSIC_OWN]);
     shown(g_music_dir[0] ? own : T("no folder chosen", "kein Ordner gew\xe4hlt"));
     if (hd_tool_there())
         add(ROW_INFO, T("HD add-on", "HD-Zusatz"), ""), shown(g_set.hdtex ? T("installed, switched on", "installiert, eingeschaltet") : T("installed, switched off", "installiert, ausgeschaltet"));
     else
-        opens(T("HD add-on", "HD-Zusatz"), T("not found", "nicht gefunden"), N2_WEB "/releases", T("Enter: opens the project's download page in your browser; see HD-README.txt in the ZIP", "Enter: \xf6" "ffnet die Download-Seite des Projekts im Browser; siehe HD-LIESMICH.txt im ZIP"));
+        opens(T("HD add-on", "HD-Zusatz"), T("not found", "nicht gefunden"), N2_WEB "/releases", T("Download page in the browser", "Download-Seite im Browser"));
     if (!audio_media())
         add(ROW_OFF, "Media Foundation", T("Missing on N editions of Windows: then music plays only from WAV files", "Fehlt auf den N-Ausgaben von Windows: Musik dann nur aus WAV-Dateien")), shown(T("not found", "nicht gefunden"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -1975,13 +1980,13 @@ static void build(void)
         go("Hall of Fame", SCREEN_FAME, T("The best arcade games", "Die besten Arcade-Spiele"));
         go("Replays", SCREEN_REPLAYS, T("Watch recorded races", "Aufgezeichnete Rennen ansehen"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
-        go(T("Found content", "Gefundene Inhalte"), SCREEN_CONTENT, T("Games, music and additions on this computer, and where to get what is missing", "Spiele, Musik und Zus\xe4tze auf diesem Computer, und woher du Fehlendes bekommst"));
+        go(T("Found content", "Gefundene Inhalte"), SCREEN_CONTENT, T("What was found on this computer, and where to get the rest", "Was auf diesem Computer gefunden wurde, und woher du den Rest bekommst"));
         go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
         break;
     case SCREEN_LAN: lan_screen(); break;
     case SCREEN_LOBBY: lobby(); break;
     case SCREEN_RACE:
-        start(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, T("Keys: see Settings, Controls", "Tasten: siehe Einstellungen, Steuerung"), "");
+        start(T("Start race", "Rennen starten"), GO_DO + MENU_RACE, "", "");
         snprintf(value(T("Kind of race", "Rennart"), &g_set.hunt, 0, 3, 1, MENU_LIST, g_set.hunt == 3 ? DEATH_HELP : !g_set.hunt ? T("Everybody against everybody", "Jeder gegen jeden") : HUNT_HELP)->shown, 64, "%s",
                  !g_set.hunt ? T("ordinary race", "normales Rennen") : g_set.hunt == 1 ? T("fox hunting: you are the fox", "Fuchsjagd: du bist der Fuchs") : g_set.hunt == 3 ? T("death match", "Death Match") : T("fox hunting: you hunt", "Fuchsjagd: du jagst"));
         car_rows();
@@ -2000,13 +2005,13 @@ static void build(void)
             snprintf(value(T("Opponents' cars", "Autos der Gegner"), &g_set.field, 0, 2, 1, MENU_LIST, "")->shown, 64, "%s",
                  g_set.field == 2 ? T("the same as yours", "dasselbe wie deins") : g_set.field ? T("all classes", "alle Klassen") : T("your class", "deine Klasse"));
         strcat(value(T("Strength", "Gegnerst\xe4rke"), &g_set.strength, 20, 120, 5, 0, T("How fast the opponents drive", "Wie schnell die Gegner fahren"))->shown, " %");
-        onoff(T("Adapt strength", "St\xe4rke anpassen"), &g_set.adapt, 0, T("After each race the opponents become faster or slower, between 50 and 100 %", "Nach jedem Rennen werden die Gegner schneller oder langsamer, zwischen 50 und 100 %"));
+        onoff(T("Adapt strength", "St\xe4rke anpassen"), &g_set.adapt, 0, T("They follow your results, between 50 and 100 %", "Sie richtet sich nach deinen Ergebnissen, zwischen 50 und 100 %"));
         if (g_show_strength && g_car_game.on) {          /* cheat MCCOY (0x51af7d): the sliders of the classes' strengths, shown */
             info(T("Career: Premium, Classic, Bonsai, others", "Karriere: Premium, Classic, Bonsai, andere"), "");
             snprintf(g_row[g_nrow - 1].shown, 64, "%d %d %d %d %%", g_car_game.str[0], g_car_game.str[1], g_car_game.str[2], g_car_game.str[3]);
         }
-        onoff(T("Paid repairs", "Reparatur bezahlt"), &g_set.paid_repair, 0, T("The original repairs your car after each race: free if you could pay, charged if you could not. Switched on: paid, and only if the money is enough", "Das Original repariert dein Auto nach jedem Rennen: gratis, wenn du zahlen k\xf6nntest, verrechnet, wenn nicht. Eingeschaltet: bezahlt, und nur wenn das Geld reicht"));
-        onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Not in the original: the opponents of a class get faster after good races and slower after bad ones, within the league's limits", "Nicht im Original: Die Gegner einer Klasse werden nach guten Rennen schneller, nach schlechten langsamer, in den Grenzen der Liga"));
+        onoff(T("Paid repairs", "Reparatur bezahlt"), &g_set.paid_repair, 0, T("On: only if you can pay. Off: always, if need be on credit, as in the original", "An: nur wenn du zahlen kannst. Aus: immer, notfalls auf Kredit, wie im Original"));
+        onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Opponents get faster after good races and slower after bad ones", "Gegner werden nach guten Rennen schneller, nach schlechten langsamer"));
         onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
         if (in_arcade())
@@ -2014,25 +2019,23 @@ static void build(void)
         else
         {
             static const char *const en[3] = {"off", "all", "eight chosen"}, *const de[3] = {"aus", "alle", "acht gew\xe4hlt"};
-            snprintf(value(T("Weapons", "Waffen"), &g_set.items, 0, 2, 1, MENU_LIST, T("From 15 seconds after the start. All: every car has every weapon. Eight chosen: you pick eight, the computer drivers get four fixed and four by lot", "Ab 15 Sekunden nach dem Start. Alle: jedes Auto hat jede Waffe. Acht gew\xe4hlt: du w\xe4hlst acht, die Computerfahrer bekommen vier feste und vier ausgeloste"))->shown, 64, "%s", T(en, de)[g_set.items]);
+            snprintf(value(T("Weapons", "Waffen"), &g_set.items, 0, 2, 1, MENU_LIST, T("Free from 15 s after the start; with eight chosen you pick your own", "Frei ab 15 s nach dem Start; bei acht gew\xe4hlten suchst du deine selbst aus"))->shown, 64, "%s", T(en, de)[g_set.items]);
             if (g_set.items == 1)
                 snprintf(value(T("N.I.C.E. 1 weapons", "N.I.C.E.-1-Waffen"), &g_set.n1arms_off, 0, 1, 1, 0,
-                               T("Ball bearings (five loads behind you, the cars on them slide) and the crash barrier deflector (a hit on the side glances off, five to ten times)",
-                                 "Kugellager (f\xfcnf Ladungen nach hinten, die Autos darauf rutschen) und Leitplanken-Abweiser (ein Treffer von der Seite gleitet ab, f\xfcnf- bis zehnmal)"))->shown,
+                               T("Ball bearings make the cars behind you slide, the deflector softens side hits", "Kugellager lassen Autos hinter dir rutschen, der Abweiser mildert Treffer von der Seite"))->shown,
                          64, "%s", g_set.n1arms_off ? T("off", "aus") : T("on", "an"));
             if (g_set.items == 2)
                 go(T("Choose the weapons", "Waffen w\xe4hlen"), SCREEN_PICK, T("The eight that come along, fully loaded", "Die acht, die mitfahren, voll geladen"));
         }
-        onoff("Nitro", &g_set.nitro, 0, T("For all cars; three times the power while N or Shift is held, but the engine gets hot", "F\xfcr alle Autos; dreifache Kraft, solange N oder Umschalt gehalten wird, aber der Motor wird hei\xdf"));
-        onoff(T("Solid trees", "Feste B\xe4ume"), &g_set.trees, 0, T("Off: cars drive through trees, as the original does by default", "Aus: Autos fahren durch B\xe4ume hindurch, wie im Original voreingestellt"));
+        onoff("Nitro", &g_set.nitro, 0, T("Three times the power for all cars, but the engine gets hot", "Dreifache Kraft f\xfcr alle Autos, aber der Motor wird hei\xdf"));
+        onoff(T("Solid trees", "Feste B\xe4ume"), &g_set.trees, 0, T("Off: cars drive through trees, as in the original", "Aus: Autos fahren durch B\xe4ume hindurch, wie im Original"));
         snprintf(value(T("Race length", "Rennl\xe4nge"), &g_set.bykm, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.bykm ? (g_set.mph ? T("in miles", "in Meilen") : T("in kilometres", "in Kilometern")) : T("in laps", "in Runden"));
         snprintf(value(T("Engine power", "Motorleistung"), &g_set.realistic, 0, 1, 1, 0, T("Realistic: the real data of the cars, slower and with less grip", "Realistisch: echte Daten der Autos, langsamer und mit weniger Haftung"))->shown,
                  64, "%s", g_set.realistic ? T("realistic", "realistisch") : T("tuned", "ver\xe4ndert"));
         strcat(value(T("Gravity", "Schwerkraft"), &g_set.gravity, 100, 300, 10, 0, T("Normal is 180 %; with less the cars fly further", "Normal sind 180 %; mit weniger fliegen die Autos weiter"))->shown, " %");
         strcat(value(T("Grip", "Haftung"), &g_set.grip, 20, 100, 5, 0, T("Normal is 100 %; with less the cars slide", "Normal sind 100 %; mit weniger rutschen die Autos"))->shown, " %");
         snprintf(value(T("N.I.C.E. 1 jumps and loops", "N.I.C.E. 1: Spr\xfcnge und Loopings"), &g_set.n1plain, 0, 1, 1, 0,
-                       T("Help: the air carries the cars over the gaps, and the loops lead them round; without it most cars stay behind",
-                         "Hilfe: die Luft tr\xe4gt die Autos \xfc" "ber die L\xfc" "cken, die Loopings f\xfchren sie herum; ohne bleiben die meisten Autos h\xe4ngen"))->shown,
+                       T("Help keeps the cars on course over gaps and through loops", "Hilfe h\xe4lt die Autos \xfc" "ber L\xfc" "cken und in Loopings auf Kurs"))->shown,
                  64, "%s", g_set.n1plain ? T("plain N.I.C.E. 2 physics", "reine N.I.C.E.-2-Physik") : T("with help", "mit Hilfe"));
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres of your car", "Fahrwerk, Getriebe und Reifen deines Autos"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
@@ -2046,7 +2049,7 @@ static void build(void)
         if (g_set.goal)
             snprintf(value(T("Laps", "Runden"), &g_set.triallaps, 1, 24, 1, 0, "")->shown, 64, "%d  (%.1f %s)", g_set.triallaps, in_unit(g_set.triallaps * g_lap_km), unit_name());
         ghost_row();
-        go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres; with F12 also while driving", "Fahrwerk, Getriebe und Reifen; mit F12 auch w\xe4hrend der Fahrt"));
+        go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres", "Fahrwerk, Getriebe und Reifen"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_TUNE: {
@@ -2078,13 +2081,13 @@ static void build(void)
         break;
     case SCREEN_REPLAYS:
         for (i = 0; i < g_nrec; i++)
-            go(g_rec[i].title, GO_DO + MENU_REPLAY, T("Enter: play", "Enter: abspielen"));
+            go(g_rec[i].title, GO_DO + MENU_REPLAY, "");
         if (!g_nrec)
             add(ROW_OFF, T("No replays found", "Keine Replays gefunden"), "");
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_SETTINGS:
-        go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Keys and gamepad in the race", "Tasten und Gamepad im Rennen"));
+        go(T("Controls", "Steuerung"), SCREEN_KEYS, T("Assign keys and gamepad", "Tasten und Gamepad belegen"));
         go(T("Displays", "Anzeigen"), SCREEN_DISPLAY, T("Map, mirror, names and arrows in the race", "Karte, Spiegel, Namen und Pfeile im Rennen"));
         go(T("Sound", "Ton"), SCREEN_SOUND, T("Volumes and music", "Lautst\xe4rken und Musik"));
         go(T("Eddi and the clips", "Eddi und die Filme"), SCREEN_FILMS, T("When he speaks up, tips, and all clips of the game to watch", "Wann er sich meldet, Tipps und alle Filme des Spiels zum Ansehen"));
@@ -2102,13 +2105,13 @@ static void build(void)
         snprintf(value(T("Paint and windows", "Lack und Scheiben"), &g_set.gloss, 0, 2, 1, MENU_PICTURE, T("Cars mirror the track, the sky and the others", "Autos spiegeln Strecke, Himmel und die anderen"))->shown,
                  64, "%s", g_set.gloss > 1 ? T("mirroring, fine", "spiegelnd, fein") : g_set.gloss ? T("mirroring", "spiegelnd") : T("as in 1998", "wie 1998"));
         onoff(T("Atmosphere", "Atmosph\xe4re"), &g_set.air, MENU_PICTURE, T("Haze, shafts of light, lit smoke, explosions light up the road", "Dunst, Lichtstrahlen, beleuchteter Rauch, Explosionen erhellen die Stra\xdf" "e"));
-        onoff(T("Light in the room", "Licht im Raum"), &g_set.vol, MENU_PICTURE, T("Beams of sunlight in the air: through openings of tunnels, between trees and houses (with atmosphere and shadows)", "Sonnenstrahlen in der Luft: durch Tunnel\xf6" "ffnungen, zwischen B\xe4umen und H\xe4usern (mit Atmosph\xe4re und Schatten)"));
+        onoff(T("Light in the room", "Licht im Raum"), &g_set.vol, MENU_PICTURE, T("Sunbeams in the air; needs atmosphere and shadows", "Sonnenstrahlen in der Luft; braucht Atmosph\xe4re und Schatten"));
         snprintf(value(T("Nature", "Natur"), &g_set.nature, 0, 2, 1, MENU_PICTURE, T("Grass beside the road, wind in the trees, fine surface of road and rock", "Gras am Stra\xdf" "enrand, Wind in den B\xe4umen, feine Oberfl\xe4" "chen"))->shown,
                  64, "%s", g_set.nature > 1 ? T("alive, dense grass", "lebendig, dichtes Gras") : g_set.nature ? T("alive", "lebendig") : T("as in 1998", "wie 1998"));
         onoff(T("Wet road", "Nasse Stra\xdf" "e"), &g_set.wet, MENU_PICTURE, T("The road mirrors in the rain", "Die Stra\xdf" "e spiegelt bei Regen"));
         onoff(T("Lens reflections", "Linsenreflexe"), &g_set.flares, MENU_PICTURE, T("When the camera looks into the sun", "Wenn die Kamera in die Sonne schaut"));
         snprintf(value(T("Picture sharpness", "Bildsch\xe4rfe"), &g_set.scale, 2, 16, 1, MENU_PICTURE,
-                       T("Rendered size compared with the window; above 100 % is sharper and slower", "Gerechnete Gr\xf6\xdf" "e gegen\xfc" "ber dem Fenster; \xfc" "ber 100 % sch\xe4rfer und langsamer"))->shown,
+                       T("Above 100 % is sharper and slower", "\xdc" "ber 100 % ist sch\xe4rfer und langsamer"))->shown,
                  64, "%d %%", g_set.scale * 25);
         snprintf(value(T("Smooth edges", "Kantengl\xe4ttung"), &g_set.aa, 0, 3, 1, MENU_PICTURE, T("Multisampling", "Multisampling"))->shown, 64, g_set.aa ? "%dx" : T("off", "aus"), 1 << g_set.aa);
         onoff(T("Calm edges far away", "Ruhige Kanten in der Ferne"), &g_set.calm, MENU_PICTURE, T("Fine things far away stop flickering", "Feines in der Ferne flimmert nicht mehr"));
@@ -2117,23 +2120,23 @@ static void build(void)
         onoff(T("Heat shimmer", "Hitzeflimmern"), &g_set.heat, MENU_PICTURE, T("Hot air over the far road and behind the cars", "Hei\xdf" "e Luft \xfc" "ber der fernen Stra\xdf" "e und hinter den Autos"));
         onoff(T("Film look", "Kino-Look"), &g_set.film, MENU_PICTURE, T("TV cameras of replays and the car in the menus: lens blur, colour, darker corners", "TV-Kameras der Wiederholungen und das Auto im Men\xfc: Tiefensch\xe4rfe, Farbe, dunklere Ecken"));
         onoff(T("Relief", "Relief"), &g_set.relief, MENU_PICTURE, T("Rock, walls and road get depth in the sunlight", "Fels, Mauern und Stra\xdf" "e bekommen Tiefe im Sonnenlicht"));
-        onoff(T("HD textures", "HD-Texturen"), &g_set.hdtex, MENU_PICTURE, T("Pictures made larger by the HD add-on (folder hd); from the next track on", "Vom HD-Zusatz vergr\xf6\xdf" "erte Bilder (Ordner hd); ab der n\xe4" "chsten Strecke"));
+        onoff(T("HD textures", "HD-Texturen"), &g_set.hdtex, MENU_PICTURE, T("From the HD add-on; counts from the next track on", "Vom HD-Zusatz; gilt ab der n\xe4" "chsten Strecke"));
         if (hd_tool_there()) {                           /* the HD add-on lies beside the program */
             static char label[96], help[160];
             hd_state h;
             hd_progress(&h);
             if (h.running)
                 snprintf(label, sizeof label, T("Making HD textures: %d / %d", "HD-Texturen entstehen: %d / %d"), h.done + h.failed, h.total),
-                snprintf(help, sizeof help, "%s", T("Enter: stop; what is done stays. Takes long; also runs while you drive", "Enter: anhalten; Fertiges bleibt. Dauert lange; l\xe4uft auch beim Fahren weiter"));
+                snprintf(help, sizeof help, "%s", T("Stop; what is done stays. Goes on while you drive", "Anhalten; Fertiges bleibt. L\xe4uft auch beim Fahren weiter"));
             else
                 snprintf(label, sizeof label, "%s", T("Make HD textures", "HD-Texturen erstellen")),
                 snprintf(help, sizeof help, "%.*s", h.why[0] ? (g_set.german && strchr(h.why, '|') ? 120 : strchr(h.why, '|') ? (int)(strchr(h.why, '|') - h.why) : 120) : 160,
                          h.why[0] ? (g_set.german && strchr(h.why, '|') ? strchr(h.why, '|') + 1 : h.why)
-                                                  : h.finished ? (h.failed ? T("Done; some pictures failed, Enter tries them again", "Fertig; einige Bilder misslangen, Enter versucht sie erneut") : T("Done; Enter makes only what is missing", "Fertig; Enter macht nur, was fehlt"))
-                                                  : T("Makes every picture of the game larger on this computer; once, takes long (minutes up to hours)", "Vergr\xf6\xdf" "ert alle Bilder des Spiels auf diesem Computer; einmalig, dauert lange (Minuten bis Stunden)"));
+                                                  : h.finished ? (h.failed ? T("Done; some pictures failed, try them again", "Fertig; einige Bilder misslangen, erneut versuchen") : T("Done; makes only what is missing", "Fertig; macht nur, was fehlt"))
+                                                  : T("Makes every picture larger, once; takes minutes up to hours", "Vergr\xf6\xdf" "ert alle Bilder, einmalig; dauert Minuten bis Stunden"));
             go(label, GO_DO + MENU_HDMAKE, help);
         }
-        onoff(T("Eye adaptation", "Augenanpassung"), &g_set.eye, MENU_PICTURE, T("In the dark (tunnels) the eye opens: the way out dazzles", "Im Dunkeln (Tunnel) \xf6" "ffnet sich das Auge: die Ausfahrt blendet"));
+        onoff(T("Eye adaptation", "Augenanpassung"), &g_set.eye, MENU_PICTURE, T("Coming out of a dark tunnel dazzles", "Die Ausfahrt aus dem dunklen Tunnel blendet"));
         snprintf(value(T("Motion blur", "Bewegungsunsch\xe4rfe"), &g_set.blur, 0, 2, 1, MENU_PICTURE, T("What moves fast is smeared along its way", "Was sich schnell bewegt, verschwimmt entlang seines Weges"))->shown,
                  64, "%s", g_set.blur > 1 ? T("strong", "stark") : g_set.blur ? T("light", "leicht") : T("off", "aus"));
         onoff(T("Wait for the display", "Bildsynchronisation"), &g_set.vsync, 0, T("Avoids torn pictures", "Verhindert zerrissene Bilder"));
@@ -2161,7 +2164,7 @@ static void build(void)
         onoff(T("Damage", "Schadensanzeige"), &g_set.wear, 0, T("White: sound, red: nearly broken; only in races with damage", "Wei\xdf: heil, rot: fast kaputt; nur in Rennen mit Schaden"));
         snprintf(value(T("Speed", "Geschwindigkeit"), &g_set.mph, 0, 1, 1, 0, "")->shown, 64, "%s", g_set.mph ? "mph" : "km/h");
         onoff(T("See-through ghost", "Durchsichtiger Geist"), &g_set.clearghost, 0, T("In the time attack", "Beim Zeitfahren"));
-        onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("F7 in the race; red: too fast for the curves ahead", "F7 im Rennen; rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
+        onoff(T("Curve arrows", "Kurvenpfeile"), &g_set.arrows, 0, T("Red: too fast for the curves ahead", "Rot: zu schnell f\xfcr die n\xe4" "chsten Kurven"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
     case SCREEN_QUIT:
@@ -2996,7 +2999,6 @@ static void dials(const menu_dash *d, float revs)
     static const float full[3] = {1, 1, 1};
     const char *unit = g_set.mph ? "MPH" : "KM/H";
     int v = (int)(d->speed * (g_set.mph ? 0.6214f : 1)), k;
-    box(g_wide - DIAL * 118, 720 - DIAL * 92, DIAL * 115, DIAL * 90, -1, 0, 0, 0.03f, 0.35f);
     part_at(-113, -89, 171, 171, 85, 85, d->parts, full);
     text_at(&g_text, g_wide - DIAL * 67, 720 - DIAL * 30, DIAL * 10, unit, grey, 1);
     text_at(&g_text, g_wide - DIAL * 6 - text_width(&g_text, T("GEAR", "GANG"), DIAL * 10), 720 - DIAL * 48, DIAL * 10, T("GEAR", "GANG"), grey, 1);
@@ -3013,7 +3015,7 @@ void menu_race(int w, int h, const menu_dash *d)
     char a[24], s[64];
     float y = 12, part = d->rpm < 0 ? 0 : d->rpm > 1 ? 1 : d->rpm;
     measure(w, h);
-    box(10, 8, 250, (d->last > 0 ? 150.0f : 98.0f) + (d->record > 0 ? 23 : 0), -1, 0, 0, 0.03f, 0.45f);
+    g_edge = 1;                                          /* no boxes behind the displays, as in the original */
     if (d->alive)
         snprintf(s, sizeof s, T("%d of %d left", "Noch %d von %d"), d->alive, d->cars);
     else
@@ -3042,9 +3044,9 @@ void menu_race(int w, int h, const menu_dash *d)
     if (d->heat >= 0) {                                  /* the booster heats the engine */
         float hot = d->heat > 1 ? 1 : d->heat;
         int much = hot > 0.8f;                           /* from here on it damages the engine */
-        box(g_wide - 212, 510, 200, 48, -1, d->nitro ? 0.5f : 0, d->nitro ? 0.2f : 0, 0.03f, 0.45f);
         text_at(&g_text, g_wide - 202, 512, 25, "Nitro", much ? hot_red : d->nitro ? orange : white, 1);
-        text_at(&g_text, g_wide - 138, 517, 17, much ? T("engine too hot!", "Motor zu hei\xdf!") : d->pad ? T("D-pad down", "Steuerkreuz unten") : T("N or Shift", "N oder Umschalt"), much ? hot_red : grey, 1);
+        if (much)
+            text_at(&g_text, g_wide - 138, 517, 17, T("engine too hot!", "Motor zu hei\xdf!"), hot_red, 1);
         box(g_wide - 202, 544, 180, 8, -1, 0.3f, 0.3f, 0.3f, 0.8f);
         box(g_wide - 202, 544, 180 * hot, 8, -1, much ? 1.0f : 0.2f + hot, much ? 0.1f : 0.6f, much ? 0.1f : 1 - hot, 1);
     }
@@ -3066,6 +3068,7 @@ void menu_race(int w, int h, const menu_dash *d)
         centered(&g_title, 170, 150, s, orange);
     } else if (d->message && d->message[0])
         centered(&g_title, 222, 44, d->message, orange);  /* below mirror and arrow */
+    g_edge = 0;
 }
 
 /* the displays around the picture; places and sizes of the original's 640 x 480, times 1.5 */
@@ -3154,8 +3157,6 @@ void menu_weapon(int w, int h, const int slot[3], float left, int active, int ic
     int i;
     measure(w, h);
     r = g_wide - 264;                                    /* left of the speed */
-    if (slot[0] >= 0)
-        box(r - 138, 612, 138, 96, -1, 0, 0, 0.03f, 0.45f);
     for (i = 0; i < 3; i++) {
         int c = slot[i] == 22 ? 2 : slot[i] > 14 ? slot[i] == 20 ? 15 : 13 : slot[i];      /* 22: N1's ball bearings, the nails' picture */
         float uv[4] = {((c & 3) * 64 + 0.5f) / 256, ((c >> 2) * 48 + 0.5f) / 256, ((c & 3) * 64 + 63.5f) / 256, ((c >> 2) * 48 + 47.5f) / 256};
@@ -3171,7 +3172,9 @@ void menu_weapon(int w, int h, const int slot[3], float left, int active, int ic
             box4(r - 20, 616 + 72 * (1 - part), 12, 72 * part, uv, parts, full, full);
     }
     x = text_width(&g_text, name[slot[0]][g_set.german != 0], 19);
+    g_edge = 1;
     text_at(&g_text, r - 69 - x / 2, 687, 19, name[slot[0]][g_set.german != 0], active ? orange : white, 1);
+    g_edge = 0;
 }
 
 void menu_cross(int w, int h, float x, float y, int locked, int parts)       /* 0x40d451, 0x40fdf0 */

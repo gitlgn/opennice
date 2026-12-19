@@ -2373,7 +2373,6 @@ static int menu_scene(void)
 /* ---- the live race ---- */
 static uint8_t g_down[256];                              /* keys held, from the window's messages */
 static double g_pulse;                                   /* > 0: the menu shows the strength just chosen */
-static int g_has_pad;                                    /* a gamepad was used: its buttons are named */
 static int g_nitro;                                      /* 0 no such race, 1 ready, 2 at work */
 static race_input g_pad;                                 /* what the gamepad adds */
 static int g_pad_turn;                                   /* -1, 0, 1: buttons of the gamepad that steer, as gradual as keys */
@@ -3341,7 +3340,7 @@ static void dashboard(void)
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
     d.event = g_event == 7 ? 1 : ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
     d.parts = g_display_tex, d.temp = s.heat;
-    d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1, d.pad = g_has_pad;
+    d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
     d.left = race_clock_left(), d.time = s.lap_time, d.last = s.last_lap, d.best = s.best_lap;
     if (g_death)
@@ -3779,7 +3778,7 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
     }
     if (!there)
         log_line("gamepad found");
-    there = g_has_pad = 1;
+    there = 1;
     shake(1);
     b = s.Gamepad.wButtons, fresh = b & ~was, was = b;
     if (g_menu && menu_catching() == 2) {                /* the first input pressed now and not before */

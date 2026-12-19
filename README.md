@@ -6,9 +6,52 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: version 1.0.0.** `opennice.exe` (Windows, Direct3D 11) has quick races, training, time attack
-with ghosts, the arcade game, a career, fox hunting, LAN games and replays, with the original's physics and computer drivers.
-Done, begun, open and the differences from the original: **[docs/status.md](docs/status.md)**.
+**Status: version 1.0.0** for Windows 10 and 11. What is done and open, and the differences from the original:
+**[docs/status.md](docs/status.md)**.
+
+## Pictures
+
+The same moment of the same replay, with the modern graphics off and on (each effect is a switch in the settings):
+
+| Off | On |
+|---|---|
+| ![Rain, modern graphics off](docs/pictures/rain-before.jpg) | ![Rain, modern graphics on](docs/pictures/rain-after.jpg) |
+| ![Alps, modern graphics off](docs/pictures/alps-before.jpg) | ![Alps, modern graphics on](docs/pictures/alps-after.jpg) |
+
+| Canada on a misty morning | Rainy night, the road mirrors | Hawaii in the evening |
+|---|---|---|
+| ![Canada on a misty morning](docs/pictures/canada-morning.jpg) | ![Rainy night, the road mirrors](docs/pictures/rainy-night.jpg) | ![Hawaii in the evening](docs/pictures/hawaii-evening.jpg) |
+
+**Special tracks** (the tracks of N.I.C.E. 1 need your own copy of it)
+
+| Alpine Grand Prix IV, hidden and unfinished in the original | Moscow, Track Pack of N.I.C.E. 1 | Sci-Fi, Track Pack of N.I.C.E. 1 |
+|---|---|---|
+| ![Alpine Grand Prix IV, hidden and unfinished in the original](docs/pictures/hidden-alpine.jpg) | ![Moscow, Track Pack of N.I.C.E. 1](docs/pictures/n1-moscow.jpg) | ![Sci-Fi, Track Pack of N.I.C.E. 1](docs/pictures/n1-scifi.jpg) |
+
+**Special cars**
+
+| The Funny Car, 4100 hp, once only by cheat | The Impala of N.I.C.E. 1 | Monster trucks |
+|---|---|---|
+| ![The Funny Car, 4100 hp, once only by cheat](docs/pictures/funny-car.jpg) | ![The Impala of N.I.C.E. 1](docs/pictures/n1-impala.jpg) | ![Monster trucks](docs/pictures/monster-trucks.jpg) |
+
+**Hidden cars of the 1998 demo** (from your own copy of the [free demo](#external-files))
+
+| The beetle, missing in the finished game | The pick-up, missing in the finished game | One of 19 cars with its demo look |
+|---|---|---|
+| ![The beetle of the demo](docs/pictures/demo-beetle.jpg) | ![The pick-up of the demo](docs/pictures/demo-pickup.jpg) | ![A car with its demo look](docs/pictures/demo-look.jpg) |
+
+Taken in opennice with the HD add-on. The game content shown belongs to its owners and is not part of this project.
+
+## What it offers
+
+* **Modes:** quick race, training, time attack with ghosts, arcade game, career, fox hunting, death match, race series, replays
+* **LAN games** on up to eight computers, with the track and cars shown in the lobby
+* **Modern picture** in any resolution up to ultrawide, every effect a switch; optional HD textures made on your computer
+* **More weather:** fog, morning, evening and rainy night beside day, night, rain and snow; every track also mirrored
+* **N.I.C.E. 1 built in**, if you own it: up to 25 tracks and three cars
+* **All 12 cheats** found in the original, five for races and seven for the career: [list and explanation](docs/cheats.md)
+* **Keyboard and gamepad**, freely assignable: see [Controls](#controls)
+* German and English
 
 ## Download and play
 
@@ -20,7 +63,33 @@ Done, begun, open and the differences from the original: **[docs/status.md](docs
    is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
    Windows may warn because the program is not signed: "More info" > "Run anyway".
 
-### External files at a glance
+## Controls
+
+Keyboard and gamepad work at the same time; there is nothing to switch. All 14 actions can be assigned in Settings >
+"Controls", up to two keys or inputs each.
+
+| Device | Supported? |
+|---|---|
+| **Keyboard** | yes |
+| **Xbox controllers** (360, One, Series) and others that work as an Xbox controller (XInput) | yes, the first one connected, with analogue steering, throttle and brake, and vibration (strength adjustable); also in the menus |
+| **PlayStation, Switch and older controllers** | not directly; only through a program that presents them as an Xbox controller, such as Steam Input or DS4Windows (not tested) |
+| **Steering wheels, pedals, joysticks** | not directly, and no force feedback |
+| **Mouse** | menus only |
+
+| Action | Keyboard | Xbox controller |
+|---|---|---|
+| Steer | Left / Right or A / D | left stick |
+| Throttle, brake and reverse | Up / Down or W / S | RT / LT |
+| Handbrake | Space | A |
+| Gear up / down | E / Q | X / B |
+| Nitro | N or Shift | D-pad down |
+| Fire, next / previous weapon | Ctrl or F, X / C | RB, D-pad right / left |
+| Back onto the road | R | Back |
+| Horn | H | LB |
+| Camera | F1 or V | Y |
+| Pause | Esc | Start |
+
+## External files
 
 None of these files is part of this repository or of the releases. Only the first one is needed. The main menu's page
 **"Found content"** shows what opennice has found on your computer and opens the page where you get what is missing.
@@ -36,7 +105,7 @@ None of these files is part of this repository or of the releases. Only the firs
 | **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.0.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
 | **Media Feature Pack** | only on Windows N editions | music other than WAV | Windows settings, optional features | by itself |
 
-### German or English version?
+## German or English version?
 
 GOG gives you the installers of both languages with one purchase. **The German versions contain more:**
 
@@ -65,7 +134,7 @@ folder can be changed in the settings; for N.I.C.E. 2 with the line `game=` in `
 one is in use. Please copy only between your own installations and do not pass the files on. In a LAN game everybody
 needs the chosen track and cars; the lobby says who lacks what.
 
-### The optional parts in detail
+## The optional parts in detail
 
 * **N.I.C.E. 1.** Its tracks and cars are read out of your own installation while you play; nothing is converted or
   copied to disk. Its tracks are in the track list of the quick race and the LAN game, its three cars in every car choice.
@@ -156,40 +225,6 @@ game\build\opennice.exe
 
 The program only reads the game's folder; settings and saved games lie beside the program. `tools\release.ps1` builds both
 release ZIPs into `local\release`.
-
-## Cheats
-
-The original's five cheat words work here, too. Type a word with the letter keys, in the menu or during a race, in one
-go: no Shift, no other key in between, otherwise start again. A note at the top right says what happened. Nothing is
-saved: after a restart all cheats are off. Typing a word a second time switches its cheat off.
-
-| Word | What it does |
-|---|---|
-| `IMPACT` | Endless ammunition for every car that has weapons. Works at once. |
-| `MACHTHREE` | From the next race on you drive the **Funny Car** (4100 hp, the car of the folder `Autos\cheat`), whatever car you chose. |
-| `OVERKILL` | In the next race you alone get all weapons, also in a race without weapons. Once only. |
-| `BUGGYBOY` | Developer keys in the race: **W** repairs your car, **A** lets the computer drive (press again to drive yourself), **9** / **6** make the opponents 1 % stronger / weaker. |
-| `ALLOFF` | Switches all cheats off. |
-
-Cheats only count in races on one computer; in a LAN game they do nothing. A race with a cheat sets no best lap and
-leaves no ghost. The Funny Car can also be chosen in the car list, but it never drives as an opponent; in a LAN game
-only when the host allows it ("Funny Car allowed"). Details: [docs/features.md](docs/features.md#cheats).
-
-### Career cheats
-
-The career of the original has seven more words. Each works only on its own screen of the career; type it there the same way.
-What they change in the career is saved with it.
-
-| Word | Where | What it does |
-|---|---|---|
-| `HILDEGARD` | Car dealer | You get 250,000 $. Works every time. |
-| `CARINFO` | Car dealer | Shows the numbers of the car on offer: new price, sale price, repairs, kilometres, levels of the parts, nitro. Type it again to hide them. |
-| `LISELOTTE` | Workshop | Your car of this class gets every part at level 5 and nitro, free. |
-| `LISELOTTE` | Weapons | Every weapon you own is loaded with 99 shots. |
-| `LIKEPAMELA` | Career menu | The same as `LISELOTTE` in the workshop. |
-| `ARMANDA` | Standings | Each of the three classes goes one league up (at most Master). |
-| `CLEMENTINE` | New career | Adds the row "League": all three classes start in the league you choose. |
-| `MCCOY` | Race options | Shows the opponents' strength of each career class. Type it again to hide it. |
 
 ## Python tools and viewer
 
