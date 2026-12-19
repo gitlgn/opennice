@@ -1575,7 +1575,7 @@ static void lan_screen(void)
         add(ROW_INFO, side(g_lan.bad, text, sizeof text), "")->does = 1;
     for (i = 0; i < n; i++) {
         const char *t = lan_track(found[i].dir, found[i].level);
-        int fits = found[i].proto == LAN_PROTO && found[i].sim == RACE_SIM, open = fits && (found[i].racing || found[i].players < RACE_CARS);
+        int fits = found[i].proto == LAN_PROTO && found[i].sim == LAN_VERSION, open = fits && (found[i].racing || found[i].players < RACE_CARS);
         if (!found[i].name[0] || !strcmp(found[i].name, "Player") || !strcmp(found[i].name, "Spieler"))      /* the host gave no name */
             snprintf(label[i], sizeof label[i], "%s", T("Network game", "Spiel im Netzwerk"));
         else
@@ -1585,7 +1585,7 @@ static void lan_screen(void)
         else
             add(ROW_OFF, label[i], "");
         if (!fits)
-            snprintf(g_row[g_nrow - 1].shown, 64, "%s", found[i].sim > RACE_SIM || found[i].proto > LAN_PROTO ? T("newer version: please update", "neuere Version: bitte aktualisieren")
+            snprintf(g_row[g_nrow - 1].shown, 64, "%s", found[i].sim > LAN_VERSION || found[i].proto > LAN_PROTO ? T("newer version: please update", "neuere Version: bitte aktualisieren")
                      : T("older version: has to update", "\xe4ltere Version: muss aktualisieren"));
         else
             snprintf(g_row[g_nrow - 1].shown, 64, "%d / %d   %s%s", found[i].players, RACE_CARS, found[i].locked ? T("password, ", "Passwort, ") : "", found[i].racing ? T("race is on", "f\xe4hrt gerade") : t ? t : found[i].dir);

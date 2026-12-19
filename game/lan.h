@@ -12,9 +12,11 @@
 #define N2_LAN_H
 #include "race.h"
 #include "rollback.h"
+#include "version.h"
 
 #define LAN_PORT  52098                  /* and the three after it, for several programs on one computer */
 #define LAN_PROTO 6
+#define LAN_VERSION (N2_V_MAJOR << 12 | N2_V_MINOR << 6 | N2_V_PATCH)       /* only the same version of the program plays together; 1.0.0 called itself 1 */
 #define LAN_NAME  16
 
 enum { LAN_OFF, LAN_LOOKING, LAN_JOINING, LAN_LOBBY, LAN_LOADING, LAN_RACING };

@@ -61,7 +61,6 @@ void race_back(const race_kept *k);      /* goes on from there */
 void race_forget(race_kept *k);
 size_t race_kept_size(const race_kept *k);
 unsigned race_sum(int all);              /* check sum; all: also what only concerns this computer's picture and sound */
-#define RACE_SIM 1                       /* the race's arithmetic: one more with every change of engine/ that a race can feel */
 typedef struct { unsigned program, track, types, car[RACE_CARS]; } race_files;      /* check sums of what was loaded for the race */
 void race_loaded(race_files *out);
 void race_heard(int step);               /* before steps are computed again: sounds up to this step are settled */

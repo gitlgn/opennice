@@ -1,4 +1,4 @@
-opennice 1.0.0
+opennice 1.0.1
 ==============
 
 opennice ist ein offener Nachbau des Rennspiels N.I.C.E. 2 (Synetic 1998, englisch BreakNeck)
@@ -86,7 +86,8 @@ opennice.log        Log des letzten Starts
 ghosts\, replays\   Geister und gespeicherte Wiederholungen
 demo1998\           Autos aus der Demo von 1998, wenn du sie eingelesen hast
 
-Fuer ein Update einfach die neue opennice.exe und opennice.map darueber kopieren.
+Fuer ein Update einfach die neue opennice.exe und opennice.map darueber kopieren. Im LAN
+brauchen alle Computer dieselbe Version.
 
 
 Fehler melden

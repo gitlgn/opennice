@@ -1,6 +1,6 @@
 # Where the project stands
 
-Last updated 2026-12-19 for version 1.0.0, the first release. The comparison with the original, function by function, is in
+Last updated 2026-12-19 for version 1.0.1. The comparison with the original, function by function, is in
 [features.md](features.md), the faults found and fixed in [fixes.md](fixes.md), the parts of the project in
 [development.md](development.md).
 
@@ -83,7 +83,7 @@ Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, tit
 
 ## The release
 
-* Version 1.0.0 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998, "N2O" (`game/opennice.ico`, `docs/logo.png`, drawn by `tools/logo.py`)
+* Version 1.0.1 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998, "N2O" (`game/opennice.ico`, `docs/logo.png`, drawn by `tools/logo.py`)
 * `tools/release.ps1` builds and packs `local/release/opennice-<version>.zip`: exe, map, `LIESMICH.txt` / `README.txt` (from `release/`), licence
 * Beside it `opennice-HD-<version>.zip`, the HD add-on: folder `hdtool` with Real-ESRGAN-ncnn-vulkan 0.2.5.0 (with its model animevideov3 for lettering) and the model 4x-HDCube, all unchanged and downloaded by the script from their makers' pages, with their licences and `HD-LIESMICH.txt` / `HD-README.txt`
 * The README says where to get the game (GOG), the demo of 1998 (Internet Archive) and the soundtracks (Steam, free additions that need the games there), and what the N editions of Windows lack

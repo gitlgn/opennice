@@ -7,6 +7,6 @@
 #define N2_WEB "https://github.com/gitlgn/opennice"      /* its page */
 #define N2_V_MAJOR 1
 #define N2_V_MINOR 0
-#define N2_V_PATCH 0
-#define N2_VERSION "1.0.0"
+#define N2_V_PATCH 1
+#define N2_VERSION "1.0.1"
 #endif

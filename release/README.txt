@@ -1,4 +1,4 @@
-opennice 1.0.0
+opennice 1.0.1
 ==============
 
 opennice is an open reimplementation of the racing game N.I.C.E. 2 (Synetic 1998, English
@@ -86,7 +86,8 @@ opennice.log        log of the last start
 ghosts\, replays\   ghosts and saved replays
 demo1998\           cars of the 1998 demo, if you added them
 
-To update, copy the new opennice.exe and opennice.map over the old ones.
+To update, copy the new opennice.exe and opennice.map over the old ones. For LAN games all
+computers need the same version.
 
 
 Reporting a problem

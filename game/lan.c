@@ -373,7 +373,7 @@ static void knock(block *m, const struct sockaddr_in *from, rollback *r)
         unlink_last();
         return;
     }
-    if (racing(r) && sim == RACE_SIM && (c = was_here(s.name)) != -1) {
+    if (racing(r) && sim == LAN_VERSION && (c = was_here(s.name)) != -1) {
         if (c < 0) {
             unlink_last();                               /* asks again */
             return;
@@ -386,7 +386,7 @@ static void knock(block *m, const struct sockaddr_in *from, rollback *r)
     }
     for (c = 0; c < RACE_CARS && (g_lan.seat[c].here || c == g_lan.me); c++)
         ;
-    why = sim != RACE_SIM ? NO_VERSION : g_lan.phase != LAN_LOBBY ? NO_RACING : c == RACE_CARS ? NO_FULL : 0;
+    why = sim != LAN_VERSION ? NO_VERSION : g_lan.phase != LAN_LOBBY ? NO_RACING : c == RACE_CARS ? NO_FULL : 0;
     if (why) {
         unlink_last();
         refuse(from, why);
@@ -411,7 +411,7 @@ static void host_hears(block *m, int kind, const seal_link *l, const struct sock
             return;
         for (c = n = 0; c < RACE_CARS; c++)
             n += g_lan.seat[c].here;
-        begin(&a, M_HERE), w(&a, LAN_PROTO, 2), w(&a, RACE_SIM, 2), ws(&a, g_name, LAN_NAME);
+        begin(&a, M_HERE), w(&a, LAN_PROTO, 2), w(&a, LAN_VERSION, 2), ws(&a, g_name, LAN_NAME);
         ws(&a, g_lan.choice.dir, 12), ws(&a, g_lan.choice.level, 12), w(&a, n, 1), w(&a, g_lan.phase != LAN_LOBBY, 1);
         if (full)
             w(&a, g_locked, 1), wb(&a, g_salt, SEAL_SALT), wb(&a, seal_own(), SEAL_PUB);
@@ -782,7 +782,7 @@ void lan_pump(double now, rollback *r)
     }
     if (g_lan.phase == LAN_JOINING) {
         if (g_host.l) {
-            begin_sealed(&m, M_JOIN), name_it(&m, g_host.l), wb(&m, seal_own(), SEAL_PUB), w(&m, RACE_SIM, 2), put_seat(&m, &g_lan.seat[0]);
+            begin_sealed(&m, M_JOIN), name_it(&m, g_host.l), wb(&m, seal_own(), SEAL_PUB), w(&m, LAN_VERSION, 2), put_seat(&m, &g_lan.seat[0]);
             if ((m.n = seal_close(g_host.l, m.b, HEAD + SEAL_PUB, m.n, ROOM)) != 0)
                 post(&m, &g_host.at);
         }
