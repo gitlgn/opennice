@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# opeNice2 - open reimplementation of N.I.C.E. 2
 """Item slot 8 projectile pool of n2_arc.exe (offline game).
 
 Pool: 32 records of 0x50 bytes at POOL8 (0x4c50f8), live count at POOL8_COUNT (0x4c42a8).
