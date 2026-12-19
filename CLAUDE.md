@@ -6,7 +6,7 @@ Open reimplementation of the racing game N.I.C.E. 2 (1998). `engine/` = the orig
 
 ## Never
 
-* Never commit or publish original game data, extracted assets, pictures of them, texts of the game, or verbatim decompiler or disassembler output. Only own code and descriptions of formats. This also holds for the 1998 demo. Only exception (owner, 2026-12-19): the screenshots of the running program for the README in `docs/pictures/`.
+* Never commit or publish original game data, extracted assets, pictures of them, texts of the game, or verbatim decompiler or disassembler output. Only own code and descriptions of formats. This also holds for the 1998 demo. Only exception (owner, 2026-12-19): the screenshots of the running program for the README in `docs/pictures/`, with two comparison pictures of the original programs (`compare-nice1.jpg`, `compare-nice2.jpg`).
 * Never put private data into the repository: names, Windows user or computer names, local paths. Driver 0's name in recordings (+0x38, also in the output of `rpy.py`) is the player's: do not print it.
 * Never make the repository public or create a release without the owner's word.
 * Never run `game/build/opennice.exe` for tests, nor change or delete the files beside it (`opennice.ini`, `.arc`, `.car`, `.rec`, `ghosts`, `replays`, `demo1998`, logs, marks): they are the player's own. Test with a copy in another folder.

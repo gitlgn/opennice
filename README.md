@@ -11,7 +11,16 @@ the original game data.
 
 ## Pictures
 
-The same moment of the same replay, with the modern graphics off and on. Every effect has its own switch in the settings.
+**Then and now:** the original programs in their own 640 x 480, and opennice with everything switched on
+
+| The originals | opennice |
+|---|---|
+| ![N.I.C.E. 1, original program](docs/pictures/compare-nice1.jpg) | ![The same track and car in opennice](docs/pictures/compare-opennice1.jpg) |
+| *N.I.C.E. 1: Swiss 2, in the Impala* | *The same village, the same car and weather, seen from outside* |
+| ![N.I.C.E. 2, original program](docs/pictures/compare-nice2.jpg) | ![The same bend and car in opennice](docs/pictures/compare-opennice2.jpg) |
+| *N.I.C.E. 2: Austria 1 in the rain* | *The same bend, car and weather* |
+
+**Off and on:** the same moment of the same replay, with the modern graphics off and on. Every effect has its own switch in the settings.
 
 | Off | On |
 |---|---|
@@ -42,7 +51,7 @@ The same moment of the same replay, with the modern graphics off and on. Every e
 | ![The Impala](docs/pictures/n1-impala.jpg) | ![The Mustang](docs/pictures/n1-mustang.jpg) | ![The Hellcat](docs/pictures/n1-hellcat.jpg) |
 
 Content of N.I.C.E. 1 and of the demo needs your own copy of them ([External files](#external-files)). Taken in opennice with the
-HD add-on. The game content shown belongs to its owners and is not part of this project.
+HD add-on, except the two pictures of the originals. The game content shown belongs to its owners and is not part of this project.
 
 ## What it offers
 
