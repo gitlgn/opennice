@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """The C port (engine/*.c) from Python: loads the 64-bit test build
 engine/build/n2test.dll and runs its routines on a physics.Mem.
 

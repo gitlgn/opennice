@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - physics step: terrain ray, contact list, body points, impulses,
+ * opennice - physics step: terrain ray, contact list, body points, impulses,
  * damage, sparks and car-car hits (C port of tools/physics.py).
  */
 #include <math.h>

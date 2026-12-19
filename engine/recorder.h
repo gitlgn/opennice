@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the replay recorder (recorder.c): the per-frame recording 0x43a260
+ * opennice - the replay recorder (recorder.c): the per-frame recording 0x43a260
  * and the two sound events 0x43b610 / 0x43b6b0.
  *
  * cdecl with the original's arguments. They only write the recorder's state and

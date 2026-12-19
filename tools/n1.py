@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Readers for the data of N.I.C.E. 1 ("Have a N.I.C.E. day!", Synetic 1997).
 
 Only for looking at the files; nothing of N.I.C.E. 1 is used by the game yet.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the sounds of a level: the general list (0x430022), two per car (0x4304e3)
+ * opennice - the sounds of a level: the general list (0x430022), two per car (0x4304e3)
  * and the track's ambient tables (0x4305ca..0x430c89). C version of tools/sound_load.py,
  * see there for the notes. What the original does with a sample is the program's matter
  * (n2_load_sample); a sample that is missing is left out instead of ending the race. */

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Rename an imported DLL in a PE file (new name must not be longer).
 
 usage: patch_import.py <exe> <old dll name> <new dll name>

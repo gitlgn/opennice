@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - race logic and driver AI between two physics steps (race_ai.c),
+ * opennice - race logic and driver AI between two physics steps (race_ai.c),
  * ported from tools/race.py. Each routine takes what the original takes (car
  * pointer or nothing) and works on engine memory like the original.
  */

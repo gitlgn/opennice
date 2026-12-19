@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """'!SSM' compression used by every entry of a Synetic .SYN container.
 
 Header: char[4] '!SSM', u32 unpacked size. Then an LZSS stream:

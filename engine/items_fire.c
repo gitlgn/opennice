@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - item fire 0x442b50 and effect object mover 0x447210
+ * opennice - item fire 0x442b50 and effect object mover 0x447210
  * (tools/race.py item_fire, tools/items_fxobj.py fxobj_frame in C).
  *
  * Floating point as the Python ports: engine floats read as double, arithmetic

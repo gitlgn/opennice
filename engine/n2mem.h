@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - engine memory access for the C port.
+ * opennice - engine memory access for the C port.
  *
  * The C routines work on the engine's memory like the original: absolute
  * addresses of the German n2_arc.exe (1.0.4). Inside the game (hook DLL,

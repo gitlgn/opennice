@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the rules of the championship, see career.h and docs/career.md. */
+ * opennice - the rules of the championship, see career.h and docs/career.md. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <ctype.h>
 #include <math.h>

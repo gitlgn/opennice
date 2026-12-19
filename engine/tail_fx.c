@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - frame tail: dust particles 0x411460, sparks 0x411020 and the
+ * opennice - frame tail: dust particles 0x411460, sparks 0x411020 and the
  * player's target lock 0x447d00. C port of tools/race.py (dust_frame,
  * spark_frame) and tools/tail_lock.py (target_lock).
  */

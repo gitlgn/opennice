@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - test build of the C port (64-bit DLL for tools/ctest.py).
+ * opennice - test build of the C port (64-bit DLL for tools/ctest.py).
  * Pages of the 32-bit engine address space are mapped on first use through a
  * callback that the test sets; it hands out 4 KiB buffers it owns.
  */

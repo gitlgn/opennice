@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the in-race camera (camera.c): the part of the race loop 0x41e710
+ * opennice - the in-race camera (camera.c): the part of the race loop 0x41e710
  * from 0x421164 to 0x421982, which places the camera on the camera car once a
  * frame after the cars' physics (it is inline code in the original, not a
  * function).

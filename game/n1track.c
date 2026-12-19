@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The tracks of N.I.C.E. 1 as N.I.C.E. 2 tracks (n1track.h): the twelve of the game and, when the folder is the German
  * "ALL IN ONE", the thirteen of its TRACK PACK and BONUSTRACK (Lvlmaps2, IDLS2). Each scenario is a folder of its own
  * (N1Egypt ...) with two levels (N1Egypt1, N1Egypt2; the bonus track has one). Read from the player's N1 folder and turned into a LVL with its lists while it is

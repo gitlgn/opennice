@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - plays the original's clips: AVI files with Cinepak pictures and plain PCM sound, one at a time. */
+ * opennice - plays the original's clips: AVI files with Cinepak pictures and plain PCM sound, one at a time. */
 #ifndef N2_VIDEO_H
 #define N2_VIDEO_H
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Race-frame sound logic: the track's ambient sounds 0x442130 and the camera car's
 announcer block 0x4201a4..0x42041f of the race loop.
 

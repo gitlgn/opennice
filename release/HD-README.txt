@@ -1,16 +1,16 @@
-opeNice2 HD add-on
+opennice HD add-on
 ==================
 
-With this add-on opeNice2 makes every picture (texture) of the game four times larger on
+With this add-on opennice makes every picture (texture) of the game four times larger on
 your computer, with the AI model 4x-HDCube. The pictures are made only on your computer,
 out of your own installation; none of them is handed out.
 
 
 Installation
 ------------
-1. Put the folder "hdtool" from this ZIP into the folder of opeNice2, beside
-   opennice2.exe (the folder "hd" will appear there later).
-2. Start opeNice2: Settings > Picture > "Make HD textures".
+1. Put the folder "hdtool" from this ZIP into the folder of opennice, beside
+   opennice.exe (the folder "hd" will appear there later).
+2. Start opennice: Settings > Picture > "Make HD textures".
 3. The first run makes all of about 850 pictures: about half an hour up to some hours,
    depending on the graphics card. It goes on while you drive; Enter on the same row
    stops it, what is done stays, a new run makes only what is missing.
@@ -33,4 +33,4 @@ hdtool\4x_HDCube_200k.pth
     https://github.com/Venomalia/HDcube
 
 If you prefer to download them yourself: put the same six files from the two pages above
-into a folder "hdtool" beside opennice2.exe.
+into a folder "hdtool" beside opennice.exe.

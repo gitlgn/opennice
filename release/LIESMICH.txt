@@ -1,7 +1,7 @@
-opeNice2 1.0.0
+opennice 1.0.0
 ==============
 
-opeNice2 ist ein offener Nachbau des Rennspiels N.I.C.E. 2 (Synetic 1998, englisch BreakNeck)
+opennice ist ein offener Nachbau des Rennspiels N.I.C.E. 2 (Synetic 1998, englisch BreakNeck)
 fuer heutiges Windows. Physik und Computerfahrer sind die des Originals, Grafik, Ton, Menues
 und LAN-Spiel sind neu.
 
@@ -16,21 +16,21 @@ Voraussetzungen
 * eine Grafikkarte mit Direct3D 11 und einem aktuellen Treiber
 * die eigene Installation des Originals (siehe oben)
 
-Mehr ist nicht noetig: Kein DirectX-Setup, keine Laufzeitbibliothek. Was opeNice2 braucht,
+Mehr ist nicht noetig: Kein DirectX-Setup, keine Laufzeitbibliothek. Was opennice braucht,
 gehoert zu Windows.
 
 Auf den N-Ausgaben von Windows (ohne Media Player) fehlt "Media Foundation". Dann spielt
-opeNice2 eigene Musik nur als WAV. Nachruesten: Einstellungen > Apps > Optionale Features >
+opennice eigene Musik nur als WAV. Nachruesten: Einstellungen > Apps > Optionale Features >
 "Media Feature Pack".
 
 
 Installation
 ------------
 1. Den Ordner aus dem ZIP an eine Stelle entpacken, an der du schreiben darfst,
-   zum Beispiel "Dokumente\opeNice2". Nicht nach "C:\Programme": opeNice2 legt
+   zum Beispiel "Dokumente\opennice". Nicht nach "C:\Programme": opennice legt
    Einstellungen, Spielstaende, Bestzeiten und Wiederholungen neben die Exe.
-2. opennice2.exe starten.
-3. Die Installation von GOG findet opeNice2 selbst. Sonst fragt es beim ersten Start nach
+2. opennice.exe starten.
+3. Die Installation von GOG findet opennice selbst. Sonst fragt es beim ersten Start nach
    dem Ordner des Originals: den Ordner waehlen, in dem n2_arc.exe, Strecken.txt und der
    Ordner Autos liegen.
 
@@ -42,7 +42,7 @@ Das Original wird nur gelesen, nie veraendert.
 
 Wahlweise
 ---------
-Im Hauptmenue zeigt "Gefundene Inhalte", was opeNice2 auf deinem Computer gefunden hat, und
+Im Hauptmenue zeigt "Gefundene Inhalte", was opennice auf deinem Computer gefunden hat, und
 oeffnet die Seite, auf der du Fehlendes bekommst.
 
 * N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): bringt
@@ -55,12 +55,12 @@ oeffnet die Seite, auf der du Fehlendes bekommst.
 * Autos der Demo von 1998: Die Demo vom April 1998 bewahrt das Internet Archive auf,
   https://archive.org/details/nice-2-demo (das ISO, 24 MB). Einstellungen > "Demo-Autos
   1998 laden" nimmt das ISO oder das ZIP des Eintrags, wie es ist.
-* Musik: Die Soundtracks beider Spiele spielt opeNice2, wenn Steam sie installiert hat.
+* Musik: Die Soundtracks beider Spiele spielt opennice, wenn Steam sie installiert hat.
   Sie sind freie Zusaetze zu den Spielen auf Steam und brauchen das Spiel dort:
   https://store.steampowered.com/app/1285980/ (N.I.C.E. 1, Spiel: app/844940)
   https://store.steampowered.com/app/1286440/ (N.I.C.E. 2, Spiel: app/853330)
   Eigene Musik: Einstellungen > Ton > Titel und Ordner.
-* HD-Texturen: der HD-Zusatz opeNice2-HD-<Version>.zip auf derselben Seite wie dieses
+* HD-Texturen: der HD-Zusatz opennice-HD-<Version>.zip auf derselben Seite wie dieses
   ZIP, siehe HD-LIESMICH.txt darin. Der erste Lauf rechnet einmalig alle Bilder auf
   deinem Computer (eine halbe Stunde bis einige Stunden).
 
@@ -76,28 +76,28 @@ F6 im Rennen setzt eine Marke ins Log, wenn dir etwas seltsam vorkommt.
 
 Dateien neben der Exe
 ---------------------
-opennice2.ini       Einstellungen
-opennice2.car       Karriere
-opennice2.rec       Bestzeiten
-opennice2.log       Log des letzten Starts
+opennice.ini        Einstellungen
+opennice.car        Karriere
+opennice.rec        Bestzeiten
+opennice.log        Log des letzten Starts
 ghosts\, replays\   Geister und gespeicherte Wiederholungen
 demo1998\           Autos aus der Demo von 1998, wenn du sie eingelesen hast
 
-Fuer ein Update einfach die neue opennice2.exe und opennice2.map darueber kopieren.
+Fuer ein Update einfach die neue opennice.exe und opennice.map darueber kopieren.
 
 
 Fehler melden
 -------------
 Bitte mitschicken:
 * was du gemacht hast und was passiert ist
-* opennice2.log (bei einem Absturz steht dort die Stelle)
+* opennice.log (bei einem Absturz steht dort die Stelle)
 * Version (steht oben im Hauptmenue) und ob deutsches oder englisches Original
-Die Datei opennice2.map gehoert zur Exe: Sie macht Absturzstellen lesbar und muss zur
+Die Datei opennice.map gehoert zur Exe: Sie macht Absturzstellen lesbar und muss zur
 selben Version gehoeren.
 
 
 Lizenz
 ------
-opeNice2 steht unter der GNU General Public License, Version 3 oder spaeter (LICENSE).
-N.I.C.E. 2 und BreakNeck sind Marken ihrer Inhaber. opeNice2 enthaelt keine Daten des
+opennice steht unter der GNU General Public License, Version 3 oder spaeter (LICENSE).
+N.I.C.E. 2 und BreakNeck sind Marken ihrer Inhaber. opennice enthaelt keine Daten des
 Originals.

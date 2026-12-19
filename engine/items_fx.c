@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - object pools of the frame tail (spin objects, markers, sound
+ * opennice - object pools of the frame tail (spin objects, markers, sound
  * points) and the segment-against-mesh test; C port of tools/items_fxpool.py.
  */
 #include <math.h>

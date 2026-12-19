@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - fired-shell pools (item slots 6, 7 and 8); C port of
+ * opennice - fired-shell pools (item slots 6, 7 and 8); C port of
  * tools/items_pickups.py and tools/items_pool8.py.
  *
  * The impulse / dent routines 0x439a30 and 0x427b80 are private copies

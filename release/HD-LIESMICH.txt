@@ -1,7 +1,7 @@
-opeNice2 HD-Zusatz
+opennice HD-Zusatz
 ==================
 
-Mit diesem Zusatz vergroessert opeNice2 alle Bilder (Texturen) des Spiels auf deinem
+Mit diesem Zusatz vergroessert opennice alle Bilder (Texturen) des Spiels auf deinem
 Computer viermal mit dem KI-Modell 4x-HDCube. Die Bilder entstehen nur bei dir,
 aus deiner eigenen Installation; verteilt wird nichts davon. Ist N.I.C.E. 1 da, kommen
 die Bilder seiner zwoelf Strecken dazu (rund 100, wenige Minuten); Schilder und Werbung
@@ -10,9 +10,9 @@ rechnet dabei das Real-ESRGAN-Modell animevideov3, das Schrift sauberer laesst.
 
 Installation
 ------------
-1. Den Ordner "hdtool" aus diesem ZIP in den Ordner von opeNice2 legen, also neben
-   opennice2.exe (dort entsteht spaeter auch der Ordner "hd").
-2. opeNice2 starten: Einstellungen > Bild > "HD-Texturen erstellen".
+1. Den Ordner "hdtool" aus diesem ZIP in den Ordner von opennice legen, also neben
+   opennice.exe (dort entsteht spaeter auch der Ordner "hd").
+2. opennice starten: Einstellungen > Bild > "HD-Texturen erstellen".
 3. Der erste Lauf rechnet alle rund 850 Bilder: je nach Grafikkarte etwa eine halbe
    Stunde bis einige Stunden. Er laeuft auch weiter, waehrend du faehrst; Enter auf
    derselben Zeile haelt ihn an, Fertiges bleibt, ein neuer Lauf macht nur, was fehlt.
@@ -35,4 +35,4 @@ hdtool\4x_HDCube_200k.pth
     https://github.com/Venomalia/HDcube
 
 Wer lieber selbst laedt: dieselben sechs Dateien von den beiden Seiten oben in einen
-Ordner "hdtool" neben opennice2.exe legen.
+Ordner "hdtool" neben opennice.exe legen.

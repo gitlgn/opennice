@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The native program: races, replays and track tours.
  *
- * opennice2 <game dir> [--track T --level L | --replay file.rpy] [options]
+ * opennice <game dir> [--track T --level L | --replay file.rpy] [options]
  *   --car CODE     put this car on the track (with --track), at road point --frame
  *   --paint N      its paint, 0..7
  *   --size WxH     window size (default 1280x720)
@@ -4225,7 +4225,7 @@ static int check_arcade(int games)                       /* whole arcade games b
                 static arcade_game was;
                 char file[300];
                 was = g_arc;
-                snprintf(file, sizeof file, "%s\\opennice2.arc", g_home);
+                snprintf(file, sizeof file, "%s\\opennice.arc", g_home);
                 memset(&g_arc, 0, sizeof g_arc);
                 arcade_load(file, g_game_dir);
                 if (was.on && memcmp(&was, &g_arc, sizeof was))
@@ -4294,6 +4294,23 @@ static int record_sound(draw_view *v, const char *how)   /* for checks: what wou
 #include "../movie/movie.c"
 #endif
 
+/* Until December 2026 the program was called opennice2: copies its settings, career and best laps once; the old files stay. */
+static void take_over(const char *ini)
+{
+    static const char *end[] = {"ini", "arc", "car", "rec"};
+    const char *slash = strrchr(ini, '\\');
+    char from[300], to[300];
+    struct _stat64 st;
+    int i, n = slash ? (int)(slash - ini) : 0;
+    if (!slash || !_stat64(ini, &st))
+        return;
+    for (i = 0; i < 4; i++) {
+        snprintf(from, sizeof from, "%.*s\\opennice2.%s", n, ini, end[i]);
+        snprintf(to, sizeof to, "%.*s\\opennice.%s", n, ini, end[i]);
+        CopyFileA(from, to, TRUE);
+    }
+}
+
 int main(int argc, char **argv)
 {
     struct _stat64 before;                               /* when the settings were written last */
@@ -4305,9 +4322,9 @@ int main(int argc, char **argv)
     draw_view view;
     HWND h = NULL;
     if (argc > 1 && !strcmp(argv[1], "--help")) {
-        printf("usage: opennice2 [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
+        printf("usage: opennice [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"
-               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--event 1 (training) or 2 (time attack)] [--set name=number (as in opennice2.ini)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
+               "       [--bench N] [--sound channels,seconds,file.wav] [--race S (seconds, computer drivers)] [--event 1 (training) or 2 (time attack)] [--set name=number (as in opennice.ini)] [--menu keys (u d l r, e = enter, b = back)], with --shot\n"
                "       --import-demo file folder    --demo folder, --home folder, in this order before all others\n"
                "       <game dir> --check-race track level car,car,... steps file [options word]\n");
         return 0;
@@ -4348,6 +4365,7 @@ int main(int argc, char **argv)
         GetModuleFileNameA(NULL, ini, sizeof ini - 4);
         if (strrchr(ini, '.'))
             strcpy(strrchr(ini, '.'), ".ini");
+        take_over(ini);
         if (!_stat64(ini, &before))
             away = (int)((_time64(NULL) - before.st_mtime) / 86400);
         settings_load(ini);
@@ -4394,7 +4412,7 @@ int main(int argc, char **argv)
             return h.finished && !h.failed ? 0 : 1;
         }
     if (g_home[0]) {
-        snprintf(ini, sizeof ini, "%s\\opennice2.rec", g_home);
+        snprintf(ini, sizeof ini, "%s\\opennice.rec", g_home);
         record_load(ini);
     }
     for (i = first; i + 1 < argc; i += 2) {
@@ -4489,9 +4507,9 @@ int main(int argc, char **argv)
     volumes();
     if (!menu_init(dir))
         fprintf(stderr, "the menus cannot be built: lists or fonts are missing\n");
-    snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice2.arc" : "");
+    snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice.arc" : "");
     arcade_load(ini, dir);
-    snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice2.car" : "");
+    snprintf(ini, sizeof ini, "%s%s", g_home, g_home[0] ? "\\opennice.car" : "");
     career_load(ini, dir);
     g_films_quiet = g_check && !getenv("N2_EDDI");
     if (direct) {

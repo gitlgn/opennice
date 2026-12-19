@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Reader for open2h_probe.bin (records written by hook/open2h.c).
 
 Each record: header (probe id, car-0 step, car index, CPU registers, x87

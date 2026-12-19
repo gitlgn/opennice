@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The HD add-on (hdmake.h). One picture after the other, each by its own run of the upscaler with a time limit, so that
  * nothing can hang; what is done stays done. The model file is read, never run: only its weights are taken. */
 #define _CRT_SECURE_NO_WARNINGS

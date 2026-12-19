@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - music in the race. The original played the CD in the drive; here: the soundtracks of N.I.C.E. 2 (the game's
+ * opennice - music in the race. The original played the CD in the drive; here: the soundtracks of N.I.C.E. 2 (the game's
  * Music folder, else the Steam soundtrack) and N.I.C.E. 1 (Steam soundtrack), and a folder of the player's own choice.
  * Without any of them there is no music. */
 #ifndef N2_MUSIC_H

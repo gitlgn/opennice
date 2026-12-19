@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - car physics step 0x431a80 (C port of tools/physics.py).
+ * opennice - car physics step 0x431a80 (C port of tools/physics.py).
  *
  * The car is the engine's 0x778-byte record at engine address `car`; S(i) etc.
  * index it in 4-byte slots like physics.py's float32 array s.

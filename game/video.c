@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the original's clips, see video.h.
+ * opennice - the original's clips, see video.h.
  *
  * AVI: RIFF of chunks; "hdrl" describes the streams, "movi" holds the pictures (nndc) and the sound (nnwb) in order.
  * Cinepak: a picture is cut into strips, a strip has two code books (V1, V4) of 2 x 2 blocks (four brightnesses and two

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Grass beside the road (docs/renderer.md "Nature"): tufts on the faces whose texture is grass, each in the colour the
  * ground has there. Where they stand is computed once per track, always the same. */
 #define _CRT_SECURE_NO_WARNINGS

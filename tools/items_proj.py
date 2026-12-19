@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Projectile / mine items (item slots 1 and 2) of n2_arc.exe.
 
 Pool: 32 objects of 0x48 bytes at 0x4c3998, number in use u32 0x4c47f4.

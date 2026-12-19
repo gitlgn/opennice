@@ -1,7 +1,7 @@
-opeNice2 1.0.0
+opennice 1.0.0
 ==============
 
-opeNice2 is an open reimplementation of the racing game N.I.C.E. 2 (Synetic 1998, English
+opennice is an open reimplementation of the racing game N.I.C.E. 2 (Synetic 1998, English
 title BreakNeck) for today's Windows. Physics and computer drivers are the original's;
 graphics, sound, menus and the LAN game are new.
 
@@ -16,9 +16,9 @@ Requirements
 * a graphics card with Direct3D 11 and a current driver
 * your own installation of the original (see above)
 
-Nothing else: no DirectX setup, no runtime library. What opeNice2 needs is part of Windows.
+Nothing else: no DirectX setup, no runtime library. What opennice needs is part of Windows.
 
-The N editions of Windows (without Media Player) lack "Media Foundation". Then opeNice2
+The N editions of Windows (without Media Player) lack "Media Foundation". Then opennice
 plays your own music only as WAV. To add it: Settings > Apps > Optional features >
 "Media Feature Pack".
 
@@ -26,10 +26,10 @@ plays your own music only as WAV. To add it: Settings > Apps > Optional features
 Installation
 ------------
 1. Unpack the folder from the ZIP to a place where you can write, for example
-   "Documents\opeNice2". Not into "C:\Program Files": opeNice2 keeps settings, career,
+   "Documents\opennice". Not into "C:\Program Files": opennice keeps settings, career,
    best laps and replays beside the exe.
-2. Start opennice2.exe.
-3. opeNice2 finds the GOG installation by itself. Otherwise it asks on the first start for
+2. Start opennice.exe.
+3. opennice finds the GOG installation by itself. Otherwise it asks on the first start for
    the folder of the original: choose the folder that holds n2_arc.exe, Strecken.txt and
    the folder Autos.
 
@@ -41,7 +41,7 @@ The original is only read, never changed.
 
 Optional
 --------
-The main menu's page "Found content" shows what opeNice2 has found on your computer and opens
+The main menu's page "Found content" shows what opennice has found on your computer and opens
 the page where you get what is missing.
 
 * N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): brings
@@ -50,17 +50,17 @@ the page where you get what is missing.
   Settings > "N.I.C.E. 1 folder".
 * German or English: GOG gives you both. The German versions have more (N.I.C.E. 2: six tracks
   and four cars of the Tune-Up; N.I.C.E. 1: the Track Pack). Easiest: install the German
-  ones and set opeNice2 to English. How to copy the content into an English installation
+  ones and set opennice to English. How to copy the content into an English installation
   stands in the README of the project's page.
 * Cars of the 1998 demo: the Internet Archive keeps the demo of April 1998,
   https://archive.org/details/nice-2-demo (the ISO, 24 MB). Settings > "Add demo cars of
   1998" takes the ISO or the item's ZIP as it is.
-* Music: opeNice2 plays the soundtracks of both games when Steam has them installed. They
+* Music: opennice plays the soundtracks of both games when Steam has them installed. They
   are free additions to the games on Steam and need the game there:
   https://store.steampowered.com/app/1285980/ (N.I.C.E. 1, game: app/844940)
   https://store.steampowered.com/app/1286440/ (N.I.C.E. 2, game: app/853330)
   Your own music: Settings > Sound > Titles and folder.
-* HD textures: the HD add-on opeNice2-HD-<version>.zip on the same page as this ZIP, see
+* HD textures: the HD add-on opennice-HD-<version>.zip on the same page as this ZIP, see
   HD-README.txt in it. The first run makes all pictures once on your computer (half an
   hour up to some hours).
 
@@ -76,28 +76,28 @@ F6 in the race puts a mark into the log when something looks odd to you.
 
 Files beside the exe
 --------------------
-opennice2.ini       settings
-opennice2.car       career
-opennice2.rec       best laps
-opennice2.log       log of the last start
+opennice.ini        settings
+opennice.car        career
+opennice.rec        best laps
+opennice.log        log of the last start
 ghosts\, replays\   ghosts and saved replays
 demo1998\           cars of the 1998 demo, if you added them
 
-To update, copy the new opennice2.exe and opennice2.map over the old ones.
+To update, copy the new opennice.exe and opennice.map over the old ones.
 
 
 Reporting a problem
 -------------------
 Please send:
 * what you did and what happened
-* opennice2.log (after a crash it names the place)
+* opennice.log (after a crash it names the place)
 * the version (top of the main menu) and whether your original is German or English
-opennice2.map belongs to the exe: it makes crash places readable and must be of the same
+opennice.map belongs to the exe: it makes crash places readable and must be of the same
 version.
 
 
 Licence
 -------
-opeNice2 is under the GNU General Public License, version 3 or later (LICENSE).
-N.I.C.E. 2 and BreakNeck are trademarks of their owners. opeNice2 contains no data of the
+opennice is under the GNU General Public License, version 3 or later (LICENSE).
+N.I.C.E. 2 and BreakNeck are trademarks of their owners. opennice contains no data of the
 original.

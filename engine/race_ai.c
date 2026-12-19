@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - race logic and driver AI (tools/race.py in C): road offset and
+ * opennice - race logic and driver AI (tools/race.py in C): road offset and
  * distance, slipstream, road extents, laps and timers, ranking, pit stops and
  * the computer driver (speed plan, brake distance, pit lane states, traffic,
  * overtaking, lane choice and steering, pedals).

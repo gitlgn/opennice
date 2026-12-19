@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Track-object pool of n2_arc.exe (item slots 6 and 7: the two kinds of fired shells).
 
 16 objects of 0x54 bytes at G_PICKUP (count G_PICKUPS):

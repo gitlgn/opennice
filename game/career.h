@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the championship (docs/career.md): three classes with a league each, money, cars, tuning, repairs, a sponsor and twelve keys.
- * Prices, prizes and clips come from the player's nice_2.dat. One running career in opennice2.car beside the program. */
+ * opennice - the championship (docs/career.md): three classes with a league each, money, cars, tuning, repairs, a sponsor and twelve keys.
+ * Prices, prizes and clips come from the player's nice_2.dat. One running career in opennice.car beside the program. */
 #ifndef N2_CAREER_H
 #define N2_CAREER_H
 

@@ -1,6 +1,6 @@
 # Feature checklist
 
-What the original offers the player, and whether `opennice2.exe` has it. A printed manual has not turned up
+What the original offers the player, and whether `opennice.exe` has it. A printed manual has not turned up
 as a file (nothing in the game folder; the GOG version comes without extras). This list follows what
 the game folder does describe:
 
@@ -16,7 +16,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Original | Key | Status |
 |---|---|---|
 | Change camera | F1 | yes: chase, car in sight (`#VCAM` 4, 5), free road (`#VCAM` 2, 3); also key V. No dashboards, neither has the original |
-| Change the key assignment | Controls menu: 14 actions, `Key:` and `Joy:` | yes: Settings, Controls, keyboard and gamepad each on a page of their own; two keys or inputs per action, triggers and stick directions too; kept in `opennice2.ini` as `keys_*` and `pad_*` |
+| Change the key assignment | Controls menu: 14 actions, `Key:` and `Joy:` | yes: Settings, Controls, keyboard and gamepad each on a page of their own; two keys or inputs per action, triggers and stick directions too; kept in `opennice.ini` as `keys_*` and `pad_*` |
 | Map of the track | F2 | yes |
 | Rear-view mirror | F3 | yes |
 | Names above the drivers | F4 | yes |
@@ -74,7 +74,7 @@ procedure (0x455330 in `n2_arc`) adds the virtual key of every key pressed to a 
 a key that is the beginning of no word empties the buffer, so a word has to be typed in one go (Shift or a function key in between spoil it).
 It works in the menus and in the race. The words set bits of 0x4d4658, which only lives in memory: after a restart all are off.
 
-| Word | Bit | What it does in the original | opeNice2 |
+| Word | Bit | What it does in the original | opennice |
 |---|---|---|---|
 | IMPACT | 1 | endless ammunition for every car that has weapons: an item that runs out is ready again (0x4448ad, 0x444ac6; ported long ago in `engine/items_ai.c`) | yes, at once, also in the race that runs |
 | MACHTHREE | 2 | at every race start the player's driver gets the car code `CHEAT` (0x4231e5): the car of the folder `Autos\cheat`, "FUNNY CAR", a dragster under the body of a coupé, 4100 hp in `AutoDB`. This is the only way to it: no menu and no table offers it | yes; the paint chosen stays if the car has it |
@@ -87,7 +87,7 @@ match), **A** the computer drives (0x4ab8c0 = -1) or the car in view is driven b
 another car, **9** / **6** opponents' strength +1 / -1 %, **I** a line of numbers, with it **7** / **4** and **8** / **5** change two values of
 the car type and compute it again, **P** a picture of the screen, **K**, **O**, **D**, **/**, **\***, **+**, **-** small switches and timers of the
 developers, **V** stops the race (not in a network game). In replays **P** and the space bar; in the menus it writes `Autos.log` and `strecken.log`,
-and in a network game it lets the host choose the starting places ("Select Pos..."). opeNice2 has W, A and 9 / 6; the camera, pictures and pause are
+and in a network game it lets the host choose the starting places ("Select Pos..."). opennice has W, A and 9 / 6; the camera, pictures and pause are
 there anyway.
 
 Also found, without a way to it: the table `SV` of `nice_2.dat` has a column `WertbeiCheat` (starting money 800 000 instead of 200 000, sponsors'
@@ -106,16 +106,16 @@ which shows the button `SubD-LigaSwitch` on the sign-on screen; each press moves
 game options: the first is the fixed strength (+0x58, the same for the three classes), the others show the dynamic strengths of the classes (+0x18 .. +0x20);
 their values are never read back (0x51b5d0), so it only shows them.
 
-opeNice2 (`cheat_career_key`, `menu_career_cheat`, `career_cheat`): all seven, each on the matching screen (dealer, new career, dealer, workshop and weapons,
+opennice (`cheat_career_key`, `menu_career_cheat`, `career_cheat`): all seven, each on the matching screen (dealer, new career, dealer, workshop and weapons,
 standings, career menu, race options). Differences: CARINFO and MCCOY switch rows on the screen instead of a window and the sliders; CLEMENTINE gives the new
-career a row "League" (Rookie .. Master); LISELOTTE's 99 shots go to every weapon owned, as opeNice2 has no sets of weapons. HILDEGARD is booked as prize money.
+career a row "League" (Rookie .. Master); LISELOTTE's 99 shots go to every weapon owned, as opennice has no sets of weapons. HILDEGARD is booked as prize money.
 
-opeNice2 (`game/cheat.c`): the same buffer and words, but a word typed again switches its cheat off, and keys held down do not count twice. A note at
+opennice (`game/cheat.c`): the same buffer and words, but a word typed again switches its cheat off, and keys held down do not count twice. A note at
 the top right says what happened; the log names every word. Cheats only work in races on one computer: in a LAN game they are ignored, so the race
 stays the same on every computer. A race changed by a cheat sets no best lap and leaves no ghost; the arcade game and the career take their result
 as the original does.
 
-The Funny Car itself is in every car list of opeNice2, since all folders of `Autos` are. By the owner's decision it is only for people: it is never an
+The Funny Car itself is in every car list of opennice, since all folders of `Autos` are. By the owner's decision it is only for people: it is never an
 opponent or drawn by lot (quick race, arcade game, career and its special races, computer drivers in a LAN; with "the same car" and the Funny
 Car the opponents come from its class), and in a LAN only when the host allows it. In `n2_arc` it is loaded like every other car folder (0x42e1bd)
 and the car list (0x406e70) has no exception for it; whether the original ever draws it as an opponent was not tried.

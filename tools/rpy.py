@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Parser for N.I.C.E. 2 replays (.rpy): race replays, car-shop demo laps, Div\\Bench.rpy.
 
 Layout (little endian), see docs/formats.md for the full table:

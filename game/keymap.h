@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - which keys and which gamepad inputs drive the car. Keyboard and gamepad are set apart from each other;
+ * opennice - which keys and which gamepad inputs drive the car. Keyboard and gamepad are set apart from each other;
  * every action has up to two of each. Kept in the settings file as keys_<action> and pad_<action>. */
 #ifndef N2_KEYMAP_H
 #define N2_KEYMAP_H

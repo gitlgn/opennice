@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Ball bearings and the crash barrier deflector of N.I.C.E. 1 (its manual, "For Tough Guys"), an own addition: N2's
  * engine knows 22 items and stays as it is, these two work around it, after each of its steps. Everything a race depends
  * on lies in the engine's memory (N2_OWN + 0x800), so that going back over the LAN and every computer come out the same. */

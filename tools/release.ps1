@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - builds the program and packs the release: local\release\opeNice2-<version>.zip with the exe, its map
+# opennice - builds the program and packs the release: local\release\opennice-<version>.zip with the exe, its map
 # (makes crash places readable), the read-me files in German and English and the licence. Nothing of the original game.
-# Beside it opeNice2-HD-<version>.zip, the HD add-on: Real-ESRGAN-ncnn-vulkan and the model 4x-HDCube, both unchanged as
+# Beside it opennice-HD-<version>.zip, the HD add-on: Real-ESRGAN-ncnn-vulkan and the model 4x-HDCube, both unchanged as
 # their makers hand them out (downloaded once into local\hdsrc), with their licences.
 $ErrorActionPreference = 'Stop'
 $r = Split-Path $PSScriptRoot
 $v = (Select-String -Path "$r\game\version.h" -Pattern '#define N2_VERSION "(.+)"').Matches[0].Groups[1].Value
 $p = (Select-String -Path "$r\game\version.h" -Pattern '#define N2_NAME "(.+)"').Matches[0].Groups[1].Value
-if (Get-Process opennice2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$r\game\build\opennice2.exe" }) { throw "opennice2.exe is running" }
+if (Get-Process opennice -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$r\game\build\opennice.exe" }) { throw "opennice.exe is running" }
 cmd /c "$r\game\build.cmd" | Select-String -NotMatch '^\w+\.c$'
 if ($LASTEXITCODE) { throw "build failed" }
 $out = "$r\local\release"
@@ -24,7 +24,7 @@ function Pack($name, [scriptblock]$fill) {
 }
 Pack "$p-$v" {
     param($dir)
-    Copy-Item "$r\game\build\opennice2.exe", "$r\game\build\opennice2.map", "$r\LICENSE" $dir
+    Copy-Item "$r\game\build\opennice.exe", "$r\game\build\opennice.map", "$r\LICENSE" $dir
     Copy-Item "$r\release\LIESMICH.txt", "$r\release\README.txt" $dir
 }
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the engine memory a race needs, built from the game files: track tables,
+ * opennice - the engine memory a race needs, built from the game files: track tables,
  * surfaces, textures, meshes, car types. C version of tools/world.py (see there for the
  * notes on each routine); tools/native_check.py compares the two byte for byte.
  * A mirrored track (0x4b2d98): everything at -x, so left and right change places.

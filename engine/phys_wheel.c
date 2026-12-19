@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - physics step: wheels, suspension, body from the wheels, skid
+ * opennice - physics step: wheels, suspension, body from the wheels, skid
  * marks, dust, wheel spin, step tail and grid_place (C port of tools/physics.py).
  */
 #include <math.h>

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// opeNice2 - symbol and version of the program
+// opennice - symbol and version of the program
 #include <winver.h>
 #include "version.h"
-1 ICON "opennice2.ico"
+1 ICON "opennice.ico"
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION N2_V_MAJOR, N2_V_MINOR, N2_V_PATCH, 0
 PRODUCTVERSION N2_V_MAJOR, N2_V_MINOR, N2_V_PATCH, 0
@@ -18,7 +18,7 @@ BEGIN
             VALUE "ProductName", N2_NAME
             VALUE "ProductVersion", N2_VERSION
             VALUE "LegalCopyright", "GPL-3.0-or-later"
-            VALUE "OriginalFilename", "opennice2.exe"
+            VALUE "OriginalFilename", "opennice.exe"
         END
     END
     BLOCK "VarFileInfo"

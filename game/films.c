@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - see films.h. What Eddi says comes from the player's nice_2.dat (table GERMAN); which clip has which text was
+ * opennice - see films.h. What Eddi says comes from the player's nice_2.dat (table GERMAN); which clip has which text was
  * found by the tables that name both and checked by the length of the clips. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <ctype.h>

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - effects of the physics step outside the physics state: sound,
+ * opennice - effects of the physics step outside the physics state: sound,
  * force feedback, replay recorder, network messages and the skid-mark hand-over
  * to the renderer. Each is the sequence of calls the original makes at that
  * point, with the same arguments, through n2_fx (hook: the game's functions;

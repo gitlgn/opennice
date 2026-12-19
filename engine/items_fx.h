@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the three small object pools the frame tail moves, and the
+ * opennice - the three small object pools the frame tail moves, and the
  * segment-against-mesh test (items_fx.c, ported from tools/items_fxpool.py).
  *
  * All routines take what the original takes (cdecl, 32-bit stack arguments;

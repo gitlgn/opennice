@@ -533,7 +533,7 @@ Rules for the redesign: one front end with keyboard, gamepad and mouse; Esc = ba
 everywhere; a visible menu instead of the screen edges; a question before quit, delete and overwrite.
 
 Data for the career part comes from nice_2.dat's tables (cars, drivers, tracks, sponsors, tuning
-parts) at run time; the opeNice front end reads them with `std_menus.py`'s `Project` class instead
+parts) at run time; the opennice front end reads them with `std_menus.py`'s `Project` class instead
 of shipping them.
 
 **Still open** (no effect on the tree): the exact byte format of the `.sav` documents, the bytes +0x69..+0x6c

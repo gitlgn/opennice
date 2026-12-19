@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Fuzz physics.substep against the original code run in tools/x86emu.py.
 
 Takes recorded sub-step states (probe 0x431e07), changes random fields and

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - computer drivers' item use, item hand-out, the per-frame item
+ * opennice - computer drivers' item use, item hand-out, the per-frame item
  * routine and the effect object spawner (items_ai.c, ported from tools/race.py).
  */
 #ifndef N2_ITEMS_AI_H

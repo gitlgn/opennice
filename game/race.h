@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - a live race: the engine (engine/) on memory of its own, fed with the player's
+ * opennice - a live race: the engine (engine/) on memory of its own, fed with the player's
  * controls and recorded frame by frame. What the drawing sees is an ordinary n2d_replay that
  * grows while the race runs; it knows nothing of the engine, and the engine nothing of it. */
 #ifndef N2_LIVE_RACE_H

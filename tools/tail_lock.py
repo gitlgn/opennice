@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""opeNice2 - the player's target lock 0x447d00 (last routine of the frame tail).
+"""opennice - the player's target lock 0x447d00 (last routine of the frame tail).
 
 Replaces race.target_lock, including the lock-on search over the other cars
 (0x447d9c..0x447ffb) that race.py did not port. Arithmetic like the original:

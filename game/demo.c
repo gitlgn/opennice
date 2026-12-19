@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Import of the 1998 demo's cars: zip -> ISO 9660 image -> InstallShield 5 cabinet -> files. Everything is read
  * from the file the player chooses; nothing in it is ever run. All sizes and places in it are distrusted. */
 #define _CRT_SECURE_NO_WARNINGS
@@ -290,7 +290,7 @@ static const struct { const char *dir, *rest; } car[] = {
     {"ford", "#LITS\r\n8.18,5.43,-27,7.5,5.5,19.5,0,0\r\n#KLAS\r\n2\r\n#REFU\r\n80,100,90\r\n"},
     {"vw", "#LITS\r\n5.3125,3.0625,-18.875,6.3,2.75,16.4,0,0\r\n#KLAS\r\n3\r\n#REFU\r\n81,100,100\r\n"},
 };
-#define UNWRITTEN "the cars cannot be written beside opennice2.exe|die Autos lassen sich nicht neben opennice2.exe speichern"
+#define UNWRITTEN "the cars cannot be written beside opennice.exe|die Autos lassen sich nicht neben opennice.exe speichern"
 enum { CARS = sizeof car / sizeof *car };
 
 static int put(const char *to, const char *path, const void *b, size_t n)     /* makes the folders on the way */

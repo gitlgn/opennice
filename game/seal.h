@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - sealed messages between two computers, made of what Windows brings (CNG, bcrypt.dll): a new pair of keys
+ * opennice - sealed messages between two computers, made of what Windows brings (CNG, bcrypt.dll): a new pair of keys
  * (ECDH, P-256) for every game that is opened or joined, AES-256-GCM with keys for each direction, a counter that
  * refuses what was seen before. The password of a game, stretched with PBKDF2, goes into the keys: without it nothing
  * can be opened, and it never travels. See docs/multiplayer.md. */

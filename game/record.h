@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Best lap times: one per track, direction and car, kept in a text file beside the program. */
 #ifndef N2_RECORD_H
 #define N2_RECORD_H

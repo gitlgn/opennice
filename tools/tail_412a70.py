@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Rain and snow particles of the frame tail: 0x412a70 (precip_frame).
 
 The race condition ("Rennbedingungen", arcade.txt texts 127..133: Tag, Nacht, Regen,

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The fourth track of Austria, finished (alps4.h). Road, ground, houses and light are the original's. From here:
  * the way back, racing line, curve hints, trees, cows, spectators, rails, boards, pit lane, tunnels, sounds, land below the roads.
  * Everything is the same on every computer: a race over the network needs that. */

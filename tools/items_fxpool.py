@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Three small object pools of n2_arc.exe that the frame tail moves (0x421990..0x4219cc).
 
 Pool A (spin objects), 8 x 0x38 bytes at 0x49ca90, count G_SPIN_COUNT (max 8):

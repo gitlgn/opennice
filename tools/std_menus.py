@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Reader for n2_std's front-end project file `nice_2.dat` ("DLE-Project"), with an optional
 static pass over `n2_std.exe` that recovers which hotspot of which dialog opens which dialog.
 

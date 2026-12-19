@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  *
  * open2h.dll: phase 1 hook DLL for n2_arc.exe (German GOG build 1.0.4).
  *

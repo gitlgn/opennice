@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - items (option 0x40), part 1: the computer drivers' item use
+ * opennice - items (option 0x40), part 1: the computer drivers' item use
  * 0x42c0f0, the hand-out 0x44a1d0, the frame routine 0x443fa0 with item use
  * 0x443ef0 and the effect object spawner 0x447050 (tools/race.py in C).
  *

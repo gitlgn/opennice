@@ -1,15 +1,15 @@
 # Native renderer (`game/`)
 
-`opennice2.exe` is the start of the real program: it reads the original files itself, draws a track
+`opennice.exe` is the start of the real program: it reads the original files itself, draws a track
 with its objects, sky and cars, runs races, plays recorded ones and has menus. Plain C and Direct3D 11, nothing but the
 Windows SDK. The picture is not meant to be pixel-exact; the light and material rules are the
 original's, resolution, filtering and smoothing are modern.
 
 ```
 game\build.cmd
-game\build\opennice2.exe                          (menus; asks for the game's folder the first time)
-game\build\opennice2.exe <game dir> --replay <file.rpy>
-game\build\opennice2.exe <game dir> --track Austria --level austria1 [--car CODE --paint N]
+game\build\opennice.exe                          (menus; asks for the game's folder the first time)
+game\build\opennice.exe <game dir> --replay <file.rpy>
+game\build\opennice.exe <game dir> --track Austria --level austria1 [--car CODE --paint N]
 ```
 
 | Key | |
@@ -54,7 +54,7 @@ The tree is section 8 of [menus.md](menus.md), as far as there is something behi
   Enter goes on, Esc goes back, everywhere. Quitting asks first.
 * A chosen track loads 0.35 s after the last key press, so that flicking through the list stays quick.
 * German and English; the first start takes the language of Windows.
-* `opennice2.ini` beside the program keeps the game folder, the race and the settings.
+* `opennice.ini` beside the program keeps the game folder, the race and the settings.
   `--shot` neither reads nor writes it.
 
 ## Mirrored tracks
@@ -75,7 +75,7 @@ ghosts, whose format stays; best laps keep the number in the column of the direc
 
 Players who have the free demo (docs/formats.md) can add its cars: the program asks on its first start, later there is an entry in the settings.
 `demo.c` takes a zip, a disc image (2048 or 2352 bytes a sector) or `DATA1.CAB`, unpacks it itself (zip, ISO 9660, InstallShield 5, inflate) and writes
-only the 21 car folders to `demo1998` beside the program. The game's folder is never changed, nothing from the disc is run, and nothing of it is part of opeNice2.
+only the 21 car folders to `demo1998` beside the program. The game's folder is never changed, nothing from the disc is run, and nothing of it is part of opennice.
 
 * Files under `Autos` that the game lacks are looked for there (`n2d_set_extra`). An entry in the settings hides the cars in the menus; replays still show them.
 * **ford** and **vw** are cars of their own. They use the demo's values; what those lack is set in `demo.c`: headlights measured on the mesh, class 2 and 3 with
@@ -97,15 +97,15 @@ only the 21 car folders to `demo1998` beside the program. The game's folder is n
 * Distance: kilometres / length of the track, rounded (0x47eb10), here 1 to 24 laps. The length is the way along the road points, ten units a metre.
 * Adapting strength (0x423be6..0x423d12): b = time as the last and more than 200 behind, a = time in front, both as a share of the race.
   b over 30 % with a under 10 %: strength minus (b - 30) / 3; a over 5 %: plus (a - 5) / 3; limits 50 and 100. The engine counts both times itself (car +0x54, +0x58).
-* `record.c`: `opennice2.rec` beside the program, one line for each track, direction and car: `level;reversed;car;milliseconds;conditions;date`. A lap counts in races
+* `record.c`: `opennice.rec` beside the program, one line for each track, direction and car: `level;reversed;car;milliseconds;conditions;date`. A lap counts in races
   without weapons and nitro, with the default power, gravity and grip.
 * `replays\*.n2r`: header `own_head`, then the arrays of `n2d_replay` as they are (`data.c`), 60 frames a second with weapons, sounds and weather, about 1 MB for a car
   and minute. Files can come from others, so sizes and indices are checked when reading.
-* For checks: `--home folder` (best laps and replays of that folder, results as text; laps of the computer driver count), `--set name=number` (as in `opennice2.ini`).
+* For checks: `--home folder` (best laps and replays of that folder, results as text; laps of the computer driver count), `--set name=number` (as in `opennice.ini`).
 
 ## Arcade game
 
-* `arcade.c` follows n2_arc; rules and addresses in docs/menus.md section 2. `opennice2.arc` beside the program keeps the running game (written after every race) and the
+* `arcade.c` follows n2_arc; rules and addresses in docs/menus.md section 2. `opennice.arc` beside the program keeps the running game (written after every race) and the
   ten best; a damaged file is not used. The first ten names and the cars' power come from the player's own `n2_arc.exe` and car files (`race_fame`, `race_power`).
 * Direction as in the original (0x40573d): mirrored from the second level on, reversed from the third, both at once in the last.
 * Differences: giving up a race counts as
@@ -156,8 +156,8 @@ Arizona 1: no difference. The Python side is checked against the original ([hook
 
 ## Log
 
-`opennice2.log` beside the program (the one before as `.log.old`): graphics card, settings and seed of every race, every 10 s of driving the place,
-speed and frame times, the end of a race, and crashes with their places as offsets into the program (`build\opennice2.map`, written by the
+`opennice.log` beside the program (the one before as `.log.old`): graphics card, settings and seed of every race, every 10 s of driving the place,
+speed and frame times, the end of a race, and crashes with their places as offsets into the program (`build\opennice.map`, written by the
 linker, names them: offset + 0x140000000). F6, Ctrl+Shift+I or the right stick pressed marks a place (in the menus too, with the menu in the picture) and saves the picture as `mark1.bmp`, `mark2.bmp`, ... (overwritten
 at the next start). No names, no folders. Not written for `--shot` and other checks.
 
@@ -502,6 +502,6 @@ of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surrou
 
 ## Where a picture's time goes
 
-Every 10 s of a race `opennice2.log` gets a line `drives ...` with the frame rate, the slowest picture and the mean milliseconds per picture of: input (window messages, gamepad), race (the engine's steps), drawing (what the program hands to the card), showing (`Present`, where it waits when the card or the screen is behind), card (the graphics card's own time for a picture, by timestamp queries read four pictures later) and the screen's refresh rate. Card time near the frame time means the card is the limit; a long showing with a short card time means the window waits for the screen or the desktop.
+Every 10 s of a race `opennice.log` gets a line `drives ...` with the frame rate, the slowest picture and the mean milliseconds per picture of: input (window messages, gamepad), race (the engine's steps), drawing (what the program hands to the card), showing (`Present`, where it waits when the card or the screen is behind), card (the graphics card's own time for a picture, by timestamp queries read four pictures later) and the screen's refresh rate. Card time near the frame time means the card is the limit; a long showing with a short card time means the window waits for the screen or the desktop.
 
 A car's ground shadow takes the ground faces near it from a grid of 256-unit squares that is built once per track (the faces come out in the same order as a walk through all of them, so the shadow is the same). Before, every car walked all faces in every picture: 10 ms per picture on austria4 with its 45 733 faces, which kept a 144 Hz screen at about 60 fps.

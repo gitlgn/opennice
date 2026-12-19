@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2 */
+ * opennice - open reimplementation of N.I.C.E. 2 */
 #define _CRT_SECURE_NO_WARNINGS
 #include "record.h"
 #include <stdio.h>

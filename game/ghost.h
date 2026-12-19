@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Ghosts: the best drive of each car over one lap or over a number of laps, kept as replay files (ghosts\*.n2r). */
 #ifndef N2_GHOST_H
 #define N2_GHOST_H

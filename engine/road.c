@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - road point routines (C port of tools/physics.py).
+ * opennice - road point routines (C port of tools/physics.py).
  */
 #include "n2mem.h"
 #include "road.h"

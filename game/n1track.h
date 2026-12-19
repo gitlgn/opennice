@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The tracks of N.I.C.E. 1 (1997), turned into N.I.C.E. 2's files while they are read, out of the player's own N1 folder;
  * nothing of them is stored or shipped. Formats: docs/formats.md, "N.I.C.E. 1". */
 #pragma once

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the original's cheats. n2_arc and n2_std collect every key pressed (WM_KEYDOWN, the virtual key) in a
+ * opennice - the original's cheats. n2_arc and n2_std collect every key pressed (WM_KEYDOWN, the virtual key) in a
  * buffer and compare it with five words (table 0x46f688); a key that fits none of them empties the buffer. Here the
  * same, but a word typed again switches its cheat off (there only ALLOFF does). What they do in a race: race.c. */
 #define _CRT_SECURE_NO_WARNINGS

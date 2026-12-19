@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """The in-race camera: the block 0x421164..0x421982 of the race loop 0x41e710.
 
 The race loop computes the camera inline, once a frame after the cars' physics and

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Standalone car physics: physics.step on engine memory built from the game files.
 
 No game, no emulator, no memory snapshot: world.py builds the track tables, this module

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The cars of N.I.C.E. 1 as N.I.C.E. 2 cars (n1car.h). Each is a folder below Autos, served while it is read:
  *   <car>.txt          the template N2 car's text out of the player's N2 data, scaled to the N1 car (owner's rule,
  *                      docs/formats.md "N1 cars on N2 physics"): torque, gears, mass, grip, brakes, class, wheels, lights

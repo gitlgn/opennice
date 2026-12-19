@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - items (option 0x40), part: the item fire routine 0x442b50 and the
+ * opennice - items (option 0x40), part: the item fire routine 0x442b50 and the
  * effect object mover 0x447210 (ported from tools/race.py item_fire and
  * tools/items_fxobj.py fxobj_frame).
  *

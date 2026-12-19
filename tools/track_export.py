@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Export a N.I.C.E. 2 track from the unpacked game data.
 
 usage:
@@ -105,7 +105,7 @@ def export_obj(L, texnames, root, track, level, out):
     f = L.faces
     light = face_corner_light(L)
     with open(os.path.join(out, f'{level}.obj'), 'w') as o:
-        o.write(f'# N.I.C.E. 2 track {level} (exported by opeNice2)\nmtllib {level}.mtl\n')
+        o.write(f'# N.I.C.E. 2 track {level} (exported by opennice)\nmtllib {level}.mtl\n')
         # one OBJ vertex per face corner, so every corner can carry its own light
         # (written as an OBJ vertex colour, grey = brightness)
         order = np.argsort(f['tex'], kind='stable')
@@ -166,7 +166,7 @@ def export_objects(L, obi, root, track, level, out):
     placed = missing = 0
     vbase = vtbase = 1
     with open(os.path.join(out, f'{level}_objects.obj'), 'w') as o:
-        o.write(f'# N.I.C.E. 2 track objects {level} (opeNice2)\nmtllib {level}_objects.mtl\n')
+        o.write(f'# N.I.C.E. 2 track objects {level} (opennice)\nmtllib {level}_objects.mtl\n')
         for rec in L.objects:
             mesh = meshes.get(int(rec['obi']))
             if mesh is None:

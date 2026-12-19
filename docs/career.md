@@ -40,7 +40,7 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   while the sale counts only the worth of the level reached), the complete set (`PreisKompSet`, 0x4a2f44) is the sum of these prices and puts every part one level up (0x531f26; a part at 5 stays), sale and used price are pct x (price + worths) / 100 in whole numbers less km / 2 and the repair (0x48eed0, 0x48f040).
   The repair total (0x48e0cf) adds the items 0, 1, 2, 4, 3, 8 and 6, each cut to whole $; item 7 is not in it.
 * **Sale** (0x48f040, `Verk%`): 60 % of (price + tuning) - kilometres / 2 - repair. The same with 90 % (0x48eed0, `Kauf%`) is what a used car costs at the dealer's.
-* **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opeNice2: alone and without an end, no damage, no best laps.
+* **Test drive** (0x52df4c): 1 % of the price, on a track by lot. opennice: alone and without an end, no damage, no best laps.
 * **Hired car**: costs nothing. 0x48f2f0 (`Leihpreis` 10 of 1000, 1 % of the price, split into 80 % `Mietanteil` and 20 % `Vollkasko-Anteil`) only fills the
   columns of the market's table (0x48adee .. 0x48b508); the one function that would charge it (player method 0x4a4210) is never called, and the car's flag
   "hired" (+0x1d) is never set (only cleared in 0x48e5f2 and copied in 0x48f8c1). The firm repairs it after every race, free (0x49e77d); `readmetp.txt`
@@ -56,7 +56,7 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
 * **Statistics** (own form of the tables `SpielerSaison`, `Saisonverlauf`, `Kontoauszug` and the totals of `Spielmenu`): every change of the money is booked
   (kind, class, amount, car, track, item or sponsor; the last 64 are kept), every race of the championship leaves place, standing, points and prize money (this
   season and the one before), and the career counts races, wins, places 1 to 3, retirements, prize money, seasons and titles. Lines `B`, `H`, `Q` and `T` of
-  `opennice2.car`; older files load without them.
+  `opennice.car`; older files load without them.
 
 ## Unlocking
 
@@ -73,13 +73,13 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   After the ageing each class keeps (its models) / `Geb/Neu` (3 unless set) used offers (0x48c5a9): when there are fewer, the models are put in a random order, those
   with more used offers first (0x490360, comparator 0x490210), and the first ones get one used offer each; when there are more, random used offers of the class go. The
   hired class 9 gets none (0x490520); 80 offers in all. `Seltenheitswert` is only shown (0x48b882). The market is set up at the first look and takes one such step (0x48bf00).
-  opeNice2's dealer: classes 1 to 3 (bought) and the weapon cars of class 9 (hired), every car new, and the used ones as above;
-  a used car keeps its paint. Lines `U` (seed) and `O` (age and the car as in `A`) of `opennice2.car`. A weapon car (one at a time, bought or hired) drives only the
+  opennice's dealer: classes 1 to 3 (bought) and the weapon cars of class 9 (hired), every car new, and the used ones as above;
+  a used car keeps its paint. Lines `U` (seed) and `O` (age and the car as in `A`) of `opennice.car`. A weapon car (one at a time, bought or hired) drives only the
   death match of the special races, in place of the lent one; it takes no part in the championships, the race series or the fox hunts.
 * There is a list of unlocked track variants (0x659488: 12 bytes each, scenario and variant; count +0x960, "all" flag +0x964). Only the track choice of the single race (`IstEinzelRennen`)
   and of the training (`CallingFrom`) asks it (0x5116c1, 0x51183d, check 0x496f10); every other way to that dialog, the calendar included, shows all variants (column `Freischaltung` = "Y").
   A variant is added by the code after a race (0x487000 -> 0x496f60) outside multiplayer (0x659028); the list is kept in `strecken.sav` (name stored backwards, 0x496e10). So: what was driven in the career
-  becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opeNice2 leaves all tracks free everywhere.
+  becomes free for single races and training. Not traced: the argument of 0x487000 that skips this (a given-up race?). opennice leaves all tracks free everywhere.
 
 ## Knock-out championship
 
@@ -89,7 +89,7 @@ game sets (0x4d3638, 0x4d3e75; cleared for several players, 0x4d68e6), the numbe
 himself is out, `KnockOutKO` = "Aus": the remaining races of the season are run without him (0x4ba9d1..0x4bab4e: results 0x4651b0, next race 0x465290), then the
 dialog `KOGameOver` (0x4bac2e, 0x47c2f6..0x47c371); the season ends as any other.
 
-opeNice2: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
+opennice: choice at the start of a career and, before the first race of a season, in the standings. Seven races; the field shrinks by one; shares of the prize pot go by the cars left
 (1 + .. + n). When the player is out the season ends at once and his place decides about the league as in a points season (1 to 3 up); a new season follows. The original runs
 the remaining races without him first; for him that changes nothing, as an out driver's place is fixed.
 
@@ -99,7 +99,7 @@ Engine mode 4, kind of race 5. Laps do not count; a wrecked car is out (flag 0x2
 from 8 s after the start, in all other races from 15 s. The computer drivers choose a victim by the damage it has (0x41fad8, 0x42a0c8). Pot `DMRENNPRAEMIEFKZ9` (90000), not multiplied
 by the laps. The original gives weapons only to the six cars of class 9, which are meant to be hired for such races (`readmetp.txt`).
 
-opeNice2: as kind of race in the quick race, with any car and all 19 weapons; in the career among the special races with a lent car of class 9 that is armed like the others. In the
+opennice: as kind of race in the quick race, with any car and all 19 weapons; in the career among the special races with a lent car of class 9 that is armed like the others. In the
 career the opponents drive at 100 % as in the original (engine 0x46d254 for modes other than 0); own, in the quick race only: the strength setting counts.
 
 ## Race series
@@ -107,20 +107,20 @@ career the opponents drive at 100 % as in the original (engine 0x46d254 for mode
 Kind of race 0 of the calendar ("Rennserie", `N2_RENNSERIE1`): an ordinary race of a class outside the championship, on free weekends, also as "Shoot Out". The pot is that of a
 championship race (0x488640, kinds 0 and 1 share the code), paid by the places in the laps, too.
 
-opeNice2: one such race before each championship race of the class, with the own car, track and conditions by choice, with or without weapons. Own: the limit of one replaces the free
+opennice: one such race before each championship race of the class, with the own car, track and conditions by choice, with or without weapons. Own: the limit of one replaces the free
 weekends of the calendar; the standings a series has of its own in the original are not there.
 
 ## Weapons and accessories
 
 The career menu shows the weapons screen only when it matters (own): in a championship with weapons, while a fox hunt with weapons is on offer, and in the race series when its weapons are on.
 
-In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opeNice2 does the same in quick races and the arcade game. In the career of n2_std they are goods: table
+In n2_arc a race with weapons gives every car all 19 items with a fixed load (0x44a1d0, option bit 0x40); opennice does the same in quick races and the arcade game. In the career of n2_std they are goods: table
 `Tuningteile`, 19 of them with a number in the engine (`NummerdesTuningteils`), with price (2000 to 25000), full load and price of a shot. A player has a store
 (`ZSA_InPool`) and three sets of eight places (set s, place k: weapon +0xd0 + 0x20 s + 4 k, load +0x130 + 0x20 s + 4 k), one of them for the races
 (+0x1b0, `_NrSetAktiv`); the screen ZSABSTIMMUNG (AbstimmZS.cpp, 0x4f357b .. 0x4f3a13) shows them with the symbols `Abstimm\ZS_Ikons` (44 x 30) and
 writes them back. The computer drivers get four fixed ones (tyre repair, mines, rockets, grenades) and four by lot from those with `VerwendetvonGegner`, all loaded (0x4a0a60).
 
-opeNice2: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car. The store holds
+opennice: the same in championships "with weapons" and in the Shoot Out. The weapons belong to the driver and work in every car. The store holds
 what is bought; three sets of eight places take from it, and only the set for the races comes along. Own: a weapon can stand in several sets (in the
 original each place holds its own object), the load belongs to the weapon, not to the place, and a new weapon goes into a free place of the set for
 the races. The screen shows the three sets and the store with the original's symbols (Tuningteile `IconINDEX`, pure blue see-through) right of the
@@ -135,7 +135,7 @@ Engine mode 5 (n2_arc has it, only n2_std's menus offer it). The car on grid pos
 fox is not the first its own clock runs (car +0x48, back to 0 with the lead); at 30 s it is taken out of the race and the race ends (0x4270a5). The fox wins when it finishes as the first
 (0x4237a8). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
 
-opeNice2: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. In the career the opponents drive at 100 % as in the
+opennice: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. In the career the opponents drive at 100 % as in the
 original; own, in the quick race only: the strength setting counts; a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; the Shoot Out has the pot `FHRENNPRAEMIEFKZ9` for all classes (race kind 4, 0x488c06).
 
 ## Drivers
@@ -144,16 +144,16 @@ original; own, in the quick race only: the strength setting counts; a fox out of
 (Anmeldung.cpp, 0x4bbdb0); names are typed in by hand. The figure comes back in the standings (KlassenGegner.cpp, 0x506040, small pictures `gegner\gru_foto`) and in the profiles of
 the drivers (Gegnerprofile.cpp, 0x4f895c, with Eddi's clip), not in the list of saved games. The names of n2_arc's opponents are the first names of the same table.
 
-opeNice2: the figure can be changed at any time, stands beside the career screen and the standings; the rivals of a season are seven others and keep their names in the race.
+opennice: the figure can be changed at any time, stands beside the career screen and the standings; the rivals of a season are seven others and keep their names in the race.
 
 ## Clips
 
 All 194 AVI files are Cinepak (24 bit, 15 frames a second) with plain PCM sound (22050 Hz, 8 or 16 bit, mono; a few without sound). `EddiDB` groups them; one clip of a group
 is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and music triggers".
 
-## What opeNice2 does with it
+## What opennice does with it
 
-`career.c` (rules, save file `opennice2.car`), `tables.c` (reads `nice_2.dat`), `video.c` (clips), screens in `menu.c`. The front end is not the original's: one screen per class with
+`career.c` (rules, save file `opennice.car`), `tables.c` (reads `nice_2.dat`), `video.c` (clips), screens in `menu.c`. The front end is not the original's: one screen per class with
 "start race", car, workshop, dealer, sponsor and standings; the season runs race by race, without a calendar.
 
 * As read: points, prize pot with the track's rank, shares per lap, strength limits of the leagues, promotion, keys, costs of tuning
@@ -161,22 +161,22 @@ is taken at random. Groups and moments: [menus.md](menus.md), "Video, sound and 
   not repaired goes into the next race.
 * Opponents' strength as the original's default "dynamic" difficulty (0x47e080, n2game.opt in [formats.md](formats.md)): a value per class (66, 64, 62 at the start) is clamped
   to `GSMIN`..`GSMAX` of the league before each race and kept; nothing else moves it (the race gives it back unchanged, 0x45e3ba). Other cars (special races, death match) take the mean
-  of the three + 1, at least 66. The "fixed" setting of the game options is not offered. The switch "Adapt in the career" (own, off by default) adds the old rule of opeNice2: after a championship race +10 % of the league's span for a win, +4 for places 2 and 3, -8 for 6 to 8.
+  of the three + 1, at least 66. The "fixed" setting of the game options is not offered. The switch "Adapt in the career" (own, off by default) adds the old rule of opennice: after a championship race +10 % of the league's span for a win, +4 for places 2 and 3, -8 for 6 to 8.
 * Special races (table `SpecialTrophys`: trucks, monster trucks, karts, 1st class): no calendar, by the user's wish. After every second championship race one of them is on offer, on a track
   by lot, with a lent car; it stays until it is driven or the next offer comes. Prize money x laps / 3 by the places in the laps; no championship points.
 * **After every race** (0x487000, N2Rennen): each driver pays the **transport costs** (0x488d90 -> 0x465d30 in mode 1, which does not look at the
   calendar): `TKOSTENPAUSCHALE` (20 unless set) x the column `Szenario<n>` of the StreckenDB row of the driver's place, n the scene of the race's track;
-  scene 8 has three columns 81 .. 83 (opeNice2 takes the one that is 0 in the track's own row; the object field +0x10 that picks it is not traced).
+  scene 8 has three columns 81 .. 83 (opennice takes the one that is 0 in the track's own row; the object field +0x10 that picks it is not traced).
   The place is the row of the last race's track (0x4875af), 0 = Arizona I at the start. The player pays them first from the sponsor's rest account
-  (+0x1d8), then from the money (0x49e6b0); opeNice2 pays the sponsor's money out at once (basic_pay), so all of it comes from the money.
+  (+0x1d8), then from the money (0x49e6b0); opennice pays the sponsor's money out at once (basic_pay), so all of it comes from the money.
   Then the player's car is **repaired** (0x49e74c, not in a LAN game for remote drivers): a hired car free; else, when the condition (0x48f1b0:
   100 - (35 engine + 7 tyres + 25 brakes + 16 suspension + 5 body + 12 item 8 damages) / 100) is below 99, with the repair cost k (0x49e7a4):
   if k < money the car is repaired (0x49e7b8), then 0x49e7c3 repairs again and charges k only if that second call still found damage.
-  **A fault of the original**: a repair the player could pay is free, one he cannot pay is done and charged, into debt. opeNice2 keeps it (the fault
+  **A fault of the original**: a repair the player could pay is free, one he cannot pay is done and charged, into debt. opennice keeps it (the fault
   is well known) and has the switch "Repairs after a race paid": then it is charged, and only done when the money is enough. The original repairs the
-  first car of the fleet (+0x1c0); opeNice2 the car of the race.
+  first car of the fleet (+0x1c0); opennice the car of the race.
 * Data: StreckenDB row Arizona I has 0 in `Szenario7` (Germany), Arizona II and III 50: from Arizona I to Germany nothing is paid. Kept.
-* Until 2026-12-15 opeNice2 sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
+* Until 2026-12-15 opennice sold four parts and wrote the body's level into +0x50 (the suspension); since then five as the original, save files of before are not read. The cheats: [features.md](features.md#cheats).
 
 ### Where else Eddi speaks (`films.c`)
 

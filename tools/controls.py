@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """The player's controls 0x428340 (called by the driver loop at 0x41fc5d for the car
 G_PLAYER 0x4ab8c0 instead of the driver AI 0x429570).
 

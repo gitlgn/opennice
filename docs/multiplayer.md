@@ -5,9 +5,9 @@ Status: M1 to M4 and M6 are done (2026-12-13), the rest is a plan. Decided: LAN 
 ## The original
 
 Up to 8 players through DirectPlay (IPX, TCP/IP, modem, null modem); no split screen. Every machine computes its own car and sends its state; the others move it from the last three
-packets (0x438700, hook.md). So there is no common result of a collision, and a changed program can put its car anywhere. opeNice2 does not talk to the original program.
+packets (0x438700, hook.md). So there is no common result of a collision, and a changed program can put its car anywhere. opennice does not talk to the original program.
 
-## Measured (opeNice2 c87ad2f, 8 cars, Austria, without weapons)
+## Measured (opennice c87ad2f, 8 cars, Austria, without weapons)
 
 | What | Result |
 |---|---|
@@ -37,7 +37,7 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 * `game/rollback.c`: one kept race after the last decided step; every tick goes back there, computes the decided steps, keeps, and goes on with guesses. No network in it: it writes and reads
   messages (at most 1200 bytes, all fields checked). A missing input is decided after 15 steps (250 ms); after 3 s without a message the computer drives, with fresh inputs the player has the
   wheel again. (Since M3 there is no limit for the break.)
-* `opennice2.exe <game dir> --check-net track level cars people steps [delay= jitter= loss= cut= ...]` (`game/netcheck.c`): several computers in one program with a made-up bad line. All
+* `opennice.exe <game dir> --check-net track level cars people steps [delay= jitter= loss= cut= ...]` (`game/netcheck.c`): several computers in one program with a made-up bad line. All
   check sums have to agree with each other and with a plain run of the decided inputs.
 
 | Checked | Result |
@@ -147,7 +147,7 @@ Second choice: libjuice (MPL-2.0) with netcode (BSD-3) and libsodium (ISC), all 
 * Later, direct: address and port, also through a VPN of the players.
 * Online: a small open source rendezvous service exchanges the addresses of those who know the same code; STUN; a TURN relay when no direct way exists. It can be hosted by anybody.
 
-Ruled out: Steam relay (only for games on Steam), Epic Online Services (its agreement forbids combining the SDK with copyleft code; opeNice2 is GPLv3).
+Ruled out: Steam relay (only for games on Steam), Epic Online Services (its agreement forbids combining the SDK with copyleft code; opennice is GPLv3).
 
 ## Security rules
 

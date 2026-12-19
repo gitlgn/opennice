@@ -1,10 +1,10 @@
 # Film mode
 
 A tool beside the game, not part of the release: it renders a script of shots out of replays into a video, without a
-window. `movie\build.cmd` builds `movie\build\opennice2_movie.exe`: `game\main.c` with `N2_MOVIE`, which then includes
+window. `movie\build.cmd` builds `movie\build\opennice_movie.exe`: `game\main.c` with `N2_MOVIE`, which then includes
 `movie.c` (the game's own drawing, camera and sound, nothing copied). `tools\release.ps1` does not know it.
 
-    opennice2_movie.exe [--demo <folder with the imported 1998 demo>] <game folder> --movie script.txt
+    opennice_movie.exe [--demo <folder with the imported 1998 demo>] <game folder> --movie script.txt
 
 The pictures go straight to `ffmpeg` (it must be on the PATH): H.264, quality 14. The sound is mixed as the game would,
 into a WAV, and put together with the picture at the end (AAC). The result shows the original game's pictures: keep it
@@ -23,7 +23,7 @@ One command per line, `#` starts a comment. Units of the game: 10 are a metre.
 | `fps 60` | pictures a second |
 | `aa 8` | smooth edges 1, 2, 4, 8 |
 | `sound 2` | channels of the sound, 2 to 8; 0 = none |
-| `set name=number` | a setting as in `opennice2.ini` (`motionblur=1`, `film=1`, `hdtextures=1`, `democars=1`; map, names and dials are never drawn) |
+| `set name=number` | a setting as in `opennice.ini` (`motionblur=1`, `film=1`, `hdtextures=1`, `democars=1`; map, names and dials are never drawn) |
 | `out film.mp4` | the video |
 | `frames folder` | instead: single TGA pictures, no sound |
 | `record file.n2r Track level car,car,... seconds` | a race of computer drivers, kept as replay; only when the file is not there yet. `car:3` = paint 3, `car:o` = the look of the 1998 demo (needs `set democars=1` and `--demo`). Other race settings with `set` before it, e.g. `laps=1` |

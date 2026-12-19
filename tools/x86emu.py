@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Small 32-bit x86 + x87 interpreter for checking reimplemented engine code.
 
 It runs original n2_arc machine code on recorded game state (tools/probe.py):

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - building a race's engine memory from the game files (world.c) and running
+ * opennice - building a race's engine memory from the game files (world.c) and running
  * the race (session.c). Only for the native program (N2_NATIVE, see n2mem.h). */
 #ifndef N2_WORLD_H
 #define N2_WORLD_H

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Check physics.step_end (section C, 0x432e88..0x43851f) against the original code.
 
 The original runs in tools/x86emu.py on the game memory saved by the hook

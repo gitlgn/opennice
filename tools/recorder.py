@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Replay recorder: the frame recorder 0x43a260 and the two sound event writers
 0x43b610 / 0x43b6b0 (the streams that end up in an .rpy, see rpy.py).
 

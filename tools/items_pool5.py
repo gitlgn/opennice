@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Item slot 5 objects (mines lying on the ground) of n2_arc.exe, ported from
 0x444c30 (spawn) and 0x444ef0 (per-frame routine), plus the two helpers they need
 that were not ported yet: 0x415c50 (segment against one transformed mesh) and

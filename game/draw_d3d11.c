@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Direct3D 11 drawing: multisampled scene at a free render scale, then scaled to the window. */
 #define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
@@ -522,7 +522,7 @@ static const D3D_SHADER_MACRO many[] = {{"MS", "1"}, {NULL, NULL}}, *defines;
 static ID3DBlob *compile(const char *entry, const char *target)
 {
     ID3DBlob *code = NULL, *msg = NULL;
-    HRESULT hr = D3DCompile(hlsl, sizeof hlsl - 1, "opennice2", defines, NULL, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &msg);
+    HRESULT hr = D3DCompile(hlsl, sizeof hlsl - 1, "opennice", defines, NULL, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &msg);
     if (FAILED(hr))
         snprintf(err, sizeof err, "shader %s: %s", entry, msg ? (char *)ID3D10Blob_GetBufferPointer(msg) : "?");
     REL(msg);

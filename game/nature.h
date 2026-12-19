@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * What grows beside the road, and the fine surface of the ground. Nothing here comes from the game's files. */
 #ifndef N2_NATURE_H
 #define N2_NATURE_H

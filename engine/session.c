@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - a race from its options to the last frame: race set-up, session start and the
+ * opennice - a race from its options to the last frame: race set-up, session start and the
  * order of one frame. C version of the parts of tools/race.py that were not in C yet (see
  * there for the notes); tools/native_check.py compares both. Offline races only.
  */

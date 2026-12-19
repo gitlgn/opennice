@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the original's cheats (docs/features.md, "Cheats"): words typed anywhere, as n2_arc's window
+ * opennice - the original's cheats (docs/features.md, "Cheats"): words typed anywhere, as n2_arc's window
  * procedure 0x455330 reads them. Kept in memory only, like there. They count only in races on one computer. */
 #ifndef N2_CHEAT_H
 #define N2_CHEAT_H

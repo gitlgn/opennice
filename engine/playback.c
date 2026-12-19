@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - replay playback in C (see playback.h): frame 0x43f8f0, skids 0x4412c0,
+ * opennice - replay playback in C (see playback.h): frame 0x43f8f0, skids 0x4412c0,
  * clouds 0x4413b0, objects 0x441610, sounds 0x4410c0, the viewer start's parser and
  * reset (inside 0x43cd20) and the lap-ghost hand-over 0x43bf40.
  *

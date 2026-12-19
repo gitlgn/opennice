@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Reimplementation of the car physics step (n2_arc 0x431a80), piece by piece.
 
 The car state is the engine's 0x778-byte record, handled here as a float32

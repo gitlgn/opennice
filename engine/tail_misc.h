@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - small routines of the race frame's tail (tail_misc.c), ported
+ * opennice - small routines of the race frame's tail (tail_misc.c), ported
  * from tools/tail_412a70.py.
  */
 #ifndef N2_TAIL_MISC_H

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the race frame's sound logic (sound.c):
+ * opennice - the race frame's sound logic (sound.c):
  *
  *   n2_car_sounds    race loop 0x4201a4..0x42041f (inline code, before the
  *                    camera): the camera car's one-shot announcements and the

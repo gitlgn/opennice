@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - sound output, see audio.h. What is heard when is decided in engine/; the rules for distance, tunnels
+ * opennice - sound output, see audio.h. What is heard when is decided in engine/; the rules for distance, tunnels
  * and stereo are the original's (0x452f80, 0x454140), surround, filters and resampling are new. */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN

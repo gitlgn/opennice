@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - sound output: a mixer with 3D sources for stereo, 5.1 and 7.1, and the music. audio.c is the only file
+ * opennice - sound output: a mixer with 3D sources for stereo, 5.1 and 7.1, and the music. audio.c is the only file
  * that knows the sound API (WASAPI). Distances are the engine's units (0.1 m). Works without a device (silently). */
 #ifndef N2_AUDIO_H
 #define N2_AUDIO_H

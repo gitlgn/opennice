@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Front end: one set of menus for the parts of n2_arc and n2_std (docs/menus.md section 8), drawn over a live
  * scene with the original bars, fonts and colours. Keyboard, mouse and gamepad. */
 #ifndef N2_MENU_H

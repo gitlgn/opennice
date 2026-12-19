@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the two fired-shell pools: track objects of item slots 6 / 7
+ * opennice - the two fired-shell pools: track objects of item slots 6 / 7
  * (0x446060, 0x4461e0, 0x446c50) and the slot 8 projectiles (0x445300,
  * 0x4454d0, 0x445ee0). C port of tools/items_pickups.py and tools/items_pool8.py.
  *

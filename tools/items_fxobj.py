@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Effect objects (item slots 0 and 3) of n2_arc.exe: the per-frame mover 0x447210.
 
 Pool (race.G_FX, 32 x 0x48, number in use race.G_FX_COUNT), filled by race.effect_spawn:

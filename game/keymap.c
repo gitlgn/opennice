@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - keys and gamepad inputs of the driver, see keymap.h */
+ * opennice - keys and gamepad inputs of the driver, see keymap.h */
 #include "keymap.h"
 #include <windows.h>
 #include <xinput.h>

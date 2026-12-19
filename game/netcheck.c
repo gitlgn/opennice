@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - test of rollback.c without a network: several computers in one program, their messages travel through a
+ * opennice - test of rollback.c without a network: several computers in one program, their messages travel through a
  * made-up bad line. All take turns on the one engine (each goes back to its own kept race first). At the end every
  * check sum has to agree, also with a plain run of the decided inputs without any guessing.
  *   <game dir> --check-net track level car,car,... people steps [name=number ...]

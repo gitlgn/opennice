@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - Eddi's remarks and the list of all clips (docs/career.md, "Clips"). */
+ * opennice - Eddi's remarks and the list of all clips (docs/career.md, "Clips"). */
 #ifndef N2_FILMS_H
 #define N2_FILMS_H
 

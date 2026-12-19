@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """The level's ambient-sound tables: the tail 0x4305ca..0x430c89 of the level loader
 0x42ec60(track folder, level name), which fills what the per-frame routine 0x442130
 (tools/sound.py, layout in its docstring) reads.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The cars of the 1998 demo, taken from the player's own copy of its disc (docs/formats.md, The demo of April 1998). */
 #ifndef N2_DEMO_H
 #define N2_DEMO_H

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Build the engine memory the physics step reads, from the game files.
 
 The physics port (physics.py) reads engine memory through addresses of the original

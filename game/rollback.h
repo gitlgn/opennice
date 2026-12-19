@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - a race that several computers compute together. Only inputs travel; the host decides which input counts
+ * opennice - a race that several computers compute together. Only inputs travel; the host decides which input counts
  * for which step. Everybody keeps the race after the last decided step ("sure") and computes from there to the present
  * with guesses for what is not known yet: the others go on doing what they did last. So the own car reacts at once,
  * nobody waits for anybody, and all end with the same race. See docs/multiplayer.md.

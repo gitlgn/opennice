@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The HD add-on: makes the game's pictures larger on the player's own computer (docs/renderer.md, HD textures).
  * The add-on is a folder "hdtool" beside the program (Real-ESRGAN ncnn Vulkan and the model 4x-HDCube, both unchanged);
  * the pictures go to the folder "hd" beside the program. Nothing of the game is ever shipped made larger. */

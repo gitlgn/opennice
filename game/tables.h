@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the tables in the player's nice_2.dat (docs/formats.md, "nice_2.dat"): prices, prizes, sponsors, clips. */
+ * opennice - the tables in the player's nice_2.dat (docs/formats.md, "nice_2.dat"): prices, prizes, sponsors, clips. */
 #ifndef N2_TABLES_H
 #define N2_TABLES_H
 

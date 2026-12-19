@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Compare the native program's race (engine/world.c, engine/session.c, game/race.c) with
 the Python version it was ported from: both build a race of computer drivers from the game
 files and run it, then the whole engine memory must be equal, byte for byte.
 
-    native_check.py <opennice2.exe> <game dir> [--track Austria --level austria1]
+    native_check.py <opennice.exe> <game dir> [--track Austria --level austria1]
                     [--cars MARK5,YASH] [--steps 600] [--reverse] [--mirror]
 
 The physics step, AI and items run in the C port on both sides (engine/build/n2test.dll);

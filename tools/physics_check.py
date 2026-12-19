@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Check tools/physics.py against a probe recording of the original engine.
 
 The recording must have probes at 0x431a80 (step entry), 0x431e07 (sub-step

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - sine, cosine and arc tangent that give the same bits on every processor. The C library
+ * opennice - sine, cosine and arc tangent that give the same bits on every processor. The C library
  * chooses its way of computing by the processor, about 1 % of its results differ in the last bit; races
  * between computers need the same result everywhere. Only + - * / and floor on doubles, so the same
  * formulas in Python (tools/nativemath.py) give the same bits, too. Within about one last place. */

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Readers for the original game files, see data.h. Every size and index that comes from a
  * file is checked: game files are input like any other. */
 #define _CRT_SECURE_NO_WARNINGS

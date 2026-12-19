@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the player's controls 0x428340 (controls.c): input poll, steering
+ * opennice - the player's controls 0x428340 (controls.c): input poll, steering
  * with the three assist modes, gears, launch control, handbrake, horn, items,
  * reset onto the road, auto-reverse option, throttle / brake and the driving-aid
  * setting.

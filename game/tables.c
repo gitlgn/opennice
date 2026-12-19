@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - reader for nice_2.dat, the counterpart of tools/std_menus.py; only the tables are kept. */
+ * opennice - reader for nice_2.dat, the counterpart of tools/std_menus.py; only the tables are kept. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdint.h>
 #include <stdio.h>

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The arcade game of n2_arc: four levels of races, points, new cars for good places (docs/menus.md section 2).
  * One running game and the Hall of Fame, kept in one file beside the program. */
 #ifndef N2_ARCADE_H

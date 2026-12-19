@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the replay recorder in C: frame 0x43a260, sound events 0x43b610 and
+ * opennice - the replay recorder in C: frame 0x43a260, sound events 0x43b610 and
  * 0x43b6b0.
  *
  * Recording state (set up by the recorder start 0x43b9c0, which opens one file

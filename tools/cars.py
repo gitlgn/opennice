@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Race start: a car's 0x778-byte record built from its car type, driver record and
 the track (engine routines 0x424c50, 0x4253c0, 0x425a80).
 

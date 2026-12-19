@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Reusable fuzz harness: original code (tools/x86emu.py) against a port, on fuzzed states.
 
 A harness is a short config script that builds one or more `Spec`s and calls `main`:

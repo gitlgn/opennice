@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Race logic and driver AI between two physics steps (race function 0x41e710).
 
 Per frame, after every car's physics step (after_physics):

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - races between computers in the same house: finding games, the lobby, and the post for rollback.c, all over
+ * opennice - races between computers in the same house: finding games, the lobby, and the post for rollback.c, all over
  * UDP. Nothing is sent twice on purpose: both sides repeat what is the case several times a second, so a lost message
  * does no harm. Only addresses of private networks are answered, everything that arrives is checked before it counts,
  * and no port is open unless a game was opened.

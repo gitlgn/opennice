@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - attacks on the multiplayer's messages. Two computers in one program: this file is compiled once for each
+ * opennice - attacks on the multiplayer's messages. Two computers in one program: this file is compiled once for each
  * side (SIDE a, b) with the real lan.c, rollback.c and seal.c, once as the program around them (no SIDE). The network is
  * made up, the engine too (empty functions). Run with tools\lan_fuzz.cmd, which builds it with the address sanitizer.
  *   lan_fuzz [rounds] [seed] */

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Export a replay (.rpy) and the cars it uses for the viewer.
 
 usage:
@@ -43,7 +43,7 @@ def _ci(path, name):
 def _write_obj(path, mesh, matprefix, mtl):
     u, t = mesh.uv()
     with open(path, 'w') as o:
-        o.write(f'# opeNice2 car mesh\nmtllib {mtl}\n')
+        o.write(f'# opennice car mesh\nmtllib {mtl}\n')
         for x, y, z in mesh.verts['pos'].astype(np.float64):
             o.write(f'v {x:.4f} {y:.4f} {-z:.4f}\n')
         vt = 1

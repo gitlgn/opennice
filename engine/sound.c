@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the race frame's sound logic in C (see sound.h).
+ * opennice - the race frame's sound logic in C (see sound.h).
  *
  * Floating point as the rest of the port: floats read as double, double
  * arithmetic in the original's order, F() where the original stores a float,

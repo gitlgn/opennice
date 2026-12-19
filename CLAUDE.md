@@ -1,4 +1,4 @@
-# opeNice2: rules for working on it
+# opennice: rules for working on it
 
 Open reimplementation of the racing game N.I.C.E. 2 (1998). `engine/` = the original's simulation in C, exact; `game/` = the native program (plain C, x64, Direct3D 11); `tools/` = Python readers and reference ports; `hook/` = the DLL that compares with the original.
 
@@ -9,12 +9,12 @@ Open reimplementation of the racing game N.I.C.E. 2 (1998). `engine/` = the orig
 * Never commit or publish original game data, extracted assets, pictures of them, texts of the game, or verbatim decompiler or disassembler output. Only own code and descriptions of formats. This also holds for the 1998 demo.
 * Never put private data into the repository: names, Windows user or computer names, local paths. Driver 0's name in recordings (+0x38, also in the output of `rpy.py`) is the player's: do not print it.
 * Never make the repository public or create a release without the owner's word.
-* Never run `game/build/opennice2.exe` for tests, nor change or delete the files beside it (`opennice2.ini`, `.arc`, `.car`, `.rec`, `ghosts`, `replays`, `demo1998`, logs, marks): they are the player's own. Test with a copy in another folder.
+* Never run `game/build/opennice.exe` for tests, nor change or delete the files beside it (`opennice.ini`, `.arc`, `.car`, `.rec`, `ghosts`, `replays`, `demo1998`, logs, marks): they are the player's own. Test with a copy in another folder.
 * `--bench`, `--sound` and `--race` only together with `--shot <file>`: without it a window opens.
 
 ## How
 
-* Windows only. Build: `game\build.cmd` (Visual Studio 2022, only the Windows SDK), hook: `hook\build.cmd`, test library: `engine\build_test.cmd`. Read a crash (`opennice2.log` with `opennice2.map`) before building again: the offsets belong to that very program.
+* Windows only. Build: `game\build.cmd` (Visual Studio 2022, only the Windows SDK), hook: `hook\build.cmd`, test library: `engine\build_test.cmd`. Read a crash (`opennice.log` with `opennice.map`) before building again: the offsets belong to that very program.
 * Diagnose from logs and data, do not guess; prove assumptions with a small measurement, best against the original's files.
 * The simulation in `engine/` stays exact. Deviations are wanted only in `game/`, where possible as a switch, and each gets a line in `docs/status.md`, "Differences from the original".
 * `draw_d3d11.c` is the only file that knows Direct3D.

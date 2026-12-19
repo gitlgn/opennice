@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the in-race camera in C (race loop 0x421164..0x421982, see camera.h).
+ * opennice - the in-race camera in C (race loop 0x421164..0x421982, see camera.h).
  *
  * Camera state written here (the race frame's camera):
  *   f32 0x485770      projection scale: screen width 0x4e1a94 (view 2) or width / 10

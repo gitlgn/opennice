@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Replay playback: the playback frame 0x43f8f0 with its four event players (skid marks
 0x4412c0, clouds 0x4413b0, TATS objects 0x441610, sounds 0x4410c0) and the two loaders
 that set it up, the replay viewer's 0x43cd20 and the ghost loader 0x43c9c0.

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Drawing interface. draw_d3d11.c is the only file that knows the graphics API.
  * World space as in the game: Y up, left-handed, row vectors (world = local * matrix). */
 #ifndef N2_DRAW_H

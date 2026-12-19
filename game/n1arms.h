@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * Two weapons of N.I.C.E. 1 that N.I.C.E. 2 lacks, an own addition in game/ (the engine stays as it is): ball bearings
  * (dropped behind, the cars over them slide) and the crash barrier deflector (a hit on the side glances off, five to ten
  * times). Their state lies in the engine's memory (N2_OWN), so going back over the LAN stays right. docs/status.md. */

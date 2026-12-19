@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - replay playback (playback.c): the per-frame playback 0x43f8f0 and the
+ * opennice - replay playback (playback.c): the per-frame playback 0x43f8f0 and the
  * four event players it calls, the replay file parser of the viewer start 0x43cd20,
  * and the lap-ghost hand-over 0x43bf40.
  *

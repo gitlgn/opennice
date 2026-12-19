@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the player's controls 0x428340 in C.
+ * opennice - the player's controls 0x428340 in C.
  *
  * Input (written by the poll 0x448e30, which stays the game's: n2_fx):
  *   u16 0x4d8164 held key bits, u16 0x4d8166 bits that changed this poll,

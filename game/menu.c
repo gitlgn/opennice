@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - the front end, see menu.h. Layout in units of 1/720 of the window height. */
+ * opennice - the front end, see menu.h. Layout in units of 1/720 of the window height. */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include "menu.h"

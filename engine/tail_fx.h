@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - frame tail: dust / smoke particles, sparks and the player's target
+ * opennice - frame tail: dust / smoke particles, sparks and the player's target
  * lock (tail_fx.c, ported from tools/race.py dust_frame / spark_frame and
  * tools/tail_lock.py).
  *

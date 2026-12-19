@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - open reimplementation of N.I.C.E. 2
+ * opennice - open reimplementation of N.I.C.E. 2
  * The three cars of N.I.C.E. 1 (Impala, Mustang, Hellcat) as N.I.C.E. 2 cars: folders Autos\N1Impala, N1Mustang and
  * N1Hellcat, turned into N2's files while they are read out of the player's own N1 folder (n1_dir() in n1track.h);
  * nothing of them is stored or shipped. Values and measures: docs/formats.md, "N1 cars on N2 physics". */

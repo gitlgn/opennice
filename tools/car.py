@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# opeNice2 - open reimplementation of N.I.C.E. 2
+# opennice - open reimplementation of N.I.C.E. 2
 """Parser for the car description files Autos\\<car>\\<car>.txt.
 
 A file is a '!' line (code, display name) followed by '#SECTION' lines, each

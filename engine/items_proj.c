@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - projectile / mine items; C port of tools/items_proj.py and
+ * opennice - projectile / mine items; C port of tools/items_proj.py and
  * tools/items_pool5.py (verified against the original in x86emu).
  */
 #include <math.h>

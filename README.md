@@ -1,29 +1,31 @@
-# opeNice2
+# opennice
+
+<img src="docs/logo.png" width="192" alt="N2O: the symbol of opennice">
 
 An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: version 1.0.0.** `opennice2.exe` (Windows, Direct3D 11) has quick races, training, time attack
+**Status: version 1.0.0.** `opennice.exe` (Windows, Direct3D 11) has quick races, training, time attack
 with ghosts, the arcade game, a career, fox hunting, LAN games and replays, with the original's physics and computer drivers.
 Done, begun, open and the differences from the original: **[docs/status.md](docs/status.md)**.
 
 ## Download and play
 
-1. **Get the original game.** opeNice2 contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English
+1. **Get the original game.** opennice contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English
    (*BreakNeck*), as sold DRM-free by GOG: **[gog.com/en/game/nice_2](https://www.gog.com/en/game/nice_2)**.
    Install it as usual.
-2. **Download `opeNice2-1.0.0.zip`** from the [releases](../../releases), unpack it to a folder you can write to
-   (for example `Documents\opeNice2`, not `C:\Program Files`) and start `opennice2.exe`. That is all: a GOG installation
+2. **Download `opennice-1.0.0.zip`** from the [releases](../../releases), unpack it to a folder you can write to
+   (for example `Documents\opennice`, not `C:\Program Files`) and start `opennice.exe`. That is all: a GOG installation
    is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
    Windows may warn because the program is not signed: "More info" > "Run anyway".
 
 ### External files at a glance
 
 None of these files is part of this repository or of the releases. Only the first one is needed. The main menu's page
-**"Found content"** shows what opeNice2 has found on your computer and opens the page where you get what is missing.
+**"Found content"** shows what opennice has found on your computer and opens the page where you get what is missing.
 
-| What | Needed? | What it brings | Where to get it | How opeNice2 finds it |
+| What | Needed? | What it brings | Where to get it | How opennice finds it |
 |---|---|---|---|---|
 | **N.I.C.E. 2** 1.0.4, German or English (*BreakNeck*) | **yes** | the game itself: tracks, cars, sounds, career | [GOG.com](https://www.gog.com/en/game/nice_2) | GOG installation by itself, otherwise asked once |
 | **N.I.C.E. 1** (*Have a N.I.C.E. day!*) | optional | 12 tracks, 3 cars, the ball bearings; the German version (*All in One*) also the 13 tracks of the Track Pack | [GOG.com](https://www.gog.com/en/game/have_a_nice_day) | GOG installation by itself, or Settings > "N.I.C.E. 1 folder" |
@@ -31,7 +33,7 @@ None of these files is part of this repository or of the releases. Only the firs
 | **Soundtrack of N.I.C.E. 2** | optional | music in the race | [Steam](https://store.steampowered.com/app/1286440/), free, needs the game there | Steam installation by itself, or a folder `Music` in the game's folder |
 | **Soundtrack of N.I.C.E. 1** | optional | music in the race | [Steam](https://store.steampowered.com/app/1285980/), free, needs the game there | Steam installation by itself |
 | **Your own music** | optional | WAV, MP3, WMA, M4A or FLAC | your own files | Settings > Sound > "Titles and folder" |
-| **HD add-on** | optional | sharper textures, made on your computer | `opeNice2-HD-1.0.0.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice2.exe` |
+| **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.0.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
 | **Media Feature Pack** | only on Windows N editions | music other than WAV | Windows settings, optional features | by itself |
 
 ### German or English version?
@@ -43,11 +45,11 @@ GOG gives you the installers of both languages with one purchase. **The German v
 | N.I.C.E. 2 | 25 tracks, 43 cars | 31 tracks, 47 cars | the *Tune-Up*: Canada and Italy (three tracks each), four cars |
 | N.I.C.E. 1 | 12 tracks | 25 tracks | the *Track Pack*: 13 tracks |
 
-**Easiest: install the German versions and play opeNice2 in English** (Settings > "Language"). The menus are opeNice2's own,
+**Easiest: install the German versions and play opennice in English** (Settings > "Language"). The menus are opennice's own,
 so only signs, speech and clips stay German. Nothing has to be copied.
 
 **Or add the German content to your English installation.** Install both languages into different folders, then copy on your
-own computer (for opeNice2; whether the original programs like it is not tested, so keep the installers):
+own computer (for opennice; whether the original programs like it is not tested, so keep the installers):
 
 * N.I.C.E. 2, from the German to the English folder: the folders `Kanada` and `Italien`, from `Autos` the folders `bave3`,
   `beta`, `tennis` and `tyco`, and the file `Strecken.txt` (the list of tracks, replaces the English one).
@@ -58,8 +60,8 @@ own computer (for opeNice2; whether the original programs like it is not tested,
   robocopy "C:\GOG Games\N1 German" "C:\GOG Games\N1 English" /E /XC /XN /XO /XD VIDEOS /XF *.exe goggame* unins*
   ```
 
-Both languages of a game use the same entry in Windows, so opeNice2 finds the one installed **last**. For N.I.C.E. 1 the
-folder can be changed in the settings; for N.I.C.E. 2 with the line `game=` in `opennice2.ini`. "Found content" shows which
+Both languages of a game use the same entry in Windows, so opennice finds the one installed **last**. For N.I.C.E. 1 the
+folder can be changed in the settings; for N.I.C.E. 2 with the line `game=` in `opennice.ini`. "Found content" shows which
 one is in use. Please copy only between your own installations and do not pass the files on. In a LAN game everybody
 needs the chosen track and cars; the lobby says who lacks what.
 
@@ -71,22 +73,22 @@ needs the chosen track and cars; the lobby says who lacks what.
   of 19 others. It is kept by the Internet Archive: **[archive.org/details/nice-2-demo](https://archive.org/details/nice-2-demo)**
   ([the ISO](https://archive.org/download/nice-2-demo/NICE2%20Demo.iso), 24 MB). Settings > "Add demo cars of 1998"
   takes the ISO or the item's ZIP as it is; the first start also asks for it.
-* **Music.** opeNice2 plays the soundtracks of both games when Steam has them installed; they are free additions to the
+* **Music.** opennice plays the soundtracks of both games when Steam has them installed; they are free additions to the
   games on Steam, so they need the game there:
   [*Have a N.I.C.E day!* Soundtrack](https://store.steampowered.com/app/1285980/Have_a_NICE_day_Soundtrack/)
   (N.I.C.E. 1, needs [the game](https://store.steampowered.com/app/844940/)) and
   [*N.I.C.E. 2* Soundtrack](https://store.steampowered.com/app/1286440/NICE_2_Soundtrack/)
   (needs [the game](https://store.steampowered.com/app/853330/)). A folder `Music` in the game's folder counts as well,
   and any folder of your own music (Settings > Sound > Titles and folder).
-* **HD textures.** `opeNice2-HD-1.0.0.zip` beside it in the releases is the HD add-on: the upscaler
+* **HD textures.** `opennice-HD-1.0.0.zip` beside it in the releases is the HD add-on: the upscaler
   [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN) and the model [4x-HDCube](https://github.com/Venomalia/HDcube),
-  both unchanged and with their own licences. Put its folder `hdtool` beside `opennice2.exe` and choose
+  both unchanged and with their own licences. Put its folder `hdtool` beside `opennice.exe` and choose
   Settings > Picture > "Make HD textures": the **first run makes all of about 850 pictures once on your computer**
   (half an hour up to some hours, depending on the graphics card; it needs Vulkan and about 3 GB of space), then switch
   "HD textures" on. With N.I.C.E. 1 there, the pictures of its twelve tracks are made too (about 100;
   signs and adverts by Real-ESRGAN's model animevideov3, which keeps lettering cleaner). Nothing upscaled is ever handed out.
 
-**Windows N editions** (Europe, without Media Player) lack *Media Foundation*. opeNice2 starts anyway, but plays music
+**Windows N editions** (Europe, without Media Player) lack *Media Foundation*. opennice starts anyway, but plays music
 only from WAV files then: the Steam soundtracks bring WAV, MP3 of your own need the
 *Media Feature Pack* (Settings > Apps > Optional features > Add a feature > "Media Feature Pack").
 
@@ -149,7 +151,7 @@ With Visual Studio 2022 and the Windows SDK:
 
 ```
 game\build.cmd
-game\build\opennice2.exe
+game\build\opennice.exe
 ```
 
 The program only reads the game's folder; settings and saved games lie beside the program. `tools\release.ps1` builds both
@@ -204,6 +206,6 @@ Then open http://127.0.0.1:5190/.
 
 ## License
 
-opeNice2 is free software under the GNU General Public License v3.0 or later
+opennice is free software under the GNU General Public License v3.0 or later
 (see [LICENSE](LICENSE)). This covers the code and documentation in this
 repository only; N.I.C.E. 2 and its data remain the property of their owners.

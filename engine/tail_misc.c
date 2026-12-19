@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - small routines of the race frame's tail; C port of
+ * opennice - small routines of the race frame's tail; C port of
  * tools/tail_412a70.py (see there for the memory layout and the setting).
  */
 #include <math.h>

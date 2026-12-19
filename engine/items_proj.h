@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - projectile / mine items (item slots 1, 2 and 5), C port of
+ * opennice - projectile / mine items (item slots 1, 2 and 5), C port of
  * tools/items_proj.py and tools/items_pool5.py.
  *
  * Presentation / network calls go through n2_fx (physics.h) at the original's

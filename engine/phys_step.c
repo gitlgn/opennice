@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opeNice2 - physics step 0x431a80: section A (step_begin), the drivetrain
+ * opennice - physics step 0x431a80: section A (step_begin), the drivetrain
  * sub-steps, section C's frame (step_end) and the tyre section _ground
  * (C port of tools/physics.py, same names and order).
  */
