@@ -1,0 +1,86 @@
+name: Report a problem (English)
+description: Something crashes, looks wrong or does not work
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing opennice! A short report is fine; only the fields marked with * are needed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you see, and what did you expect instead? Pictures can be dropped in here.
+      placeholder: On the second lap the car in front of me vanished...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      options:
+        - Start or finding the game
+        - Crash or freeze
+        - Picture
+        - Sound or music
+        - Keyboard or gamepad
+        - Driving, cars or opponents
+        - LAN game
+        - Menus or career
+        - Too slow
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: Does it happen again?
+      options:
+        - Every time
+        - Sometimes
+        - Only once so far
+        - Not tried
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Drop the file `opennice.log` in here. It lies beside the program and tells version, graphics card, settings, track and cars.
+        It belongs to the last start: copy it before you start opennice again (the log before it is `opennice.log.old`).
+        Something odd during a race? F6 puts a mark into the log at that moment.
+        This page is public, and the log can hold folder names and a driver's name from a ghost. Remove what you don't want to share.
+  - type: input
+    id: version
+    attributes:
+      label: Version of opennice
+      description: Shown at the top of the main menu
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Your copy of N.I.C.E. 2
+      options:
+        - GOG, German
+        - GOG, English
+        - CD or other
+        - Not sure
+  - type: checkboxes
+    id: extras
+    attributes:
+      label: What else is in use?
+      options:
+        - label: HD add-on
+        - label: N.I.C.E. 1
+        - label: Demo cars of 1998
+  - type: input
+    id: devices
+    attributes:
+      label: Windows, gamepad, screen
+      description: Only as far as it matters here
+      placeholder: Windows 11, Xbox controller, 3440 x 1440
+  - type: markdown
+    attributes:
+      value: |
+        Please do not attach files of the original game.

@@ -1,0 +1,86 @@
+name: Problem melden (Deutsch)
+description: Etwas stürzt ab, sieht falsch aus oder funktioniert nicht
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du opennice testest! Eine kurze Meldung genügt; nur die Felder mit * sind nötig.
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gemacht, was hast du gesehen und was hättest du erwartet? Bilder kannst du einfach hier hineinziehen.
+      placeholder: In der zweiten Runde verschwand das Auto vor mir...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Worum geht es?
+      options:
+        - Start oder Finden des Spiels
+        - Absturz oder Hänger
+        - Bild
+        - Ton oder Musik
+        - Tastatur oder Gamepad
+        - Fahren, Autos oder Gegner
+        - LAN-Spiel
+        - Menüs oder Karriere
+        - Zu langsam
+        - Etwas anderes
+    validations:
+      required: true
+  - type: dropdown
+    id: often
+    attributes:
+      label: Passiert es wieder?
+      options:
+        - Jedes Mal
+        - Manchmal
+        - Bisher nur einmal
+        - Nicht ausprobiert
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        Zieh die Datei `opennice.log` hier hinein. Sie liegt neben dem Programm und nennt Version, Grafikkarte, Einstellungen, Strecke und Autos.
+        Sie gehört zum letzten Start: Kopiere sie, bevor du opennice neu startest (das Log davor heißt `opennice.log.old`).
+        Etwas ist im Rennen seltsam? F6 setzt in dem Moment eine Marke ins Log.
+        Diese Seite ist öffentlich, und im Log können Ordnernamen und der Fahrername eines Geists stehen. Entferne, was du nicht teilen möchtest.
+  - type: input
+    id: version
+    attributes:
+      label: Version von opennice
+      description: Steht oben im Hauptmenü
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: game
+    attributes:
+      label: Dein N.I.C.E. 2
+      options:
+        - GOG, deutsch
+        - GOG, englisch
+        - CD oder andere
+        - Weiß nicht
+  - type: checkboxes
+    id: extras
+    attributes:
+      label: Was ist sonst im Einsatz?
+      options:
+        - label: HD-Zusatzpaket
+        - label: N.I.C.E. 1
+        - label: Autos der Demo von 1998
+  - type: input
+    id: devices
+    attributes:
+      label: Windows, Gamepad, Bildschirm
+      description: Nur soweit es hier eine Rolle spielt
+      placeholder: Windows 11, Xbox-Controller, 3440 x 1440
+  - type: markdown
+    attributes:
+      value: |
+        Bitte keine Dateien des Originalspiels anhängen.

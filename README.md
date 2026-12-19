@@ -190,6 +190,11 @@ needs the chosen track and cars; the lobby says who lacks what.
 only from WAV files then: the Steam soundtracks bring WAV, MP3 of your own need the
 *Media Feature Pack* (Settings > Apps > Optional features > Add a feature > "Media Feature Pack").
 
+## Report a problem
+
+[Open a report](https://github.com/gitlgn/opennice/issues/new/choose), in English or German; a free GitHub account is needed.
+Attach `opennice.log`, which lies beside the program. Reports about gamepads, LAN games and different graphics cards help most.
+
 ## For developers
 
 The program is in `game/`, the original's physics, computer drivers and race rules in `engine/`, both plain C. The rest are the

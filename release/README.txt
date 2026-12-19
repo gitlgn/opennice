@@ -91,6 +91,7 @@ To update, copy the new opennice.exe and opennice.map over the old ones.
 
 Reporting a problem
 -------------------
+https://github.com/gitlgn/opennice/issues
 Please send:
 * what you did and what happened
 * opennice.log (after a crash it names the place)

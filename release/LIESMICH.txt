@@ -91,6 +91,7 @@ Fuer ein Update einfach die neue opennice.exe und opennice.map darueber kopieren
 
 Fehler melden
 -------------
+https://github.com/gitlgn/opennice/issues
 Bitte mitschicken:
 * was du gemacht hast und was passiert ist
 * opennice.log (bei einem Absturz steht dort die Stelle)
