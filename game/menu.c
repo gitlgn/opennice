@@ -2014,7 +2014,8 @@ static void build(void)
         }
         onoff(T("Paid repairs", "Reparatur bezahlt"), &g_set.paid_repair, 0, T("On: only if you can pay. Off: always, if need be on credit, as in the original", "An: nur wenn du zahlen kannst. Aus: immer, notfalls auf Kredit, wie im Original"));
         onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Opponents get faster after good races and slower after bad ones", "Gegner werden nach guten Rennen schneller, nach schlechten langsamer"));
-        onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
+        if (g_lan.phase != LAN_LOBBY)                    /* as the original since 1.0.2: the rule knows one player only (0x427520) */
+            onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
         if (in_arcade())
             info(T("Weapons", "Waffen"), T("only with cars of class 9", "nur mit Autos der Klasse 9"));

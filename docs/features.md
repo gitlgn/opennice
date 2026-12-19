@@ -40,13 +40,22 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Laps or distance | yes |
 | Day, night, rain, snow, or a random one of those allowed | yes; fog, evening, morning and rainy night are new |
 | Nitro boosters for all | yes |
-| Warm-up | no: the original's Readme says that it was removed |
+| Warm-up | no. The readme of 1.0.0 says that it was removed; the update 1.0.2 brought it back: a few laps directly before the race, ended with Esc, with the set-up (F12) for changing to wet tyres |
 | Gravity and grip | yes |
 | Real or changed performance of the cars | yes |
 | Track sounds, music, radio messages | yes; music: instead of the CD in the drive, the soundtracks of N.I.C.E. 2 (the game's `Music` folder, else Steam) and N.I.C.E. 1 (Steam) by lot, each title on or off, and a folder of the player's own (WAV, MP3, WMA, M4A, FLAC); without any of them no music |
-| Opponents wait for a player far behind | yes, can be switched off |
+| Opponents wait for a player far behind | yes, can be switched off, as in the original: [rule](#opponents-wait) |
 | Difficulty fixed or following the player | quick race: one strength; career: the original's dynamic rule per class |
 | Record the race as a replay file | yes, on request after the race, in a format of its own (.n2r) |
+
+### Opponents wait
+
+The original's rule (ranking 0x427520, option 0x2000), unchanged in opennice: it works only while the player is in the very last place. When the next
+car is more than 600 m ahead, no opponent plans to go faster than 200 km/h; the limit falls evenly to 40 km/h at 1500 m and more, and is gone as soon
+as the gap is below 600 m again. Never in a fox hunt or a death match.
+
+On by default, in opennice too ("Race options", for quick race, arcade game and career). In the original, 1.0.0 offered it for every kind of race; since
+the update 1.0.2 it cannot be set in multiplayer games any more. The rule knows only one player, so opennice leaves it out of LAN races as well.
 
 ## Kinds of race and everything around
 
