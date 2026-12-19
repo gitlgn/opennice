@@ -67,26 +67,32 @@ static int fresh_memory(void)                             /* the engine's addres
         && VirtualAlloc(n2_base + N2_OWN, SCRATCH + 0x8000 - N2_OWN, MEM_COMMIT, PAGE_READWRITE) != NULL;
 }
 
-/* The English n2_arc.exe is the same program with English texts; its texts have other lengths, so some of the data
+/* link times of version 1.0.4: the GOG games (German with the Tune-Up, English) and the German KingSize edition */
+#define GERMAN   0x3b137b62u
+#define ENGLISH  0x3b1f8318u
+#define KINGSIZE 0x3b137bd0u
+#define KNOWN(at) ((at) == GERMAN || (at) == ENGLISH || (at) == KINGSIZE)
+
+/* The other n2_arc.exe are the same program with other texts; these have other lengths, so some of the data
  * the engine reads lie a few bytes elsewhere. They are found through the code of both builds (the same instruction
- * names the German and the English place) and copied to the German places; the strings of three lists go to the
+ * names the German and the other place) and copied to the German places; the strings of three lists go to the
  * page of the resources, which the engine does not read. */
-static int english_moves(const uint8_t *b, size_t n, uint32_t data)
+static int moves(const uint8_t *b, size_t n, uint32_t data, int king)
 {
-    static const uint32_t move[][3] = {                  /* German place, English place, bytes */
-        {0x46b924, 0x46b958, 3}, {0x46d254, 0x46d25c, 4}, {0x46d7a0, 0x46d7a8, 16}, {0x46d950, 0x46d958, 18},
-        {0x46e0c0, 0x46e0b0, 0x30}, {0x46e358, 0x46e348, 0x54}, {0x46f5dc, 0x46f5cc, 4}};
-    static const uint32_t list[][3] = {{0x46d258, 0x46d260, 2}, {0x46e040, 0x46e030, 32}, {0x46e428, 0x46e418, 8}};
+    static const uint32_t move[][4] = {                  /* German place, English place, KingSize's, bytes */
+        {0x46b924, 0x46b958, 0x46b924, 3}, {0x46d254, 0x46d25c, 0x46d2a4, 4}, {0x46d7a0, 0x46d7a8, 0x46d7f0, 16}, {0x46d950, 0x46d958, 0x46d9a0, 18},
+        {0x46de30, 0x46de30, 0x46de90, 52}, {0x46e0c0, 0x46e0b0, 0x46e120, 0x30}, {0x46e358, 0x46e348, 0x46e3b8, 0x54}, {0x46f5dc, 0x46f5cc, 0x46f64c, 4}};
+    static const uint32_t list[][4] = {{0x46d258, 0x46d260, 0x46d2a8, 2}, {0x46e040, 0x46e030, 0x46e0a0, 32}, {0x46e428, 0x46e418, 0x46e498, 8}};
     uint32_t pool = 0x53f000, i, j;
 #define AT(a) ((a) - 0x46b000u + data)
     if (!data || AT(0x472800u) > n)
         return 0;
     for (i = 0; i < sizeof move / sizeof *move; i++)
-        memcpy(n2_base + move[i][0], b + AT(move[i][1]), move[i][2]);
+        memcpy(n2_base + move[i][0], b + AT(move[i][1 + king]), move[i][3]);
     for (i = 0; i < sizeof list / sizeof *list; i++)
-        for (j = 0; j < list[i][2]; j++) {
+        for (j = 0; j < list[i][3]; j++) {
             uint32_t p, len;
-            memcpy(&p, b + AT(list[i][1]) + 4 * j, 4);
+            memcpy(&p, b + AT(list[i][1 + king]) + 4 * j, 4);
             if (p && (p < 0x46b000u || p >= 0x472800u))
                 return 0;
             len = p ? (uint32_t)strnlen((const char *)b + AT(p), 64) + 1 : 0;
@@ -114,9 +120,9 @@ const char *race_check_program(const char *dir)          /* at the start: n2_arc
     if (n < 0x200 || pe > n - 0x10 || memcmp(b + pe, "PE\0\0", 4))
         return "n2_arc.exe is damaged|n2_arc.exe ist besch\xe4" "digt";
     memcpy(&at, b + pe + 8, 4);
-    return at == 0x3b137b62u || at == 0x3b1f8318u ? NULL
-        : "this n2_arc.exe is not version 1.0.4 (the GOG version, German or English); please update the game to 1.0.4"
-          "|diese n2_arc.exe ist nicht Version 1.0.4 (die GOG-Fassung, deutsch oder englisch); bitte das Spiel auf 1.0.4 bringen";
+    return KNOWN(at) ? NULL
+        : "this n2_arc.exe is not version 1.0.4 (the GOG version, German or English, or KingSize with the update 1.0.4a); please update the game to 1.0.4"
+          "|diese n2_arc.exe ist nicht Version 1.0.4 (die GOG-Fassung, deutsch oder englisch, oder KingSize mit dem Update 1.0.4a); bitte das Spiel auf 1.0.4 bringen";
 }
 
 static const char *load_program(const char *dir)         /* the original's constant tables: from the player's own n2_arc.exe */
@@ -133,9 +139,9 @@ static const char *load_program(const char *dir)         /* the original's const
     if (n < 0x400 || pe > n - 0x200 || memcmp(b + pe, "PE\0\0", 4))
         goto bad;
     memcpy(&at, b + pe + 8, 4);
-    if (at != 0x3b137b62u && at != 0x3b1f8318u) {        /* link times of version 1.0.4: German, English (BreakNeck) */
+    if (!KNOWN(at)) {
         free(b);
-        return "this version of n2_arc.exe is not supported yet (only 1.0.4, German or English)";
+        return "this version of n2_arc.exe is not supported yet (only 1.0.4, German or English, and KingSize 1.0.4a)";
     }
     count = b[pe + 6];
     for (i = 0; i < count; i++) {
@@ -150,7 +156,7 @@ static const char *load_program(const char *dir)         /* the original's const
         if (h[1] == 0x6b000)
             data = h[3];
     }
-    if (at == 0x3b1f8318u && !english_moves(b, n, data))
+    if (at != GERMAN && !moves(b, n, data, at == KINGSIZE))
         goto bad;
     free(b);
     return NULL;
@@ -800,13 +806,19 @@ static void tune(int c, int spring, int gears, int tyres)       /* the F12 windo
 }
 
 /* What the engine reads of the program: the constants (.rdata) and the few data of .data that the engine names, the
- * lists through their strings; not the texts of the messages. So the German and the English game race together. */
+ * lists through their strings; not the texts of the messages. So the German and the English game race together.
+ * The constants lie between the table and the names of the imports, which no race reads and which differ in KingSize
+ * and in a program with the Community Patch: with the right constants (SAME) the sum of the untouched German .rdata counts. */
+#define SAME 0x90623929u
+#define AS_GERMAN 0x8065c6a7u
 static unsigned program_sum(void)
 {
     static const uint32_t part[][2] = {{0x46b924, 3}, {0x46d254, 4}, {0x46de30, 52}, {0x46e0c0, 0x30}, {0x46e358, 0x54},
         {0x46f5dc, 4}, {0x46b030, 240}};
     static const uint32_t list[][2] = {{0x46e040, 32}, {0x46e428, 8}};
     unsigned h = mix(1, n2_base + 0x468000, 0x3000), i, j;
+    if (mix(1, n2_base + 0x4681c0, 0x1358) == SAME)
+        h = AS_GERMAN;
     for (i = 0; i < sizeof part / sizeof *part; i++)
         h = mix(h * 31, n2_base + part[i][0], part[i][1]);
     for (i = 0; i < sizeof list / sizeof *list; i++)

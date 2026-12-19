@@ -133,9 +133,9 @@ whose shop (FTuneZusatz, AbstimmZS) has no sale of weapons.
 
 Engine mode 5 (n2_arc has it, only n2_std's menus offer it). The car on grid position 1 is the fox (0x4ab88c); the others may start when the race clock passes 15 s (0x41fbe5). While the
 fox is not the first its own clock runs (car +0x48, back to 0 with the lead); at 30 s it is taken out of the race and the race ends (0x4270a5). The fox wins when it finishes as the first
-(0x4237a8). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
+(0x4237a8). A player who hunts starts from the second place (update readme, since 1.0.1). Pot `FHRENNPRAEMIEFKZ<class>` x laps / 3: 90 % for the side that wins, 10 % for the other, shared among the hunters (0x4890d5). "Shoot out" is the same with weapons.
 
-opennice: as kind of race in the quick race, and among the special races of the career with the own car, role by choice. In the career the opponents drive at 100 % as in the
+opennice: as kind of race in the quick race, and among the special races of the career with the own car, role by choice; as a hunter from the second place (over LAN the hunters' places are drawn by lot). In the career the opponents drive at 100 % as in the
 original; own, in the quick race only: the strength setting counts; a fox out of the race counts as caught; texts for the two clocks, the fox marked in name and map; the Shoot Out has the pot `FHRENNPRAEMIEFKZ9` for all classes (race kind 4, 0x488c06).
 
 ## Drivers

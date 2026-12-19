@@ -84,7 +84,7 @@ The most important ones; [the full list](docs/fixes.md) also has those of openni
 
 ## Download and play
 
-1. **Get the original game.** opennice contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English
+1. **Get the original game.** opennice contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English (the German *KingSize* edition, too, with its update 1.0.4a)
    (*BreakNeck*), as sold DRM-free by GOG: **[gog.com/en/game/nice_2](https://www.gog.com/en/game/nice_2)**.
    Install it as usual.
 2. **Download `opennice-1.0.0.zip`** from the [releases](../../releases), unpack it to a folder you can write to

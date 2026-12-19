@@ -131,11 +131,12 @@ The race is the C port in `engine/`, unchanged, on memory of its own (`N2_NATIVE
 reserved addresses in which the original's address a is `n2_base + a`. `engine/world.c` builds track, meshes,
 surfaces and cars there from the game files, `engine/session.c` sets the race up and runs one frame.
 The constant tables come at run time from the player's own `n2_arc.exe` (1.0.4, German or English *BreakNeck*,
-told by its link time; other builds are refused). The English build is the same program with English texts, so a
-few data lie some bytes elsewhere: `english_moves` in `game/race.c` copies them to the German places (found by
+or the German *KingSize* edition with its update 1.0.4a, told by its link time; other builds are refused). The English build is the same program with English texts, so a
+few data lie some bytes elsewhere: `moves` in `game/race.c` copies them to the German places (found by
 pairing the addresses that the same instruction names in both builds) and puts the strings of three lists into the
 page of the resources. A race of the English data comes out the same as of the German ones (`--check-race`, same
-cars; the memory differs only by the car list of the install and the texts), and both race together over LAN.
+cars; the memory differs only by the car list of the install and the texts), and both race together over LAN. KingSize likewise (its data lie 0x50 to 0x70 further on; only its programs were at hand, tried with the files of the
+GOG game); the LAN's check sum covers the constants, not the import tables, so a program with the Community Patch counts as the same.
 
 * `race_step` takes the controls and advances 1/60 s. The original steps by the smoothed time between
   two pictures; a fixed step makes the race independent of the frame rate. Pictures in between are blended.

@@ -1995,7 +1995,10 @@ static void build(void)
         weather();
         if (g_set.hunt != 3)
             distance();
-        value(T("Opponents", "Gegner"), &g_set.opponents, g_set.hunt ? 1 : 0, 7, 1, 0, T("You start from the last place", "Du startest vom letzten Platz"));
+        value(T("Opponents", "Gegner"), &g_set.opponents, g_set.hunt ? 1 : 0, 7, 1, 0,
+              !g_set.hunt ? T("You start from the last place", "Du startest vom letzten Platz")
+              : g_set.hunt == 3 ? ""
+              : g_set.hunt == 1 ? T("The fox starts from the first place", "Der Fuchs startet vom ersten Platz") : T("You start right behind the fox", "Du startest direkt hinter dem Fuchs"));
         if (g_set.hunt && !g_set.opponents)
             snprintf(g_row[g_nrow - 1].shown, 64, "1");
         go(T("Race options", "Rennoptionen"), SCREEN_OPTIONS, T("Opponents, damage, weapons, nitro, driving physics", "Gegner, Schaden, Waffen, Nitro, Fahrphysik"));

@@ -88,7 +88,7 @@ Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, tit
 * Page "Found content" in the main menu (`content_rows`): both games with folder, version and tracks, demo, music, HD add-on; Enter opens the folder or the page where to get it. The README has the same list
 * The project's name stands in `game/version.h` (`N2_NAME`, `N2_TITLE`, `N2_WEB`) for everything the player reads; the files are called `opennice.*`. Until 2026-12-19 the project was called opeNice2: on the first start `take_over` in `main.c` copies `opennice2.ini`, `.arc`, `.car` and `.rec`; the old name stays only in the key text of `seal.c`
 * First start: the GOG installation (`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\1238184378`, `path`) is taken without asking; otherwise the folder is asked for
-* Start check with a window instead of a silent end: game folder, `n2_arc.exe` of 1.0.4 (German or English), `d3dcompiler_47.dll`, a graphics card of Direct3D 11. Media Foundation is loaded only when there (missing on the N editions of Windows): then own music only as WAV
+* Start check with a window instead of a silent end: game folder, `n2_arc.exe` of 1.0.4 (German, English or KingSize 1.0.4a), `d3dcompiler_47.dll`, a graphics card of Direct3D 11. Media Foundation is loaded only when there (missing on the N editions of Windows): then own music only as WAV
 
 
 ## Differences from the original

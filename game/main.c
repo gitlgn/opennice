@@ -3010,6 +3010,8 @@ static int start_race(void)
     if ((o.hunt = g_hunt != 0) != 0) {
         for (k = 0; k < o.ncars && g_hunt == 1; k++)     /* the fox is in front */
             o.grid[k] = k + 1;
+        for (k = 0; k < o.ncars && g_hunt == 2; k++)     /* a hunter right behind it, as the original since 1.0.1 */
+            o.grid[k] = k == 1 ? 1 : k ? k + 1 : 2;
         o.alone = 1, g_hunt_end = 0;
         log_line("fox hunting, the player is %s", g_hunt == 1 ? "the fox" : "a hunter");
     }
