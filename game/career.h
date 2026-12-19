@@ -98,6 +98,7 @@ int  career_strength(int index);
 double career_prize(int league);                         /* factor of the prize money */
 int  career_standing(int driver);                        /* from 1 */
 /* the race is over: places from 1 (0 = was not there any more), names, points of the player's laps (docs/career.md), laps; out: 1 wrecked, 2 given up */
+void career_season_end(void);                            /* before its last race: the others drive the rest alone */
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km);
 int  career_special(char *name, int size, int *klass);   /* the prize money of the race on offer, 0 = none */
 int  career_death(void);                                 /* it is a death match, with a lent car of class 9 */

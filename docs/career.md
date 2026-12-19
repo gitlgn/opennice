@@ -18,6 +18,9 @@ Rules of the original's career as read from `n2_std.exe` (German GOG 1.0.4, addr
   the share is x 1.01. Race series and special races pay the same way (table 0x489464), the death match
   11, 7, 5, 4, 3, 2, 1, 1 parts of 34 by the final place (0x4892a4), the fox hunt 90 % to the side that wins and 10 % to the other.
 * **Opponents** (0x47e360): strength between `GSMIN` and `GSMAX` of the league (R, A, P, M).
+* **Ending a season early** (`SaisonBeenden`, 0x47c3a0, since 1.0.2): after a question the player is taken out of every race that is left (0x48db50) and the others drive them
+  (0x47c40c..0x47c4af), so there are no more points and no prize money; then the usual season end. opennice: a row of the career screen after the first race, with a second Enter in place
+  of the question; own: the others' places are by lot (how the original orders them was not read), and in a knock-out championship the player counts as out with the place he has left
 * **Season end** (jump table 0x47db08): places 1 to 3 go up one league, 4 and 5 stay, 6 to 8 go down. Going up gives the key of the league that was left
   (`KeyRookie` .. `KeyMeister`); 3 classes x 4 leagues = 12 keys are the goal of the game.
 

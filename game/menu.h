@@ -42,6 +42,7 @@ typedef struct {
     int controller;                                      /* own: which controller drives: 0 the one used last, 1 to 4 that one only */
     int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
     int n1titles;                                        /* own: N.I.C.E. 1's title picture before a race on its tracks or in its cars */
+    int warmup;                                          /* laps alone directly before a race (the original's option bit 0x1000000) */
 } menu_settings;
 extern menu_settings g_set;
 void menu_pads(void);                                    /* they have changed: show it */
@@ -59,7 +60,7 @@ enum { MENU_NOTHING, MENU_TRACK /* other track chosen */, MENU_CAR /* car or pai
        MENU_SAVE /* the race just driven as a file */,
        MENU_RACE, MENU_TRIAL /* new ones; MENU_START repeats the last */, MENU_TUNE /* set-up changed */, MENU_FINISH /* ends the training */,
        MENU_ARCNEW /* a new arcade game */, MENU_ARCRACE, MENU_GIVEUP /* ends an arcade race as the last */, MENU_PLACES /* after its result */, MENU_ARCADE,
-       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SERIES,
+       MENU_CARNEW /* a new career */, MENU_CARRACE, MENU_CAREER, MENU_SPECIAL, MENU_TEST /* drive of the dealer's car */, MENU_DEALER /* back from it */, MENU_SEASONEND /* before its last race */, MENU_SERIES,
        MENU_LAN /* looks for games */, MENU_LANOPEN, MENU_LANJOIN /* menu_lan_game */, MENU_READY, MENU_LANRACE, MENU_LANLEAVE, MENU_REMOVE, MENU_MUSICDIR /* choose the own folder */,
        MENU_N1DIR /* choose the folder of N.I.C.E. 1 */, MENU_N1GOG /* back to its GOG installation */, MENU_OPEN /* menu_open_what in the browser or the Explorer */ };
 int  menu_series(void);                                  /* sets the own car, keeps the track; 1 = with weapons */

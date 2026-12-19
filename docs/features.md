@@ -28,7 +28,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Car set-up in training, time attack or at the pit stop | F12 | yes: springs, gears, tyres; at the pit stop only while standing there |
 | Automatic or manual gears | | yes |
 | Horn | | yes |
-| Pit stop: tyres, fuel, repair | | engine; nothing to set |
+| Pit stop: tyres, fuel, repair | F12 | the engine does it while the car stands; as in the original (since 1.0.2) the player can only open the set-up there |
 | Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents are not drawn |
 | Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; bought one by one in the career; in a quick race and over LAN off, all, or eight chosen (own) |
 | Force feedback | | gamepads shake (strength in the menu); no wheels, no pull on the steering |
@@ -40,7 +40,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Laps or distance | yes |
 | Day, night, rain, snow, or a random one of those allowed | yes; fog, evening, morning and rainy night are new |
 | Nitro boosters for all | yes |
-| Warm-up | no. The readme of 1.0.0 says that it was removed; the update 1.0.2 brought it back: a few laps directly before the race, ended with Esc, with the set-up (F12) for changing to wet tyres |
+| Warm-up | yes, a switch in the race options (off by default): laps alone directly before the race, F12 for the set-up, Esc starts the race. Not in LAN games. The readme of 1.0.0 says that it was removed, the update 1.0.2 brought it back |
 | Gravity and grip | yes |
 | Real or changed performance of the cars | yes |
 | Track sounds, music, radio messages | yes; music: instead of the CD in the drive, the soundtracks of N.I.C.E. 2 (the game's `Music` folder, else Steam) and N.I.C.E. 1 (Steam) by lot, each title on or off, and a folder of the player's own (WAV, MP3, WMA, M4A, FLAC); without any of them no music |
@@ -62,7 +62,7 @@ the update 1.0.2 it cannot be set in multiplayer games any more. The rule knows 
 | Original | Status |
 |---|---|
 | Single race | yes |
-| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | part: classes, leagues, prize money, sponsors, tuning, repairs, buying and selling, keys, clips, special races, knock-out, fox hunting (also as a quick race), ladder of the leagues as a picture, 29 drivers with their pictures, weapons to buy, test drives, hired cars, race series; no calendar or transport (docs/career.md) |
+| Championship: three classes, leagues, knock-out, fox hunting, prize money, sponsors, tuning, repairs, buying and test-driving cars, twelve keys as the goal | part: classes, leagues, prize money, sponsors, tuning, repairs, buying and selling, keys, clips, special races, knock-out, fox hunting (also as a quick race), ladder of the leagues as a picture, 29 drivers with their pictures, weapons to buy, test drives, hired cars, race series; the season can be ended early; no calendar or transport (docs/career.md) |
 | Training, time attack with ghost | yes: best lap (endless training) and best race, ghosts of the own car or the best of all cars; a saved original ghost cannot be loaded |
 | Arcade game: 4 levels, points, cars to win, weapons in class 9, Hall of Fame | yes |
 | Death match | yes: quick race and special race of the career |

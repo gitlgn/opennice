@@ -1262,12 +1262,36 @@ static void season_end(career_class *c)
         career_clip("KeinLigaAufstieg"), news(T("No promotion this time", "Diesmal kein Aufstieg"));
 }
 
+static const int g_score[8] = {10, 6, 4, 3, 2, 1, 0, 0};                   /* 0x488de2 */
+
+/* 0x47c40c..0x47c4af: the player is taken out of every race that is left, the others drive them. Own: their places by lot,
+ * and in a knock-out championship it counts as being out now. */
+void career_season_end(void)
+{
+    career_class *c = &g_car_game.c[g_class];
+    int k, i, t, order[7];
+    g_career_nnews = g_career_ended = 0;
+    if (c->ko & 1)
+        c->out[0] = career_left(c);
+    for (; !(c->ko & 1) && c->next < career_races(c); c->next++) {
+        for (k = 0; k < 7; k++)
+            order[k] = k + 1;
+        for (k = 6; k > 0; k--)
+            i = rand() % (k + 1), t = order[i], order[i] = order[k], order[k] = t;
+        for (k = 0; k < 7; k++)
+            c->points[order[k]] += g_score[k], c->grid[order[k]] = k + 1;
+        c->grid[0] = 8;
+        market_step();
+    }
+    season_end(c), season(g_class), g_career_ended = 1;
+    career_save();
+}
+
 static const char *const league_factor[4] = {"FAKTORROOKIE", "FAKTORAMATEUR", "FAKTORPROFI", "FAKTORMEISTER"};
 double career_prize(int l) { return constant(league_factor[l]); }
 
 void career_done(const int place[8], const char *const name[8], int lap_points, int laps, int out, int km)
 {
-    static const int score[8] = {10, 6, 4, 3, 2, 1, 0, 0};                 /* 0x488de2 */
     career_game *g = &g_car_game;
     career_class *c = &g->c[g_class];
     career_car *m = career_mine();
@@ -1278,7 +1302,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
     g_career_nnews = g_career_ended = c->series = 0;
     won = out == 2 ? 0 : career_share(pot, lap_points, laps, n, g_class + 1);
     g->money += won, book(BOOK_PRIZE, won, career_track_title(c->plan[c->next].dir, c->plan[c->next].level)), tally(p, won, out);
-    snprintf(s, sizeof s, T("Prize money: %s $, %d points", "Preisgeld: %s $, %d Punkte"), career_money(a, won), score[p - 1]);
+    snprintf(s, sizeof s, T("Prize money: %s $, %d points", "Preisgeld: %s $, %d Punkte"), career_money(a, won), g_score[p - 1]);
     news(s);
     if (m)
         m->km += km;
@@ -1286,7 +1310,7 @@ void career_done(const int place[8], const char *const name[8], int lap_points, 
         if (!place[k])
             continue;
         last = place[k] == n ? k : last;
-        c->points[k] += score[place[k] - 1], c->grid[k] = place[k];
+        c->points[k] += g_score[place[k] - 1], c->grid[k] = place[k];
         snprintf(c->name[k], sizeof c->name[k], "%s", name[k]);
     }
     if (g->sponsor >= 0) {

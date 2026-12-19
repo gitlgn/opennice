@@ -2282,6 +2282,8 @@ static int display_key(WPARAM k)                         /* the original's keys 
 #define ALONE (g_event == 1 || g_event == 2 || g_event == 7)
 static char g_hint[80];                                  /* a line for the driver */
 static double g_hint_left;
+static int g_warm, g_direct;                             /* the warm-up is on; the next race without one */
+static void warm_end(void);
 static rollback *g_roll;                                 /* a race of several computers is on */
 static double g_after;                                   /* seconds since the player is through */
 static int film_skip(void), film_key(void);
@@ -2296,14 +2298,16 @@ static void key(HWND h, WPARAM k)
     if (g_live && k != VK_F11 && k != VK_OEM_PLUS && k != VK_ADD && k != VK_OEM_MINUS && k != VK_SUBTRACT) {
         if (g_live == 1 && !g_roll && cheat_race_key((int)k))
             return;
-        if (k == VK_ESCAPE)
+        if (k == VK_ESCAPE && g_warm)
+            warm_end();
+        else if (k == VK_ESCAPE)
             g_menu = 1, menu_open(SCREEN_HALT);
         else if (display_key(k))
             return;
         else if (bind_has(BIND_KEYS, CTL_VIEW, (int)k))
             g_view = g_view == VIEW_CHASE ? VIEW_SEAT : g_view == VIEW_SEAT ? VIEW_HOOD : VIEW_CHASE;
         else if (k == VK_F12 && g_live == 1) {
-            if (ALONE || race_in_pit())
+            if (ALONE || g_warm || race_in_pit())
                 g_menu = 1, menu_open(SCREEN_TUNE);
             else
                 snprintf(g_hint, sizeof g_hint, "%s", g_set.german ? "Abstimmung nur im Training oder an der Box" : "Set-up only in training or at the pit"), g_hint_left = 3;
@@ -2860,6 +2864,30 @@ static void lan_step(void)                               /* every picture */
 #ifdef N2_MOVIE
 static void mv_field(race_options *o);
 #endif
+/* Warm-up: "laps alone directly before the race; Esc ends it and leads straight to the start" (readme of the update 1.0.2) */
+static struct { race_options o; const menu_level *level; int hunt, death, armed; } g_held;
+
+static int warm_up(const race_options *o, const menu_level *l)
+{
+    race_options w = *o;
+    g_held.o = *o, g_held.level = l, g_held.hunt = g_hunt, g_held.death = g_death, g_held.armed = g_armed;
+    w.ncars = 1, w.endless = 1, w.grid[0] = 1;
+    w.damage = w.items = w.hunt = w.death = w.armed = 0;
+    g_hunt = g_death = g_armed = 0, g_warm = 1;
+    if (!run_race(w, l))
+        return g_warm = 0;
+    snprintf(g_hint, sizeof g_hint, "%s", g_set.german ? "Warm-up:  F12 Abstimmung,  Esc startet das Rennen" : "Warm-up:  F12 set-up,  Esc starts the race"), g_hint_left = 8;
+    return 1;
+}
+
+static void warm_end(void)
+{
+    race_options o = g_held.o;
+    o.spring = g_set.spring, o.gears = g_set.gears, o.tyres = g_set.tyres;
+    g_hunt = g_held.hunt, g_death = g_held.death, g_armed = g_held.armed, g_warm = 0, g_hint_left = 0;
+    run_race(o, g_held.level);
+}
+
 static int start_race(void)
 {
     static const int weather[WEATHERS] = {0, 1, 2, 3, 0, 1, 0, 2};     /* fog, evening, morning are only light */
@@ -2870,6 +2898,7 @@ static int start_race(void)
     QueryPerformanceCounter(&t);
     srand((unsigned)t.QuadPart);
     leave_replay();
+    g_warm = 0;
     if (g_event == 4) {
         menu_career(), l = &g_levels[g_set.track], klass = g_cars[g_set.car].klass;
         if (!career_mine())
@@ -3034,6 +3063,8 @@ static int start_race(void)
         g_lan.choice.weather = g_set.weather;
         return lan_start(&o);
     }
+    if (g_set.warmup && !ALONE && !g_direct && !o.people)
+        return warm_up(&o, l);
     return run_race(o, l);
 }
 
@@ -3077,7 +3108,7 @@ static int run_race(race_options o, const menu_level *l)
     r->sky = g_set.weather + 1;
     g_race_sky = g_set.weather, g_back = g_set.reverse, g_best = 0, g_news = 0, g_new[0] = 0;
     g_nitro = o.nitro;
-    g_counts = (!g_demo || g_check) && g_event < 4 && !g_hunt && !o.people && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
+    g_counts = (!g_demo || g_check) && !g_warm && g_event < 4 && !g_hunt && !o.people && !o.items && !o.nitro && !o.realistic && o.gravity == 180 && o.grip == 100;
     snprintf(g_raced_level, sizeof g_raced_level, "%s", l->level);
     find_ghost();
     memset(g_down, 0, sizeof g_down);
@@ -3366,7 +3397,7 @@ static void race_time(double dt)
     if (g_rep && g_rep->nframes > 0)
         n1_noises(g_rep->nframes - 1, 1);
     race_crickets(g_set.nature && (g_set.weather == 1 || g_set.weather == 5) ? g_levels[g_set.track].dir : NULL, g_set.track_sounds * 0.001f, dt);
-    if (g_event >= 4 && g_event != 7 && g_live == 1)
+    if (g_event >= 4 && g_event != 7 && g_live == 1 && !g_warm)
         count_laps();
     arrow_time(dt);
     g_frame = max(g_rep->nframes - 2 + g_left, 0);
@@ -3418,7 +3449,7 @@ static void dashboard(void)
     race_stand(0, &s);
     d.place = s.place, d.cars = g_rep->ncars, d.lap = s.lap, d.laps = g_laps;
     d.record = record_best(g_raced_level, g_back) / 1000.0f;
-    d.event = g_event == 7 ? 1 : ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
+    d.event = g_event == 7 || g_warm ? 1 : ALONE ? g_event : 0, d.against = g_against && g_live == 1, d.delta = g_delta;
     d.parts = g_display_tex, d.temp = s.heat;
     d.heat = g_nitro ? s.heat : -1, d.nitro = g_nitro > 1;
     d.speed = fabsf(s.speed), d.gear = s.gear, d.rpm = s.rpm_max > 0 ? s.rpm / s.rpm_max : 0;
@@ -3657,7 +3688,7 @@ static void act(int what)                                /* what a menu entry as
         if (g_lan.phase >= LAN_LOBBY)
             act(MENU_LEAVE);
         else
-            start_race();
+            g_direct = 1, start_race(), g_direct = 0;    /* once more: without another warm-up */
         break;
     case MENU_TUNE:
         if (g_live)
@@ -3690,6 +3721,7 @@ static void act(int what)                                /* what a menu entry as
     case MENU_DEALER: menu_scene(), menu_dealer(), act(MENU_CAR); break;
     case MENU_CARRACE: g_event = 4, start_race(); break;
     case MENU_CAREER: menu_open(SCREEN_CAREER), menu_scene(); break;
+    case MENU_SEASONEND: career_season_end(), menu_open(SCREEN_SEASON), menu_after_career(); break;
     case MENU_ARCADE: menu_open(SCREEN_ARCADE), menu_scene(); break;
     case MENU_WATCH: g_menu = g_pause = 0, g_play = 1, g_frame = 0, g_view = VIEW_CHASE; break;
     case MENU_LEAVE: menu_scene(), menu_open(g_lan.phase >= LAN_LOBBY ? SCREEN_LOBBY : SCREEN_MAIN); break;

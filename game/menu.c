@@ -61,7 +61,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
-    {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
+    {"opponentswait", &g_set.wait, 0, 1}, {"warmup", &g_set.warmup, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"nice1ground", &g_set.n1land, 0, 1}, {"nice1titles", &g_set.n1titles, 0, 1}, {"controller", &g_set.controller, 0, 4}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
@@ -1017,9 +1017,11 @@ static int key_count(void)
     return n;
 }
 
+static int g_sure_end = -1;                              /* row of "End the season" after the first Enter */
+
 static void career_rows(void)
 {
-    static char race[40], help[2][120];
+    static char race[40], help[2][120], end[120];
     const career_class *c = &g_car_game.c[g_class];
     const career_car *m;
     char a[16], text[64];
@@ -1085,6 +1087,13 @@ static void career_rows(void)
     go(T("Statistics", "Statistik"), SCREEN_STATS, T("Your races so far, the course of the season and the account", "Deine Rennen bisher, der Verlauf der Saison und der Kontoauszug"));
     go(T("Career ladder", "Karriereleiter"), SCREEN_LADDER, T("All leagues and keys at a glance", "Alle Ligen und Schl\xfcssel auf einen Blick"));
     snprintf(g_row[g_nrow - 1].shown, 64, T("%d of 12 keys", "%d von 12 Schl\xfcsseln"), key_count());
+    if (g_at != g_sure_end)
+        g_sure_end = -1;
+    if (c->next && c->next < career_races(c)) {          /* 0x47c3a0; own: not before the first race, and a second Enter in place of the question */
+        snprintf(end, sizeof end, T("The last %d races of the season take place without you: no more points or prize money", "Die letzten %d Rennen der Saison finden ohne dich statt: keine Punkte und kein Preisgeld mehr"), career_races(c) - c->next);
+        go(T("End the season", "Saison beenden"), GO_DO + MENU_SEASONEND, end);
+        snprintf(g_row[g_nrow - 1].shown, 64, "%s", g_sure_end == g_nrow - 1 ? T("once more: really end it", "noch einmal: wirklich beenden") : "");
+    }
     go(T("New career", "Neue Karriere"), SCREEN_CARNEW, T("The running one stays until you start the new one", "Die laufende bleibt, bis du die neue startest"));
     go(T("Back", "Zur\xfc" "ck"), GO_BACK, T("The career is saved by itself", "Die Karriere wird von selbst gespeichert"));
 }
@@ -2019,6 +2028,8 @@ static void build(void)
         onoff(T("Adapt in the career", "Anpassen in der Karriere"), &g_set.career_adapt, 0, T("Opponents get faster after good races and slower after bad ones", "Gegner werden nach guten Rennen schneller, nach schlechten langsamer"));
         if (g_lan.phase != LAN_LOBBY)                    /* as the original since 1.0.2: the rule knows one player only (0x427520) */
             onoff(T("Opponents wait", "Gegner warten"), &g_set.wait, 0, T("They slow down when you are last and far behind", "Sie fahren langsamer, wenn du weit abgeschlagen Letzter bist"));
+        if (g_lan.phase != LAN_LOBBY)
+            onoff("Warm-up", &g_set.warmup, 0, T("Laps alone before the race, with F12 for the set-up; Esc starts the race", "Runden allein vor dem Rennen, mit F12 f\xfcr die Abstimmung; Esc startet das Rennen"));
         onoff(T("Damage", "Schaden"), &g_set.damage, 0, T("Crashes make the car slower and can end the race", "Unf\xe4lle machen das Auto langsamer und k\xf6nnen das Rennen beenden"));
         if (in_arcade())
             info(T("Weapons", "Waffen"), T("only with cars of class 9", "nur mit Autos der Klasse 9"));
@@ -2490,6 +2501,10 @@ static int choose(void)
         return career_test(g_cars[g_set.car].dir) ? MENU_TEST : MENU_NOTHING;
     if (r->go == GO_DO + MENU_REMOVE && g_sure_seat != r->does - 2) {
         g_sure_seat = r->does - 2, g_sure_at = g_at;
+        return MENU_NOTHING;
+    }
+    if (r->go == GO_DO + MENU_SEASONEND && g_sure_end != g_at) {
+        g_sure_end = g_at;
         return MENU_NOTHING;
     }
     if (r->go >= DO_REPAIR) {
