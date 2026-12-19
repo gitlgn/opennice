@@ -21,6 +21,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include "data.h"
+#include "refine.h"
 #include "hdmake.h"
 #include "draw.h"
 #include "menu.h"
@@ -214,6 +215,7 @@ static void unit(float *a)
 /* ---- scene ---- */
 typedef struct {
     draw_mesh *body, *wheel; n2d_car info; float wide, front, back;
+    int fine;                                            /* made with g_set.fine */
     draw_mesh *bent; int bent_as, bent_at;               /* the body with the dents of this entry of the recording */
     n2d_mesh *shape; int *near_to, paint; char dir[64], own[32];         /* to make it: the undented body, its corners in the engine's */
 } car_model;
@@ -480,6 +482,8 @@ static int load_track(const char *track, const char *level)
     return g_ground != NULL;
 }
 
+#define FINE_PARTS (g_set.fine ? 4 : 1)                  /* every edge of a car's body is cut into so many */
+
 static void car_free(car_model *c)
 {
     draw_mesh_free(c->body), draw_mesh_free(c->wheel), draw_mesh_free(c->bent);
@@ -527,7 +531,14 @@ static const draw_mesh *car_body(car_model *c, int car, double frame)
             light[i] = b[3];
         }
         n2d_mesh_normals(m);
-        add_mesh(&t, m, c->dir, NULL, light, MESH_BODY, c->paint, c->own);
+        {
+            float *lights;
+            n2d_mesh *fine = refine_body(m, FINE_PARTS, light, &lights);
+            add_mesh(&t, fine ? fine : m, c->dir, NULL, fine ? lights : light, MESH_BODY, c->paint, c->own);
+            if (fine)
+                n2d_mesh_free(fine);
+            free(lights);
+        }
         memcpy(m->pos, pos, sizeof *pos * (size_t)m->nverts), memcpy(m->normal, normal, sizeof *normal * (size_t)m->nverts);
         draw_mesh_free(c->bent);
         c->bent = tris_mesh(&t), c->bent_as = (int)(now - r->dent), c->bent_at = now->frame;
@@ -546,7 +557,10 @@ static draw_mesh *car_mesh(const char *dir, const char *name, int paint, const c
         n2d_mesh *m;
         snprintf(path, sizeof path, "%s\\Objects\\%s\\%s.OIF", dir, lod[i], name);
         if ((m = n2d_mesh_load(path)) != NULL) {
-            add_mesh(&t, m, dir, NULL, NULL, size ? MESH_BODY : MESH_WHEEL, paint, paint_name);
+            n2d_mesh *fine = size ? refine_body(m, FINE_PARTS, NULL, NULL) : g_set.fine ? refine_wheel(m, FINE_PARTS) : NULL;
+            add_mesh(&t, fine ? fine : m, dir, NULL, NULL, size ? MESH_BODY : MESH_WHEEL, paint, paint_name);
+            if (fine)
+                n2d_mesh_free(fine);
             for (k = 0; size && k < m->nverts; k++) {
                 size->wide = fmaxf(size->wide, fabsf(m->pos[k][0]));
                 size->front = fmaxf(size->front, m->pos[k][2]), size->back = fminf(size->back, m->pos[k][2]);
@@ -569,6 +583,7 @@ static void load_car(const n2d_driver *d, car_model *c)
     const char *old = d->paint >= OLD_PAINT ? n2d_old_car(d->car) : NULL;
     n2d_car was;
     int paint = -1;
+    c->fine = g_set.fine;
     if (!n2d_car_load(d->car, &c->info)) {
         fprintf(stderr, "no car data for %s\n", d->car);
         return;
@@ -3723,6 +3738,11 @@ static void act(int what)                                /* what a menu entry as
         draw_light(g_set.shadows, g_set.corners, g_set.glow), draw_paint(g_set.hdr, g_set.gloss), draw_motion(g_set.blur, g_set.calm), draw_heat_set(g_set.heat), draw_relief(g_set.relief ? 1.0f : 0.0f);
         draw_scale(g_set.scale / 4.0f);
         draw_samples(1 << g_set.aa);
+        for (int i = 0; g_rep && i < g_rep->ncars; i++)
+            if (g_car[i].body && g_car[i].fine != g_set.fine)
+                car_free(&g_car[i]), load_car(&g_rep->driver[i], &g_car[i]);
+        if (g_ghost && g_ghost_car.body && g_ghost_car.fine != g_set.fine)
+            car_free(&g_ghost_car), load_car(&g_ghost->driver[0], &g_ghost_car);
         if (g_window && g_set.full != g_full)
             fullscreen(g_window);
         break;

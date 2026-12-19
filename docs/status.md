@@ -27,6 +27,8 @@ Last updated 2026-12-19 for version 1.0.1. The comparison with the original, fun
 
 ## Open
 
+N1 Hellcat: two black triangles on the bonnet. A plain face lies in the plane of a painted one (polygons 141/142 and 299/300 of the converted body), N1 draws the painted one later. Leaving it out in `n1car.c` by comparing corners did not take effect yet; cause not found.
+
 Everything of the original that is wanted is at least begun.
 
 ## To be thought about
@@ -68,6 +70,8 @@ Wishes and ideas; none is begun, each waits for a decision.
 
 ## To be tried by hand
 
+Finer cars: dents on a refined body (same routine, not yet seen in a picture).
+
 Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, title pictures switched on in a LAN game. Real gamepads: choosing one of several was only checked with simulated ones. Only driven by the computer so far: fox hunting, knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks, death match. Not tried at all: a whole season in one go.
 
 ## Left out on purpose
@@ -94,6 +98,8 @@ Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, tit
 
 
 ## Differences from the original
+
+Finer cars (switch, on; `game/refine.c`): bodies and wheels are drawn with 16 times the triangles, curved between the original's corners; lines of the body stay lines. Only drawn: driving and hits use the original's shape. Switched off too, the paint gets better normals than the original's meshes give (no black spots on doors and roofs).
 
 Every package adds its own.
 

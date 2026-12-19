@@ -28,7 +28,7 @@
 #include "n1track.h"
 #include "n1car.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1, 0, 1, 0, 0, 1, 0, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -61,7 +61,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"damagedisplay", &g_set.wear, 0, 1}, {"display", &g_set.display, 0, 1},
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
-    {"opponentswait", &g_set.wait, 0, 1}, {"warmup", &g_set.warmup, 0, 1}, {"dents", &g_set.dents, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
+    {"opponentswait", &g_set.wait, 0, 1}, {"warmup", &g_set.warmup, 0, 1}, {"dents", &g_set.dents, 0, 1}, {"finecars", &g_set.fine, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
     {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"nice1ground", &g_set.n1land, 0, 1}, {"nice1titles", &g_set.n1titles, 0, 1}, {"controller", &g_set.controller, 0, 4}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
@@ -2134,6 +2134,7 @@ static void build(void)
                  64, "%d %%", g_set.scale * 25);
         snprintf(value(T("Smooth edges", "Kantengl\xe4ttung"), &g_set.aa, 0, 3, 1, MENU_PICTURE, T("Multisampling", "Multisampling"))->shown, 64, g_set.aa ? "%dx" : T("off", "aus"), 1 << g_set.aa);
         onoff(T("Calm edges far away", "Ruhige Kanten in der Ferne"), &g_set.calm, MENU_PICTURE, T("Fine things far away stop flickering", "Feines in der Ferne flimmert nicht mehr"));
+        onoff(T("Finer cars", "Feinere Autos"), &g_set.fine, MENU_PICTURE, T("Round wheels and smoother bodies, computed from the original's models", "Runde R\xe4" "der und weichere Karosserien, aus den Originalmodellen berechnet"));
         onoff(T("Dents", "Beulen"), &g_set.dents, MENU_PICTURE, T("Hard hits push the body in, as in the original; needs damage in the race options", "Harte Treffer dr\xfc" "cken das Blech ein, wie im Original; braucht Schaden in den Rennoptionen"));
         onoff(T("Mud and rain on the cars", "Schmutz und N\xe4sse am Auto"), &g_set.grime, MENU_PICTURE, T("Driving off the road leaves mud on the car", "Fahrten neben der Stra\xdf" "e machen das Auto schmutzig"));
         onoff(T("Spray", "Spritzwasser"), &g_set.spray, MENU_PICTURE, T("In the rain the wheels throw up water", "Bei Regen werfen die R\xe4" "der Wasser auf"));

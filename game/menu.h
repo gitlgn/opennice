@@ -44,6 +44,7 @@ typedef struct {
     int n1titles;                                        /* own: N.I.C.E. 1's title picture before a race on its tracks or in its cars */
     int warmup;                                          /* laps alone directly before a race (the original's option bit 0x1000000) */
     int dents;                                           /* the original's dents on the cars */
+    int fine;                                            /* own: cars with rounder bodies and wheels (refine.c) */
 } menu_settings;
 extern menu_settings g_set;
 void menu_pads(void);                                    /* they have changed: show it */
