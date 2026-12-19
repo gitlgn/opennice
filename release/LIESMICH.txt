@@ -42,6 +42,16 @@ Das Original wird nur gelesen, nie veraendert.
 
 Wahlweise
 ---------
+Im Hauptmenue zeigt "Gefundene Inhalte", was opeNice2 auf deinem Computer gefunden hat, und
+oeffnet die Seite, auf der du Fehlendes bekommst.
+
+* N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): bringt
+  12 Strecken, drei Autos und die Kugellager. Die deutsche Fassung (All in One) hat dazu die
+  13 Strecken des Track Packs. Eine Installation von GOG wird selbst gefunden, jeder andere
+  Ordner: Einstellungen > "N.I.C.E.-1-Ordner".
+* Deutsch oder Englisch: GOG gibt dir beides. Die deutschen Fassungen haben mehr (N.I.C.E. 2:
+  sechs Strecken und vier Autos des Tune-Ups; N.I.C.E. 1: das Track Pack). Wie man sie in
+  eine englische Installation kopiert, steht im README auf der Projektseite.
 * Autos der Demo von 1998: Die Demo vom April 1998 bewahrt das Internet Archive auf,
   https://archive.org/details/nice-2-demo (das ISO, 24 MB). Einstellungen > "Demo-Autos
   1998 laden" nimmt das ISO oder das ZIP des Eintrags, wie es ist.

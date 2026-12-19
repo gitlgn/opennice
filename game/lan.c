@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "version.h"
 #include "lan.h"
 #include "seal.h"
 #include "log.h"
@@ -598,7 +599,7 @@ static void client_hears(block *m, int kind, seal_link *l, const struct sockaddr
         n = within(m, 1, 1, NO_LAST);
         ended(n == NO_PASSWORD ? "Wrong password|Falsches Passwort" : n == NO_PATIENCE ? "Too many wrong passwords: wait half a minute|Zu viele falsche Passw\xf6rter: warte eine halbe Minute"
               : n == NO_REMOVED ? "The host has removed you|Der Veranstalter hat dich entfernt" : n == NO_FILES ? "Your files of this race are others than the host's|Deine Dateien zu diesem Rennen sind andere als beim Veranstalter" : n == NO_FULL ? "The game is full|Das Spiel ist voll" : n == NO_RACING ? "The race is on; try again later|Das Rennen l\xe4uft schon; versuche es sp\xe4ter"
-              : "The host has another version of opeNice2|Der Veranstalter hat eine andere Version von opeNice2");
+              : "The host has another version of " N2_NAME "|Der Veranstalter hat eine andere Version von " N2_NAME);
         return;
     }
     if ((kind == M_LEAVE || kind == M_YIELD) && g_lan.phase == LAN_RACING) {       /* the race goes on without */

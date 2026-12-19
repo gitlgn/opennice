@@ -2,6 +2,7 @@
  * opeNice2 - the program's log, see log.h. */
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
+#include "version.h"
 #include "log.h"
 #include <windows.h>
 #include <stdarg.h>
@@ -52,6 +53,6 @@ void log_open(const char *file)
     if ((g_log = fopen(file, "w")) == NULL)
         return;
     GetLocalTime(&t);
-    log_line("opeNice2, built " __DATE__ " " __TIME__ ", started %04d-%02d-%02d %02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+    log_line(N2_NAME ", built " __DATE__ " " __TIME__ ", started %04d-%02d-%02d %02d:%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
     SetUnhandledExceptionFilter(last_words);
 }

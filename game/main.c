@@ -45,6 +45,7 @@
 #include "version.h"
 #include <windows.h>
 #include <windowsx.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <commdlg.h>
 #include <xinput.h>
@@ -2732,11 +2733,16 @@ static void lan_test(void)                               /* --lan open / join: o
             act(MENU_LANRACE);
         else if (!g_lan.host)
             g_lan.seat[g_lan.me].ready = 1;
+        if (getenv("N2_ROW") && !shown && !calm && n >= want) {          /* the lobby's picture with another row chosen */
+            int k;
+            for (k = atoi(getenv("N2_ROW")); k > 0; k--)
+                menu_key(KEY_DOWN);
+        }
         if (shown < 1 && n >= want && ++calm > 2)
             shown = 1, g_mark = 1;
         for (c = 0; c < g_ncars && !g_lan.host && getenv("N2_CAR"); c++)
-            if (!_stricmp(g_cars[c].dir, getenv("N2_CAR")))
-                g_set.car = c;
+            if (!_stricmp(g_cars[c].dir, getenv("N2_CAR")) && g_set.car != c)
+                g_set.car = c, act(MENU_CAR);
     }
 }
 
@@ -3366,7 +3372,7 @@ static char g_demo_dir[300];                             /* beside the program: 
 
 static int ask_demo(void)                                /* lets the player choose the disc image; 1 if the cars are there now */
 {
-    char file[520] = "", text[400], title[] = "opeNice2";
+    char file[520] = "", text[400], title[] = N2_NAME;
     OPENFILENAMEA o = {0};
     const char *bad, *cut;
     HCURSOR before;
@@ -3423,7 +3429,7 @@ static void ask_n1(void)                                 /* the folder of N.I.C.
     if (SHGetPathFromIDListA(id, dir) && n1_is_folder(dir))
         menu_n1_folder(dir), log_line("N.I.C.E. 1 folder: %s", dir);
     else
-        MessageBoxA(g_window, g_set.german ? "Dort ist kein N.I.C.E. 1 (es fehlt LvlMaps\\test1.rda)." : "No N.I.C.E. 1 there (LvlMaps\\test1.rda is missing).", "opeNice2", MB_OK | MB_ICONINFORMATION);
+        MessageBoxA(g_window, g_set.german ? "Dort ist kein N.I.C.E. 1 (es fehlt LvlMaps\\test1.rda)." : "No N.I.C.E. 1 there (LvlMaps\\test1.rda is missing).", N2_NAME, MB_OK | MB_ICONINFORMATION);
     CoTaskMemFree(id);
 }
 
@@ -3511,6 +3517,10 @@ static void act(int what)                                /* what a menu entry as
     case MENU_MUSICDIR: ask_music(); break;
     case MENU_N1DIR: ask_n1(); break;
     case MENU_N1GOG: menu_n1_folder(""); break;
+    case MENU_OPEN:
+        if (menu_open_what()[0])
+            ShellExecuteA(g_window, "open", menu_open_what(), NULL, NULL, SW_SHOWNORMAL);
+        break;
     case MENU_IMPORT:
         if (!ask_demo())
             break;                                       /* else as if switched on */
@@ -3681,7 +3691,7 @@ static void picture(draw_view *v, const char *note)
     if (g_live && g_set.display)
         dashboard();
     if (g_menu)
-        menu_draw(g_w, g_h);
+        menu_track_map(g_level ? g_map : -1), menu_draw(g_w, g_h);
     if (g_films) {
         float u = 0, v2 = 0;
         int fw, fh, tex = video_picture(&u, &v2);
@@ -3907,11 +3917,11 @@ static HWND make_window(void)
 {
     WNDCLASSA c = {0};
     RECT r = {0, 0, g_w, g_h};
-    c.lpfnWndProc = wndproc, c.hInstance = GetModuleHandleA(NULL), c.lpszClassName = "opeNice2", c.hCursor = LoadCursor(NULL, IDC_ARROW);
+    c.lpfnWndProc = wndproc, c.hInstance = GetModuleHandleA(NULL), c.lpszClassName = N2_NAME, c.hCursor = LoadCursor(NULL, IDC_ARROW);
     c.hIcon = LoadIconA(c.hInstance, MAKEINTRESOURCEA(1));
     RegisterClassA(&c);
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    return CreateWindowA("opeNice2", "opeNice2", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
+    return CreateWindowA(N2_NAME, N2_NAME, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
                          NULL, NULL, c.hInstance, NULL);
 }
 
@@ -4088,10 +4098,10 @@ static int start_fails(const char *both)                 /* "English|Deutsch": a
     if (!cut)
         snprintf(text, sizeof text, "%s", both);
     else if (g_set.german)
-        snprintf(text, sizeof text, "opeNice2 kann nicht starten: %s.", cut + 1);
+        snprintf(text, sizeof text, N2_NAME " kann nicht starten: %s.", cut + 1);
     else
-        snprintf(text, sizeof text, "opeNice2 cannot start: %.*s.", (int)(cut - both), both);
-    MessageBoxA(NULL, text, "opeNice2", MB_ICONERROR);
+        snprintf(text, sizeof text, N2_NAME " cannot start: %.*s.", (int)(cut - both), both);
+    MessageBoxA(NULL, text, N2_NAME, MB_ICONERROR);
     return 1;
 }
 
@@ -4113,14 +4123,14 @@ static int ask_game(char *dir)                           /* first start: where i
             dir[0] = 0;
         CoTaskMemFree(id);
         if (!is_game(dir))
-            MessageBoxA(NULL, "This folder does not contain the game (Strecken.txt and Autos are missing).", "opeNice2", MB_ICONWARNING);
+            MessageBoxA(NULL, "This folder does not contain the game (Strecken.txt and Autos are missing).", N2_NAME, MB_ICONWARNING);
     }
     if (first && !n2d_extra()[0]
-        && MessageBoxA(NULL, g_set.german ? "Hast du auch die freie Demo von N.I.C.E. 2 (April 1998) als ISO oder ZIP?\n\nopeNice2 kann daraus zwei Autos \xfc" "bernehmen, die im fertigen Spiel fehlen, "
+        && MessageBoxA(NULL, g_set.german ? "Hast du auch die freie Demo von N.I.C.E. 2 (April 1998) als ISO oder ZIP?\n\n" N2_NAME " kann daraus zwei Autos \xfc" "bernehmen, die im fertigen Spiel fehlen, "
                                             "und f\xfcr 19 weitere die Originalnamen und -texturen.\n\nDas geht auch sp\xe4ter in den Einstellungen."
-                                          : "Do you also have the free demo of N.I.C.E. 2 (April 1998) as ISO or ZIP?\n\nopeNice2 can take two cars from it that the final game lacks, "
+                                          : "Do you also have the free demo of N.I.C.E. 2 (April 1998) as ISO or ZIP?\n\n" N2_NAME " can take two cars from it that the final game lacks, "
                                             "and the original names and paints of 19 others.\n\nYou can also do this later in the settings.",
-                       "opeNice2", MB_YESNO | MB_ICONQUESTION) == IDYES)
+                       N2_NAME, MB_YESNO | MB_ICONQUESTION) == IDYES)
         ask_demo();
     return 1;
 }
@@ -4343,7 +4353,7 @@ int main(int argc, char **argv)
         settings_load(ini);
         strcpy(strrchr(ini, '.') ? strrchr(ini, '.') : ini, ".log");
         log_open(ini);
-        log_line("opeNice2 " N2_VERSION);
+        log_line(N2_NAME " " N2_VERSION);
         aa = 1 << g_set.aa;
         if (!dir[0])
             snprintf(dir, sizeof dir, "%s", g_game_dir);
@@ -4460,8 +4470,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s\n", draw_error());
         if (shot)
             return 1;
-        snprintf(t, sizeof t, "the graphics did not start (%s). opeNice2 needs a graphics card with Direct3D 11; often a new driver "
-                 "from the maker of the card helps|die Grafik startete nicht (%s). opeNice2 braucht eine Grafikkarte mit Direct3D 11; oft hilft ein "
+        snprintf(t, sizeof t, "the graphics did not start (%s). " N2_NAME " needs a graphics card with Direct3D 11; often a new driver "
+                 "from the maker of the card helps|die Grafik startete nicht (%s). " N2_NAME " braucht eine Grafikkarte mit Direct3D 11; oft hilft ein "
                  "neuer Treiber vom Hersteller der Karte", draw_error(), draw_error());
         return start_fails(t);
     }

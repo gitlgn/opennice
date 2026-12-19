@@ -13,9 +13,9 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "opeNice2 - an open reimplementation of N.I.C.E. 2"
+            VALUE "FileDescription", N2_NAME " - an open reimplementation of N.I.C.E. 2"
             VALUE "FileVersion", N2_VERSION
-            VALUE "ProductName", "opeNice2"
+            VALUE "ProductName", N2_NAME
             VALUE "ProductVersion", N2_VERSION
             VALUE "LegalCopyright", "GPL-3.0-or-later"
             VALUE "OriginalFilename", "opennice2.exe"

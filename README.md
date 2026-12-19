@@ -18,8 +18,55 @@ Done, begun, open and the differences from the original: **[docs/status.md](docs
    is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
    Windows may warn because the program is not signed: "More info" > "Run anyway".
 
-Optional:
+### External files at a glance
 
+None of these files is part of this repository or of the releases. Only the first one is needed. The main menu's page
+**"Found content"** shows what opeNice2 has found on your computer and opens the page where you get what is missing.
+
+| What | Needed? | What it brings | Where to get it | How opeNice2 finds it |
+|---|---|---|---|---|
+| **N.I.C.E. 2** 1.0.4, German or English (*BreakNeck*) | **yes** | the game itself: tracks, cars, sounds, career | [GOG.com](https://www.gog.com/en/game/nice_2) | GOG installation by itself, otherwise asked once |
+| **N.I.C.E. 1** (*Have a N.I.C.E. day!*) | optional | 12 tracks, 3 cars, the ball bearings; the German version (*All in One*) also the 13 tracks of the Track Pack | [GOG.com](https://www.gog.com/en/game/have_a_nice_day) | GOG installation by itself, or Settings > "N.I.C.E. 1 folder" |
+| **Demo of N.I.C.E. 2**, April 1998 | optional | 2 more cars, original names and paints of 19 others | [Internet Archive](https://archive.org/details/nice-2-demo), free, 24 MB | Settings > "Add demo cars of 1998": choose the ISO or ZIP |
+| **Soundtrack of N.I.C.E. 2** | optional | music in the race | [Steam](https://store.steampowered.com/app/1286440/), free, needs the game there | Steam installation by itself, or a folder `Music` in the game's folder |
+| **Soundtrack of N.I.C.E. 1** | optional | music in the race | [Steam](https://store.steampowered.com/app/1285980/), free, needs the game there | Steam installation by itself |
+| **Your own music** | optional | WAV, MP3, WMA, M4A or FLAC | your own files | Settings > Sound > "Titles and folder" |
+| **HD add-on** | optional | sharper textures, made on your computer | `opeNice2-HD-1.0.0.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice2.exe` |
+| **Media Feature Pack** | only on Windows N editions | music other than WAV | Windows settings, optional features | by itself |
+
+### German or English version?
+
+GOG gives you the installers of both languages with one purchase. **The German versions contain more:**
+
+| | English | German | Only in the German one |
+|---|---|---|---|
+| N.I.C.E. 2 | 25 tracks, 43 cars | 31 tracks, 47 cars | the *Tune-Up*: Canada and Italy (three tracks each), four cars |
+| N.I.C.E. 1 | 12 tracks | 25 tracks | the *Track Pack*: 13 tracks |
+
+**Easiest: install the German versions and play opeNice2 in English** (Settings > "Language"). The menus are opeNice2's own,
+so only signs, speech and clips stay German. Nothing has to be copied.
+
+**Or add the German content to your English installation.** Install both languages into different folders, then copy on your
+own computer (for opeNice2; whether the original programs like it is not tested, so keep the installers):
+
+* N.I.C.E. 2, from the German to the English folder: the folders `Kanada` and `Italien`, from `Autos` the folders `bave3`,
+  `beta`, `tennis` and `tyco`, and the file `Strecken.txt` (the list of tracks, replaces the English one).
+* N.I.C.E. 1: every file the English folder does not have yet, above all `IDLS2`, `Lvlmaps2` and `Paletten2`, but also the new
+  pictures in `TXPAGES`, `P`, `BACKDROPS` and `M`. Nothing is replaced. In a command window, with your own folders:
+
+  ```
+  robocopy "C:\GOG Games\N1 German" "C:\GOG Games\N1 English" /E /XC /XN /XO /XD VIDEOS /XF *.exe goggame* unins*
+  ```
+
+Both languages of a game use the same entry in Windows, so opeNice2 finds the one installed **last**. For N.I.C.E. 1 the
+folder can be changed in the settings; for N.I.C.E. 2 with the line `game=` in `opennice2.ini`. "Found content" shows which
+one is in use. Please copy only between your own installations and do not pass the files on. In a LAN game everybody
+needs the chosen track and cars; the lobby says who lacks what.
+
+### The optional parts in detail
+
+* **N.I.C.E. 1.** Its tracks and cars are read out of your own installation while you play; nothing is converted or
+  copied to disk. Its tracks are in the track list of the quick race and the LAN game, its three cars in every car choice.
 * **Cars of the 1998 demo.** The demo of April 1998 has two cars the final game lacks and the original names and paints
   of 19 others. It is kept by the Internet Archive: **[archive.org/details/nice-2-demo](https://archive.org/details/nice-2-demo)**
   ([the ISO](https://archive.org/download/nice-2-demo/NICE2%20Demo.iso), 24 MB). Settings > "Add demo cars of 1998"

@@ -65,7 +65,9 @@ packets (0x438700, hook.md). So there is no common result of a collision, and a 
 * `--lan open` / `--lan join` (with `N2_LAN` = number of players): a race without hands for tests, with check sums in the log.
 
 Checked with two to four programs on one computer: same check sums, one killed in the race (the computer drives on, the others stay equal), one giving up, two rounds one after the other, host killed, a car that one does not have.
-Not checked: two real computers, WLAN, the firewall's question on a fresh computer, the sound by ear, loading times that differ much.
+Two real computers by cable (2026-12-19; AMD and NVIDIA graphics, two kinds of Ryzen): same check sums, the line dead for 20 s and back, the host gone, a lap driven by hand.
+The lobby shows the own car in 3D with its values while car or paint is chosen, else the map of the host's track.
+Not checked: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, the firewall's question on a fresh computer, loading times that differ much.
 
 Deviations from the plan above: GameNetworkingSockets is not needed for a LAN and would have to be built with its own dependencies; it stays the choice for online.
 

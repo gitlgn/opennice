@@ -234,13 +234,13 @@ static float text_width(const face *f, const char *s, float size)
 static void text_at(const face *f, float x, float y, float size, const char *s, const float *rgb, float a)
 {
     static const int corner[6] = {0, 1, 2, 0, 2, 3};
-    draw_vertex v[6 * 96];
+    draw_vertex v[6 * 160];
     int pass, i, n;
     for (pass = 0; pass < 2; pass++) {                   /* shadow, then the text */
         const char *p = s;
         float at = x + (pass ? 0 : size * 0.05f), top = y + (pass ? 0 : size * 0.06f);
         memset(v, 0, sizeof v);
-        for (n = 0; *p && n < 6 * 96; p++) {
+        for (n = 0; *p && n < 6 * 160; p++) {
             int c = (uint8_t)*p;
             for (i = 0; i < 6; i++, n++) {
                 int k = corner[i], r = k == 1 || k == 2, d = k > 1;
@@ -588,6 +588,7 @@ static const char *title_of(int s)
     case SCREEN_STATS: return T("Statistics", "Statistik");
     case SCREEN_ACCOUNT: return T("Account", "Kontoauszug");
     case SCREEN_PAD: return "Gamepad";
+    case SCREEN_CONTENT: return T("Found content", "Gefundene Inhalte");
     case SCREEN_SOUND: return T("Sound", "Ton");
     case SCREEN_DISPLAY: return T("Displays", "Anzeigen");
     case SCREEN_OPTIONS: return T("Race options", "Rennoptionen");
@@ -616,7 +617,7 @@ static const char *title_of(int s)
     case SCREEN_LADDER: return T("Career ladder", "Karriereleiter");
     case SCREEN_SEASON: snprintf(arc, sizeof arc, "%s %s", class_name(g_class), league_name(g_car_game.c[g_class].league)); return arc;
     }
-    return "opeNice 2  " N2_VERSION;
+    return N2_TITLE "  " N2_VERSION;
 }
 
 static int g_fresh;                                      /* a screen was opened: look for ghosts again */
@@ -1550,7 +1551,7 @@ static void lan_screen(void)
 {
     lan_game found[8];
     int i, n = lan_games(found, 8);
-    static char label[8][24], text[96];
+    static char label[8][40], text[96];
     go(T("Open a game", "Spiel er\xf6" "ffnen"), GO_DO + MENU_LANOPEN, T("The others in your network see it at once", "Die anderen in deinem Netzwerk sehen es sofort"));
     snprintf(add(ROW_TEXT, T("Your name", "Dein Name"), T("Just type; the others see it", "Einfach tippen; die anderen sehen ihn"))->shown, 64, "%s%s", g_at != 1 ? menu_lan_name() : g_blank ? "" : g_arc.name, g_at == 1 ? "_" : "");
     snprintf(add(ROW_TEXT, T("Password", "Passwort"), T("For the game you open or join; empty = open for everybody in the network", "F\xfcr das Spiel, das du er\xf6" "ffnest oder dem du beitrittst; leer = offen f\xfcr alle im Netzwerk"))->shown, 64, "%s%s",
@@ -1560,7 +1561,10 @@ static void lan_screen(void)
     for (i = 0; i < n; i++) {
         const char *t = lan_track(found[i].dir, found[i].level);
         int fits = found[i].proto == LAN_PROTO && found[i].sim == RACE_SIM, open = fits && (found[i].racing || found[i].players < RACE_CARS);
-        snprintf(label[i], sizeof label[i], "%s", found[i].name);
+        if (!found[i].name[0] || !strcmp(found[i].name, "Player") || !strcmp(found[i].name, "Spieler"))      /* the host gave no name */
+            snprintf(label[i], sizeof label[i], "%s", T("Network game", "Spiel im Netzwerk"));
+        else
+            snprintf(label[i], sizeof label[i], T("Game of %s", "Spiel von %s"), found[i].name);
         if (open)
             go(label[i], GO_DO + MENU_LANJOIN, found[i].racing ? T("Only for those who were in this race: back into it", "Nur f\xfcr die, die schon mitgefahren sind: zur\xfc" "ck ins Rennen") : T("Join this game", "Diesem Spiel beitreten"));
         else
@@ -1886,6 +1890,73 @@ void menu_caught(int code)
     build();
 }
 
+/* what the program has found: both games, demo, music, add-on; where to get what is missing */
+static const char *g_open_row[24];                       /* folder or address that Enter opens on this row */
+static void shown(const char *s) { snprintf(g_row[g_nrow - 1].shown, 64, "%s", s); }
+static void opens(const char *label, const char *state, const char *what, const char *help)
+{
+    go(label, GO_DO + MENU_OPEN, help);
+    shown(state);
+    if (g_nrow <= 24)
+        g_open_row[g_nrow - 1] = what;
+}
+const char *menu_open_what(void) { return g_screen == SCREEN_CONTENT && g_at < 24 && g_open_row[g_at] ? g_open_row[g_at] : ""; }
+
+static void content_rows(void)
+{
+    static char n2[64], n1[64], music[2][64], own[64], path[300], help[2][300];
+    static const char *const shop[2] = {"https://store.steampowered.com/app/1286440/", "https://store.steampowered.com/app/1285980/"};
+    const menu_car *k;
+    const music_title *t;
+    int i, tracks = 0, cars = 0, first = 0, pack = 0, count[MUSIC_SOURCES] = {0}, n = music_titles(&t);
+    int there = n1_is_folder(n1_dir());                   /* also when the folder that was set is gone */
+    char d[24], l[24], name[64];
+    memset((void *)g_open_row, 0, sizeof g_open_row);
+    for (i = 0; i < g_nlevels; i++)
+        tracks += strncmp(g_levels[i].dir, "N1", 2) != 0;
+    for (i = 0, k = g_cars; i < g_ncars; i++)
+        cars += strncmp(k[i].dir, "N1", 2) != 0;
+    for (i = 0; i < N1_LEVELS; i++)
+        *(i < 12 ? &first : &pack) += n1_level(i, d, l, name);
+    for (i = 0; i < n; i++)
+        count[t[i].source]++;
+    snprintf(path, sizeof path, "%s\\BreakNeck.exe", g_game_dir);
+    snprintf(n2, sizeof n2, T("%s 1.0.4:  %d tracks, %d cars", "%s 1.0.4:  %d Strecken, %d Autos"), GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? T("English", "englisch") : T("German", "deutsch"), tracks, cars);
+    snprintf(help[0], sizeof help[0], T("%s;  Enter: open the folder", "%s;  Enter: Ordner \xf6" "ffnen"), g_game_dir);
+    snprintf(help[1], sizeof help[1], T("%s;  Enter: choose another folder", "%s;  Enter: anderen Ordner w\xe4hlen"), n1_dir());
+    opens("N.I.C.E. 2", n2, g_game_dir, help[0]);
+    if (!career_possible())
+        add(ROW_OFF, T("Career data", "Karriere-Daten"), T("The file nice_2.dat of the original is missing: no career", "Die Datei nice_2.dat des Originals fehlt: keine Karriere")), shown(T("not found", "nicht gefunden"));
+    go("N.I.C.E. 1", GO_DO + MENU_N1DIR, there ? help[1] : T("Enter: choose the folder of your N.I.C.E. 1 (\"Have a N.I.C.E. day!\"); brings tracks, cars, weapons", "Enter: Ordner deines N.I.C.E. 1 (\"Have a N.I.C.E. day!\") w\xe4hlen; bringt Strecken, Autos, Waffen"));
+    snprintf(n1, sizeof n1, T("%d tracks", "%d Strecken"), first);
+    shown(there ? n1 : T("not found", "nicht gefunden"));
+    if (there) {
+        snprintf(name, sizeof name, T("%d tracks", "%d Strecken"), pack);
+        add(ROW_INFO, "N.I.C.E. 1 Track Pack", ""), shown(pack ? name : T("only in the German version", "nur in der deutschen Fassung"));
+    } else
+        opens(T("Get N.I.C.E. 1", "N.I.C.E. 1 holen"), "GOG.com", "https://www.gog.com/en/game/have_a_nice_day", T("Enter: opens the shop page in your browser; the German version also has the Track Pack", "Enter: \xf6" "ffnet die Shop-Seite im Browser; die deutsche Fassung hat auch das Track Pack"));
+    go(T("Demo cars of 1998", "Demo-Autos 1998"), GO_DO + MENU_IMPORT, n2d_extra()[0] ? T("Two more cars, and the original names and looks of 19 others; Enter: load them again", "Zwei weitere Autos, dazu Namen und Aussehen von 19 anderen; Enter: neu laden") : T("Two more cars, and the original names and looks of 19 others; Enter: choose the ISO or ZIP", "Zwei weitere Autos, dazu Namen und Aussehen von 19 anderen; Enter: ISO oder ZIP w\xe4hlen"));
+    shown(n2d_extra()[0] ? T("loaded", "geladen") : T("not found", "nicht gefunden"));
+    if (!n2d_extra()[0])
+        opens(T("Get the demo", "Demo holen"), "archive.org", "https://archive.org/details/nice-2-demo", T("Enter: opens the free demo at the Internet Archive in your browser (ISO, 24 MB)", "Enter: \xf6" "ffnet die freie Demo beim Internet Archive im Browser (ISO, 24 MB)"));
+    for (i = 0; i < 2; i++) {
+        int s = i ? MUSIC_N1 : MUSIC_N2;
+        snprintf(music[i], sizeof music[i], T("%d titles", "%d Titel"), count[s]);
+        opens(i ? T("Music of N.I.C.E. 1", "Musik von N.I.C.E. 1") : T("Music of N.I.C.E. 2", "Musik von N.I.C.E. 2"), count[s] ? music[i] : T("not found", "nicht gefunden"), count[s] ? music_where(s) : shop[i],
+              count[s] ? music_where(s) : i ? T("Enter: opens the soundtrack on Steam in your browser (free addition, needs N.I.C.E. 1 there)", "Enter: \xf6" "ffnet den Soundtrack auf Steam im Browser (freier Zusatz, braucht dort N.I.C.E. 1)") : T("Enter: opens the soundtrack on Steam in your browser (free addition, needs N.I.C.E. 2 there)", "Enter: \xf6" "ffnet den Soundtrack auf Steam im Browser (freier Zusatz, braucht dort N.I.C.E. 2)"));
+    }
+    go(T("Own music", "Eigene Musik"), GO_DO + MENU_MUSICDIR, T("Enter: choose a folder with WAV, MP3, WMA, M4A or FLAC", "Enter: Ordner mit WAV, MP3, WMA, M4A oder FLAC w\xe4hlen"));
+    snprintf(own, sizeof own, T("%d titles", "%d Titel"), count[MUSIC_OWN]);
+    shown(g_music_dir[0] ? own : T("no folder chosen", "kein Ordner gew\xe4hlt"));
+    if (hd_tool_there())
+        add(ROW_INFO, T("HD add-on", "HD-Zusatz"), ""), shown(g_set.hdtex ? T("installed, switched on", "installiert, eingeschaltet") : T("installed, switched off", "installiert, ausgeschaltet"));
+    else
+        opens(T("HD add-on", "HD-Zusatz"), T("not found", "nicht gefunden"), N2_WEB "/releases", T("Enter: opens the project's download page in your browser; see HD-README.txt in the ZIP", "Enter: \xf6" "ffnet die Download-Seite des Projekts im Browser; siehe HD-LIESMICH.txt im ZIP"));
+    if (!audio_media())
+        add(ROW_OFF, "Media Foundation", T("Missing on N editions of Windows: then music plays only from WAV files", "Fehlt auf den N-Ausgaben von Windows: Musik dann nur aus WAV-Dateien")), shown(T("not found", "nicht gefunden"));
+    go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
+}
+
 static void build(void)
 {
     int i;
@@ -1904,6 +1975,7 @@ static void build(void)
         go("Hall of Fame", SCREEN_FAME, T("The best arcade games", "Die besten Arcade-Spiele"));
         go("Replays", SCREEN_REPLAYS, T("Watch recorded races", "Aufgezeichnete Rennen ansehen"));
         go(T("Settings", "Einstellungen"), SCREEN_SETTINGS, T("Picture, sound and language", "Bild, Ton und Sprache"));
+        go(T("Found content", "Gefundene Inhalte"), SCREEN_CONTENT, T("Games, music and additions on this computer, and where to get what is missing", "Spiele, Musik und Zus\xe4tze auf diesem Computer, und woher du Fehlendes bekommst"));
         go(T("Quit", "Beenden"), SCREEN_QUIT, T("Back to Windows", "Zur\xfc" "ck zu Windows"));
         break;
     case SCREEN_LAN: lan_screen(); break;
@@ -2110,6 +2182,7 @@ static void build(void)
         break;
     case SCREEN_KEYBOARD: case SCREEN_PAD: bind_rows(g_screen == SCREEN_PAD); break;
     case SCREEN_MUSIC: music_rows(); break;
+    case SCREEN_CONTENT: content_rows(); break;
     case SCREEN_STATS: stats_rows(); break;
     case SCREEN_ACCOUNT: account_rows(); break;
     case SCREEN_HALT:
@@ -2228,7 +2301,7 @@ static void enter(int screen, int at)
         eddi_once(5, "allgem05");                        /* "You do not know what you want" */
     g_screen = screen, g_at = at, g_top = 0, g_fresh = 1;
     g_catch = 0, g_catch_help[0] = 0;
-    if (screen == SCREEN_MUSIC)
+    if (screen == SCREEN_MUSIC || screen == SCREEN_CONTENT)
         music_find(g_game_dir);
     if (screen == SCREEN_RACE)
         eddi_once(0, "anfang04");
@@ -2521,7 +2594,7 @@ int menu_shows_car(void)
 {
     if (g_screen == SCREEN_SHOP || g_screen == SCREEN_DEALER)
         return 1;
-    return (g_screen == SCREEN_RACE || g_screen == SCREEN_CAREER || g_screen == SCREEN_TRIAL || g_screen == SCREEN_ARCADE) && g_row[g_at].does == MENU_CAR;
+    return (g_screen == SCREEN_RACE || g_screen == SCREEN_CAREER || g_screen == SCREEN_TRIAL || g_screen == SCREEN_ARCADE || (g_screen == SCREEN_LOBBY && g_lan.phase == LAN_LOBBY)) && g_row[g_at].does == MENU_CAR;
 }
 const char *menu_replay(void) { return g_chosen < g_nrec ? g_rec[g_chosen].path : ""; }
 
@@ -2758,6 +2831,25 @@ static void course(void)                                 /* the standing after e
     text_at(&g_text, x + 12, y + 284, 17, t, grey, 1);
 }
 
+static int g_track_map = -1;                            /* picture of the road of the track behind the menu */
+void menu_track_map(int tex) { g_track_map = tex; }
+
+static void lobby_map(void)                              /* the host's track as a map, right of the list, where else the car stands */
+{
+    const float size = 360;
+    float W = g_wide - 24 - (ROW_W + 20), x, y = 150, s = 24, tw;
+    const char *t = g_lan.host ? g_levels[g_set.track].title : lan_track(g_lan.choice.dir, g_lan.choice.level);
+    if (!t || W < size)
+        return;
+    W = W > 400 ? 400 : W, x = g_wide - 24 - W;
+    box(x, y, W, size + 60, -1, 0.03f, 0.05f, 0.1f, 0.82f);
+    box(x, y, W, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
+    tw = text_width(&g_text, t, s);
+    s = tw > W - 24 ? s * (W - 24) / tw : s;
+    text_at(&g_text, x + 12, y + 12, s, t, white, 1);
+    box(x + (W - size) / 2, y + 50, size, size, g_track_map, 1, 1, 1, 1);
+}
+
 void menu_draw(int w, int h)
 {
     static const float dark[4] = {0, 0, 0.02f, 0.80f}, clear[4] = {0, 0, 0.02f, 0};
@@ -2765,7 +2857,7 @@ void menu_draw(int w, int h)
     int i;
     build();
     measure(w, h);
-    if (g_screen == SCREEN_LAN || g_screen == SCREEN_LOBBY) {              /* the original's pictures, cut to the window */
+    if (g_screen == SCREEN_LAN || (g_screen == SCREEN_LOBBY && !menu_shows_car())) {       /* the original's pictures, cut to the window */
         static const char *const file[2] = {"Arcade\\Backs\\Netzwerk.tga", "Arcade\\Backs\\netwait.tga"};
         static const float full[4] = {1, 1, 1, 1};
         static int tex[2] = {-2, -2};
@@ -2812,6 +2904,8 @@ void menu_draw(int w, int h)
         course();
     if (menu_shows_car() && g_screen != SCREEN_SHOP && g_ncars)
         card();
+    if (g_screen == SCREEN_LOBBY && g_track_map >= 0 && !menu_shows_car())
+        lobby_map();
     if (g_screen == SCREEN_ARMS && g_car_game.on)
         arms_panel();
     if (g_screen == SCREEN_PICK)

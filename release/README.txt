@@ -41,6 +41,17 @@ The original is only read, never changed.
 
 Optional
 --------
+The main menu's page "Found content" shows what opeNice2 has found on your computer and opens
+the page where you get what is missing.
+
+* N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): brings
+  12 tracks, three cars and the ball bearings. The German version (All in One) also has the
+  13 tracks of the Track Pack. A GOG installation is found by itself; any other folder:
+  Settings > "N.I.C.E. 1 folder".
+* German or English: GOG gives you both. The German versions have more (N.I.C.E. 2: six tracks
+  and four cars of the Tune-Up; N.I.C.E. 1: the Track Pack). Easiest: install the German
+  ones and set opeNice2 to English. How to copy the content into an English installation
+  stands in the README of the project's page.
 * Cars of the 1998 demo: the Internet Archive keeps the demo of April 1998,
   https://archive.org/details/nice-2-demo (the ISO, 24 MB). Settings > "Add demo cars of
   1998" takes the ISO or the item's ZIP as it is.

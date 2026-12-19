@@ -6,6 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $r = Split-Path $PSScriptRoot
 $v = (Select-String -Path "$r\game\version.h" -Pattern '#define N2_VERSION "(.+)"').Matches[0].Groups[1].Value
+$p = (Select-String -Path "$r\game\version.h" -Pattern '#define N2_NAME "(.+)"').Matches[0].Groups[1].Value
 if (Get-Process opennice2 -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$r\game\build\opennice2.exe" }) { throw "opennice2.exe is running" }
 cmd /c "$r\game\build.cmd" | Select-String -NotMatch '^\w+\.c$'
 if ($LASTEXITCODE) { throw "build failed" }
@@ -21,7 +22,7 @@ function Pack($name, [scriptblock]$fill) {
     if ($LASTEXITCODE) { throw "zip failed" }
     Get-Item $zip | Select-Object Name, Length
 }
-Pack "opeNice2-$v" {
+Pack "$p-$v" {
     param($dir)
     Copy-Item "$r\game\build\opennice2.exe", "$r\game\build\opennice2.map", "$r\LICENSE" $dir
     Copy-Item "$r\release\LIESMICH.txt", "$r\release\README.txt" $dir
@@ -37,7 +38,7 @@ $get = @{
 }
 foreach ($f in $get.Keys) { if (!(Test-Path "$src\$f")) { Invoke-WebRequest $get[$f] -OutFile "$src\$f" } }
 if (!(Test-Path "$src\realesrgan")) { Expand-Archive "$src\realesrgan.zip" "$src\realesrgan" }
-Pack "opeNice2-HD-$v" {
+Pack "$p-HD-$v" {
     param($dir)
     New-Item -ItemType Directory "$dir\hdtool" | Out-Null
     Copy-Item "$src\realesrgan\realesrgan-ncnn-vulkan.exe", "$src\realesrgan\vcomp140.dll", "$src\realesrgan\models\realesrgan-x4plus.param", "$src\realesrgan\models\realesr-animevideov3-x4.param", "$src\realesrgan\models\realesr-animevideov3-x4.bin", "$src\4x_HDCube_200k.pth" "$dir\hdtool"
