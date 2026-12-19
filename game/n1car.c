@@ -348,6 +348,47 @@ static void names(uint8_t **o, const char *name)        /* one texture */
 
 static int pieces(int n) { return n <= MAXCORNER ? 1 : 1 + (n - MAXCORNER + MAXCORNER - 3) / (MAXCORNER - 2); }
 
+static double at(const tbo *t, const uint8_t *e, int k, int axis)
+{
+    return rdf(t->vert + 12 * (size_t)rd16(e + 20 + 8 * (size_t)(k % (int)rd16(e))) + 4 * axis);
+}
+
+static void facing(const tbo *t, const uint8_t *e, double *n)       /* over all corners: the first three may lie on one line */
+{
+    int i, k;
+    for (i = 0; i < 3; i++)
+        for (n[i] = 0, k = 0; k < (int)rd16(e); k++)
+            n[i] += (at(t, e, k, (i + 1) % 3) - at(t, e, k + 1, (i + 1) % 3)) * (at(t, e, k, (i + 2) % 3) + at(t, e, k + 1, (i + 2) % 3));
+}
+
+/* Two plain black faces of the Hellcat's bonnet have the very corners of painted ones. With a depth buffer they would fight, so
+ * a plain face with a painted one in its place is left out */
+static int covered(const tbo *t, const uint8_t *e)
+{
+    const uint8_t *o = t->face;
+    double a[3], b[3];
+    int i, j, k, n = (int)rd16(e);
+    if (rd32(e + 4) & 0x20)
+        return 0;
+    for (i = 0; i < t->nf; i++, o += 20 + 8 * (size_t)rd16(o)) {
+        int m = (int)rd16(o);
+        if (!(rd32(o + 4) & 0x20))
+            continue;
+        for (j = 0; j < n; j++) {
+            for (k = 0; k < m && fabs(at(t, e, j, 0) - at(t, o, k, 0)) + fabs(at(t, e, j, 1) - at(t, o, k, 1)) + fabs(at(t, e, j, 2) - at(t, o, k, 2)) > 0.5; k++)
+                ;
+            if (k == m)
+                break;
+        }
+        if (j < n)
+            continue;
+        facing(t, e, a), facing(t, o, b);
+        if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > 0)
+            return 1;
+    }
+    return 0;
+}
+
 static uint8_t *body(const n1car *c, int lod, size_t *size)
 {
     char first[MAXPAINT][12], sub[120];
@@ -362,7 +403,7 @@ static uint8_t *body(const n1car *c, int lod, size_t *size)
     snprintf(sub, sizeof sub, "TXPAGES\\%s\\%s.tga", c->pages, first[0]);
     page_size(sub, &w, &h);                              /* all paints of a car have the same size */
     for (e = t.face, i = 0; i < t.nf; i++, e += 20 + 8 * (size_t)rd16(e))
-        np += pieces((int)rd16(e));
+        np += covered(&t, e) ? 0 : pieces((int)rd16(e));
     if ((b = oif(t.nv, np, 1, size, &o)) != NULL) {
         for (i = 0; i < t.nv; i++) {
             double p[3];
@@ -372,7 +413,7 @@ static uint8_t *body(const n1car *c, int lod, size_t *size)
         poly_head(&o, np);
         for (e = t.face, i = 0; i < t.nf; i++, e += 20 + 8 * (size_t)rd16(e)) {
             int n = (int)rd16(e), lit = (rd32(e + 4) & 0x20) != 0, from, to, vert[MAXCORNER], u[MAXCORNER], v[MAXCORNER], m;
-            for (from = 1; from < n - 1; from = to) {   /* N2 takes at most ten corners: fans */
+            for (from = covered(&t, e) ? n : 1; from < n - 1; from = to) {   /* N2 takes at most ten corners: fans */
                 to = from + MAXCORNER - 2 < n - 1 ? from + MAXCORNER - 2 : n - 1;
                 for (m = 0, k = 0; k <= to - from + 1; k++, m++) {
                     const uint8_t *q = e + 20 + 8 * (size_t)(k ? from + k - 1 : 0);

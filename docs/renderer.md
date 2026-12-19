@@ -275,6 +275,9 @@ Own additions; settings `hdr` (0, 1) and `paintwork` (0 as in 1998, 1, 2 finer).
   this one, so one far away mirrors what the followed car sees.
 * Paint: clear coat with 5 % (windows 9 %) head on, more the flatter the look, 60 % at most, added as squares, so that dark paint mirrors more visibly; under it 45 % of the
   colour comes from the blurred surroundings. The sun is a small spot with a soft ring. Where a round edge shows much of the world in a few pixels a smaller copy is taken (it glittered).
+* Finer cars (setting `finecars`, `game/refine.c`): corners at one place are joined, edges above 42 degrees and open borders are lines of the body. Every triangle becomes a curved
+  patch (PN triangle), cut into 16; along lines the curve follows the line itself, so both sides of an edge get the same points and nothing tears. Long edges stay nearly straight
+  (control points move by 0.4 units at most). Wheels: the sides of the polygon are pushed out to the circle. Dents go through the same step. 0.3 ms for eight cars at 3440x1440.
 * Windows are the faces marked `chrome`, paint the car's own texture; other smooth faces shine less. With `paintwork` 0 the original's `chrome2` picture is used.
 * Cost at 2560x1440 with four cars: 0.4 ms for both together, fine hardly more.
 * Mud and rain on the cars (setting `grime`, own, picture only): every cloud of dust in the recording that is not white

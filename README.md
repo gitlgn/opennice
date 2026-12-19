@@ -57,7 +57,7 @@ HD add-on, except the two pictures of the originals. The game content shown belo
 
 * **Modes:** quick race, training, time attack with ghosts, arcade game, career, fox hunting, death match, race series, replays
 * **LAN games** on up to eight computers, with the track and cars shown in the lobby; all need the same version of opennice
-* **Modern picture** in any resolution up to ultrawide, every effect a switch; optional HD textures made on your computer
+* **Modern picture** in any resolution up to ultrawide, every effect a switch; rounder cars computed from the original models; optional HD textures made on your computer
 * **Opponents that wait**, as in the original: if you are last and more than 600 m behind, they slow down. A switch in the race options
 * **More weather:** fog, morning, evening and rainy night beside day, night, rain and snow; every track also mirrored
 * **N.I.C.E. 1 built in**, if you own it: up to 25 tracks, three cars, its films and title pictures

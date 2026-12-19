@@ -17,6 +17,7 @@
 | Music needs the CD in the drive | both games | fixed: plays the soundtracks as files |
 | Settings need administrator rights | N.I.C.E. 2, Windows | fixed: a file beside the program |
 | Villages on raised ground and trees beside high roads hang in the air, there is land only at the bottom | N.I.C.E. 1, Track Pack | fixed: ground below them (switch *N.I.C.E. 1 raised ground*) |
+| Two plain black faces lie in the very place of painted ones on the bonnet of the Hellcat | N.I.C.E. 1, files | left out |
 
 Everything else that differs on purpose is listed in [status.md](status.md#differences-from-the-original).
 
@@ -36,3 +37,9 @@ Everything else that differs on purpose is listed in [status.md](status.md#diffe
 | Computer cars stood still on some N.I.C.E. 1 tracks | see-through arches stopped them; whoever does not get on for 15 s is put further now |
 | On tracks of N.I.C.E. 1 the view jumped onto the car at the end of a tunnel | unseen rock across the road counted as a wall for the camera; what the road leads through does not any more |
 | Only the first controller worked | the others were not asked; now the one used last drives, or the one chosen |
+
+## In opennice, since the first release
+
+| Fault | Cause |
+|---|---|
+| Black spots in the paint: doors of the Ente, roof of the Armageddon, sides of the bus | inner and outer faces share corners, their common normals cancelled each other out; every side has its own now (`game/refine.c`) |

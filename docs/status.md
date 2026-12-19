@@ -27,8 +27,6 @@ Last updated 2026-12-19 for version 1.0.1. The comparison with the original, fun
 
 ## Open
 
-N1 Hellcat: two black triangles on the bonnet. A plain face lies in the plane of a painted one (polygons 141/142 and 299/300 of the converted body), N1 draws the painted one later. Leaving it out in `n1car.c` by comparing corners did not take effect yet; cause not found.
-
 Everything of the original that is wanted is at least begun.
 
 ## To be thought about
@@ -69,8 +67,6 @@ Wishes and ideas; none is begun, each waits for a decision.
 * Ray tracing (branch `rt-poc`, not merged): dark corners and far shadows of the sun by rays, see renderer.md on the branch
 
 ## To be tried by hand
-
-Finer cars: dents on a refined body (same routine, not yet seen in a picture).
 
 Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, title pictures switched on in a LAN game. Real gamepads: choosing one of several was only checked with simulated ones. Only driven by the computer so far: fox hunting, knock-out, the special races, championships with weapons, test drives, hired cars, race series, mirrored tracks, death match. Not tried at all: a whole season in one go.
 
