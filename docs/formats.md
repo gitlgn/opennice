@@ -935,6 +935,8 @@ levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's work
 * What the game puts in them: damage = the largest of N2's damage parts; the item in use, N1's picture and name where N1
   has the same item (Gatling, oil, nails, slicer, mines, homing and EMP missile, repair, ground effect, ball bearings),
   else N2's picture; WEAP. % = what is left of a full load; the Hellcat's turbine bar = the engine's heat.
-* The panel is drawn as wide as the window, its bottom on the window's bottom; the eye is the bonnet camera, turned
-  down so that the horizon lies at 4/5 of the height of the windscreen left above the panel (at 4:3 the Mustang's comes
-  out level, as in N1).
+* The panel is drawn as high as on N1's 4:3 screen (narrower windows: as wide as the window), its bottom on the
+  window's bottom, in the middle; on wider windows its outer columns are drawn out to the sides, darker, from the top of
+  its solid middle down (owner 2026-12-16: as wide as the window took far too much of a wide screen). The eye is the
+  bonnet camera, turned down when needed so that the horizon lies at 4/5 of the height of the windscreen left above the
+  panel (the Mustang's comes out level, as in N1).

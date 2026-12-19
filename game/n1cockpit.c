@@ -3,7 +3,8 @@
  * N.I.C.E. 1's cockpit (own addition, see n1cockpit.h). Everything is read out of the player's N1 folder when it is first
  * needed: the table paint -> panel out of nice1.exe itself, the panels out of PANELS\, the monitor's parts out of
  * Div\monitor.tga. Places are N1's, on its screen of 640 x 480 (nice1.exe 0x4076c2..0x4079fe, 0x41e427..0x41e895,
- * docs/formats.md "N.I.C.E. 1's cockpit"); the panel is drawn as wide as the window, its bottom on the window's bottom. */
+ * docs/formats.md "N.I.C.E. 1's cockpit"); the panel as high as on N1's 4:3 screen, its bottom on the window's bottom, in the
+ * middle; on wider windows its outer columns are drawn out to the sides below the top of its solid middle. */
 #include "n1cockpit.h"
 #include "n1track.h"
 #include "data.h"
@@ -22,7 +23,7 @@ static int g_npairs = -1;
 static struct { char path[48]; int tex, w, h, top; } g_tex[MAXTEX];     /* top: the first row that is mostly solid in the middle half */
 static int g_ntex, g_monitor = -2;
 static int g_w, g_h;                                     /* window */
-static float g_s;                                        /* window pixels per N1 pixel */
+static float g_s, g_x0, g_light = 1;                                  /* window pixels per N1 pixel, where N1's screen begins */
 
 /* "?TxPages\<car>\<paint>.TGA", "?Panels\<car>\<day>.tga", "Panels\<car>\<night>.tga": three strings after each other */
 static const char *next_string(const char *p, const char *end)
@@ -124,7 +125,7 @@ static const char *panel(const n1cockpit_state *s, int *car)
 /* ---- drawing in N1's screen coordinates (640 x 480, the panel's bottom on the window's bottom) ---- */
 static void to_ndc(float x, float y, float *out)
 {
-    out[0] = x * g_s / g_w * 2 - 1, out[1] = 1 - (g_h - (480 - y) * g_s) / g_h * 2;
+    out[0] = (g_x0 + x * g_s) / g_w * 2 - 1, out[1] = 1 - (g_h - (480 - y) * g_s) / g_h * 2;
 }
 
 static void quad(int tex, float x, float y, float w, float h, float u0, float v0, float u1, float v1)
@@ -137,7 +138,7 @@ static void quad(int tex, float x, float y, float w, float h, float u0, float v0
         int c = corner[i], r = c == 1 || c == 2, d = c > 1;
         to_ndc(x + (r ? w : 0), y + (d ? h : 0), v[i].pos);
         v[i].uv[0] = r ? u1 : u0, v[i].uv[1] = d ? v1 : v0;
-        v[i].color[0] = v[i].color[1] = v[i].color[2] = v[i].a = 1;
+        v[i].color[0] = v[i].color[1] = v[i].color[2] = g_light, v[i].a = 1;
     }
     draw_ui(v, 6, tex);
 }
@@ -215,7 +216,7 @@ float n1cockpit_top(int w, int h, const n1cockpit_state *s)
     int car, pw, ph, top;
     if (!n1cockpit_ready() || load(panel(s, &car), &pw, &ph, &top) < 0)
         return -1;
-    return h - (ph - top) * (float)w / 640;
+    return h - (ph - top) * fminf((float)w / 640, (float)h / 480);
 }
 
 void n1cockpit_draw(int w, int h, const n1cockpit_state *s)
@@ -242,8 +243,15 @@ void n1cockpit_draw(int w, int h, const n1cockpit_state *s)
     p = panel(s, &car);
     if ((tex = load(p, &pw, &ph, &top)) < 0)
         return;
-    g_w = w, g_h = h, g_s = (float)w / 640;
+    g_w = w, g_h = h, g_s = fminf((float)w / 640, (float)h / 480), g_x0 = (w - 640 * g_s) / 2;
     quad(tex, 0, 480.0f - ph, 640, (float)ph, 0, 0, 1, 1);
+    if (g_x0 > 0.5f) {                                   /* the sides: the outer columns drawn out, from the dashboard's top down */
+        float side = g_x0 / g_s + 1, y = 480.0f - ph + top, v = (top + 0.5f) / ph;
+        g_light = 0.55f;                                 /* darker: they are only a continuation */
+        quad(tex, -side, y, side, (float)(ph - top), 0.5f / pw, v, 0.5f / pw, 1);
+        quad(tex, 640, y, side, (float)(ph - top), 1 - 0.5f / pw, v, 1 - 0.5f / pw, 1);
+        g_light = 1;
+    }
     if (car == HELLCAT) {                                /* 0x407880: revolutions and turbine in four steps, the speed in green */
         int r = (int)lrintf(s->rpm * 0.0004f), k = (int)lrintf((s->heat < 0 ? 0 : s->heat > 1 ? 1 : s->heat) * 3);
         r = r < 0 ? 0 : r > 3 ? 3 : r;
