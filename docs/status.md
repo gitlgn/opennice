@@ -27,6 +27,15 @@ Last updated 2026-12-19 for version 1.0.1. The comparison with the original, fun
 
 ## Open
 
+Found by the owner on 2026-12-19, causes not looked into yet:
+
+* N.I.C.E. 1, Swiss2: the ground added below plateaus and trees does not cover everything, and cars fall through it. Known: that ground (`highland` in `n1track.c`) is only in the picture,
+  driving does not know it. The places still have to be marked (F6)
+* N.I.C.E. 1, Swiss2: computer cars do not get through the loop. Being put further leaves them too little run-up. Known: they are put 8 road points on, some 270 units; other loops not checked
+* N.I.C.E. 1, Hellcat: the rear lights float behind the car. Known: N1 keeps its lamps in the exe, ours are placed from the body's box (`LITS` in `n1car.c`)
+
+Idea: flames from the Hellcat's jet engine, as in one of the rendered clips of N.I.C.E. 1 (which one is to be found).
+
 Everything of the original that is wanted is at least begun.
 
 ## To be thought about
