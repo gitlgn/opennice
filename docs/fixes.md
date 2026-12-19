@@ -1,0 +1,37 @@
+# Faults found and fixed
+
+## In the original games
+
+| Fault | Where | In opennice |
+|---|---|---|
+| Ground and walls vanish at high detail: a stretch with more than 6000 corners in view is left out as a whole | N.I.C.E. 2, drawing | fixed: no such limit |
+| Other cars appear only from about 100 m, in the mirror from 60 m; their rear wheels later than the body | N.I.C.E. 2, drawing | fixed: drawn as far as one can see |
+| The picture is made for 4:3 and stretched on wide screens; displays and mirror keep their size and become tiny | N.I.C.E. 2, drawing | fixed: wide screens show more to the sides, displays grow with the resolution |
+| Spectators and Corsica's flat cows are lit from one side only, half of them look black | N.I.C.E. 2, light | fixed: lit from every side |
+| On mirrored tracks the sounds of the surroundings and the sky stay where they were | N.I.C.E. 2, mirrored tracks | fixed: mirrored, too |
+| A division by zero in two routines of the computer drivers and weapons can end the program | N.I.C.E. 2, race | fixed: the result is 0 |
+| A repair after a race is free if you can pay it; if you cannot, it is done anyway and puts you into debt | N.I.C.E. 2, career | kept, as many know it; *Paid repairs* in the race options corrects it |
+| The trip from Arizona I to Germany costs nothing, a zero in the game's table | N.I.C.E. 2, career | kept |
+| A fourth track of Austria lies unfinished in the files: no racing line, no curve hints, no rails, holes beside the road | N.I.C.E. 2, files | finished, "Alpine Grand Prix IV (Hidden)" |
+| 30 of Eddi's clips are never shown | N.I.C.E. 2, files | they can be watched, some have a place now |
+| Music needs the CD in the drive | both games | fixed: plays the soundtracks as files |
+| Settings need administrator rights | N.I.C.E. 2, Windows | fixed: a file beside the program |
+| Villages on raised ground and trees beside high roads hang in the air, there is land only at the bottom | N.I.C.E. 1, Track Pack | fixed: ground below them (switch *N.I.C.E. 1 raised ground*) |
+
+Everything else that differs on purpose is listed in [status.md](status.md#differences-from-the-original).
+
+## In opennice, before the first release
+
+| Fault | Cause |
+|---|---|
+| 64 instead of 205 pictures a second on big tracks | every car looked for its shadow's ground on the whole track |
+| The glow of bright things was never seen | its picture was read while it was still being written |
+| Rain disappeared with calm edges | the smoothing over several pictures took the streaks away |
+| A dark line moved along in front of the car | lit ground shaded itself |
+| A tyre never burst at 100 % damage, no car dropped out | a block of the race loop had been overlooked |
+| A car was repaired at the start of a race | handing out nitro and weapons reset the damage |
+| Cars drove through the guard rails of Alpine Grand Prix IV | the rails were only a picture |
+| The key that ended a clip also chose the menu entry behind it | the same press was used twice |
+| Humming weapon sounds went on after a replay | they were not ended with the race |
+| Computer cars stood still on some N.I.C.E. 1 tracks | see-through arches stopped them; whoever does not get on for 15 s is put further now |
+| Only the first controller worked | the others were not asked; now the one used last drives, or the one chosen |

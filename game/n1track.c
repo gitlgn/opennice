@@ -45,8 +45,9 @@ static const float g_bright[32] = {.48f, .48f, .49f, .51f, .52f, .54f, .55f, .57
                                    .80f, .86f, .89f, .91f, .94f, .96f, .97f, .99f, 1.02f, 1.04f, 1.05f, 1.06f, 1.09f, 1.11f, 1.14f, 1.16f};
 
 static char g_dir[260];
-static int g_looked, g_chosen;
+static int g_looked, g_chosen, g_plateau;
 
+void n1_set_plateau(int on) { g_plateau = on != 0; }
 void n1_set_dir(const char *dir) { snprintf(g_dir, sizeof g_dir, "%s", dir ? dir : ""), g_looked = 0, g_chosen = g_dir[0] != 0; }
 int n1_chosen(void) { return g_chosen; }
 
@@ -84,10 +85,22 @@ static int scenario_of(const char *path, const char **rest)
     return -1;
 }
 
+static int plain_file(const char *path)                  /* N1\<folder>\<file>: sounds for its weapons, clips, title pictures */
+{
+    static const char *const dir[] = {"sounds\\", "VIDEOS\\", "A\\", "P\\", "Div\\"};
+    int i;
+    if (_strnicmp(path, "N1\\", 3) || strstr(path, ".."))
+        return 0;
+    for (i = 0; i < 5; i++)
+        if (!_strnicmp(path + 3, dir[i], strlen(dir[i])))
+            return 1;
+    return 0;
+}
+
 int n1_is_track(const char *path)
 {
     const char *rest;
-    return !_strnicmp(path, "N1\\sounds\\", 10) || scenario_of(path, &rest) >= 0;
+    return plain_file(path) || scenario_of(path, &rest) >= 0;
 }
 
 static uint8_t *n1_load(const char *sub, size_t *size)  /* a file of the N1 folder */
@@ -164,10 +177,14 @@ static void w16(uint8_t **o, unsigned v) { (*o)[0] = (uint8_t)v, (*o)[1] = (uint
 static void wf(uint8_t **o, float f) { memcpy(*o, &f, 4), *o += 4; }
 
 typedef struct { int cx, cz, point; const uint8_t *mesh; } cell;
+typedef struct { float p[4][3], n[3]; } quad;
+
 typedef struct {                                         /* an N1 track as read */
     uint8_t *raw;
     size_t n;
     int nroad, ncell, nv, nf, gx0, gz0, gw, gh, *tile, *order;   /* tile: nearest N1 point of each piece of land; order: tiles by it */
+    int nup;                                             /* the land up on the plateaus (highland) */
+    quad *up;
     cell *c;
     char *tunnel;                                        /* per N1 point: its road has the tunnel's page */
     char *paved;                                         /* per N1 point: road faces nearest to it (none over a TRACK PACK gap) */
@@ -249,6 +266,289 @@ static void middle(const source *t, const cell *c, const uint8_t *f, float *x, f
 
 static int steep(const source *t, int a);
 
+/* N1 has land only at height 0. The villages of the TRACK PACK that stand on a plateau hang in the air above it (N1's flat
+ * white hides it). highland() makes the land up there:
+ *   seeds   cells whose lowest point is above the land and with something standing on that floor that is not road;
+ *   village seeds of the same floor side by side, at least six, one of them without road: no ramp, no bridge, no loop;
+ *   flat    the village, the roads through it and the empty cells that its floor reaches into;
+ *   trees   at the height of a road close by get a flat cell, and so do the cells between them (gorges: rock down to 0);
+ *   slope   empty cells around it fall to the land below, or a wall where something else stands there. */
+enum { VILLAGE = 6, SAME = 96 };
+
+static int seed(const cell *c, float *low, int *paved)
+{
+    int nv = (int)rd16(c->mesh), nfc = (int)rd16(c->mesh + 2), k, j, stands = 0;
+    const uint8_t *v = c->mesh + 24, *e = v + 12 * (size_t)nv;
+    *low = 1e9f, *paved = 0;
+    for (k = 0; k < nv; k++)
+        *low = fminf(*low, rdf(v + 12 * (size_t)k + 4));
+    for (k = 0; k < nfc; k++, e += 20 + 8 * (size_t)rd16(e)) {
+        float a = 1e9f, b = -1e9f;
+        if (rd32(e + 4) & 0x8000) {
+            *paved = 1;
+            continue;
+        }
+        for (j = 0; j < (int)rd16(e); j++) {
+            float y = rdf(v + 12 * (size_t)rd16(e + 20 + 8 * (size_t)j) + 4);
+            a = fminf(a, y), b = fmaxf(b, y);
+        }
+        stands |= a < *low + 16 && b - a >= 300;
+    }
+    return nv && *low >= 200 && stands;
+}
+
+/* Trees: upright leaves that meet in the trunk's edge, at least two directions, each leaf drawn from both sides (walls of
+ * houses are not). leaves() lists every leaf once from each of its edges. */
+typedef struct { int x, y, z, side; float dx, dz; } leaf;
+static int by_trunk(const void *a, const void *b)
+{
+    const leaf *l = a, *m = b;
+    return l->x != m->x ? (l->x < m->x ? -1 : 1) : l->y != m->y ? (l->y < m->y ? -1 : 1) : (l->z > m->z) - (l->z < m->z);
+}
+static int leaves(const source *t, leaf **out)
+{
+    int i, j, k, e, n = 0, all = 0;
+    for (i = 0; i < t->ncell; i++)
+        all += 2 * (int)rd16(t->c[i].mesh + 2);
+    if ((*out = malloc(sizeof **out * (size_t)(all + 1))) == NULL)
+        return -1;
+    for (i = 0; i < t->ncell; i++) {
+        const cell *c = &t->c[i];
+        const uint8_t *v = c->mesh + 24, *f = v + 12 * (size_t)rd16(c->mesh);
+        for (k = 0; k < (int)rd16(c->mesh + 2); k++, f += 20 + 8 * (size_t)rd16(f)) {
+            float p[4][3], lo = 1e9f, hi = -1e9f, w;
+            int b[2] = {0, 0}, nb = 0, nt = 0;
+            if (rd16(f) != 4 || rd32(f + 4) & 0x8000 || fabsf(rdf(f + 12)) > 0.05f)
+                continue;
+            for (j = 0; j < 4; j++) {
+                const uint8_t *q = v + 12 * (size_t)rd16(f + 20 + 8 * (size_t)j);
+                p[j][0] = rdf(q) + (float)c->cx * CELL, p[j][1] = rdf(q + 4), p[j][2] = rdf(q + 8) + (float)c->cz * CELL;
+                lo = fminf(lo, p[j][1]), hi = fmaxf(hi, p[j][1]);
+            }
+            for (j = 0; j < 4; j++)
+                if (p[j][1] < lo + 4) {
+                    if (nb < 2)
+                        b[nb] = j;
+                    nb++;
+                } else
+                    nt += p[j][1] > hi - 4;
+            if (hi - lo < 300 || nb != 2 || nt != 2)
+                continue;
+            w = hypotf(p[b[0]][0] - p[b[1]][0], p[b[0]][2] - p[b[1]][2]);
+            if (w < 60 || w > 1500)
+                continue;
+            for (e = 0; e < 2; e++) {
+                const float *a = p[b[e]], *o = p[b[!e]];
+                leaf *l = *out + n++;
+                l->x = (int)lrintf(a[0] / 16), l->y = (int)lrintf(lo / 16), l->z = (int)lrintf(a[2] / 16);
+                l->dx = (o[0] - a[0]) / w, l->dz = (o[2] - a[2]) / w;
+                l->side = rdf(f + 8) * l->dz - rdf(f + 16) * l->dx > 0 ? 1 : -1;
+            }
+        }
+    }
+    qsort(*out, (size_t)n, sizeof **out, by_trunk);
+    return n;
+}
+static int is_tree(const leaf *l, int n)
+{
+    float dx[16], dz[16];
+    int i, j, k = 0;
+    for (i = 0; i < n && k < 16; i++)
+        for (j = 0; j < n; j++)
+            if (l[i].side > 0 && l[j].side < 0 && l[i].dx * l[j].dx + l[i].dz * l[j].dz > 0.98f) {
+                dx[k] = l[i].dx, dz[k++] = l[i].dz;
+                break;
+            }
+    for (i = 1; i < k; i++)
+        for (j = 0; j < i; j++)
+            if (fabsf(dx[i] * dz[j] - dz[i] * dx[j]) > 0.5f)
+                return 1;
+    return 0;
+}
+
+static void road_heights(const cell *c, float *lo, float *hi)        /* of a cell's road faces; lo > hi: none */
+{
+    int k, j;
+    const uint8_t *v = c->mesh + 24, *f = v + 12 * (size_t)rd16(c->mesh);
+    for (k = 0; k < (int)rd16(c->mesh + 2); k++, f += 20 + 8 * (size_t)rd16(f))
+        for (j = 0; rd32(f + 4) & 0x8000 && j < (int)rd16(f); j++) {
+            float y = rdf(v + 12 * (size_t)rd16(f + 20 + 8 * (size_t)j) + 4);
+            *lo = fminf(*lo, y), *hi = fmaxf(*hi, y);
+        }
+}
+
+static void put_quad(source *t, const float p[4][3])     /* its normal from its corners; nothing when it has no area */
+{
+    float a[3], b[3], n[3], l;
+    quad *q;
+    int k;
+    for (k = 0; k < 3; k++)
+        a[k] = p[2][k] - p[0][k], b[k] = p[3][k] - p[1][k];
+    n[0] = a[1] * b[2] - a[2] * b[1], n[1] = a[2] * b[0] - a[0] * b[2], n[2] = a[0] * b[1] - a[1] * b[0];
+    l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (l < CELL)
+        return;
+    q = t->up + t->nup++;
+    memcpy(q->p, p, sizeof q->p);
+    for (k = 0; k < 3; k++)
+        q->n[k] = n[k] / l;
+}
+
+static int highland(source *t)                           /* 0 = no memory */
+{
+    enum { EMPTY = 1, SEED = 2, PAVED = 4, FLAT = 8, TREE = 16, MORE = 32 };
+    static const int side4[4][2] = {{-1, 0}, {0, 1}, {1, 0}, {0, -1}}, at[4][2] = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+    int w = t->gw, h = t->gh, n = w * h, i, j, k, x, z, ok = 0, nleaf;
+    leaf *l = NULL;
+    char *is = malloc((size_t)n);
+    int *group = calloc((size_t)n, sizeof *group), *todo = malloc((size_t)n * sizeof *todo);
+    float *low = malloc((size_t)n * sizeof *low), *top = malloc((size_t)(w + 1) * (size_t)(h + 1) * sizeof *top), p[4][3];
+    float *rlo = malloc((size_t)n * sizeof *rlo), *rhi = malloc((size_t)n * sizeof *rhi);
+    if (!rlo || !rhi || !is || !group || !todo || !low || !top)
+        goto done;
+    for (i = 0; i < n; i++)
+        is[i] = EMPTY, low[i] = GROUND_Y, rlo[i] = 1e9f, rhi[i] = -1e9f;
+    for (i = 0; i < t->ncell; i++) {
+        const cell *c = &t->c[i];
+        int road, g = (c->cz - t->gz0) * w + c->cx - t->gx0;
+        if (!rd16(c->mesh))
+            continue;
+        is[g] = (char)(seed(c, &low[g], &road) ? SEED : 0);
+        is[g] |= road ? PAVED : 0;
+        road_heights(c, &rlo[g], &rhi[g]);
+    }
+    for (i = 0; i < n; i++) {                            /* the villages */
+        int head = 0, tail = 0, beside = 0;
+        if (!(is[i] & SEED) || group[i])
+            continue;
+        todo[tail++] = i, group[i] = i + 1;
+        while (head < tail) {
+            int g = todo[head++];
+            beside |= !(is[g] & PAVED);
+            for (z = -1; z <= 1; z++)                    /* MARGIN: there is always a neighbour */
+                for (x = -1; x <= 1; x++) {
+                    int o = g + z * w + x;
+                    if (is[o] & SEED && !group[o] && fabsf(low[o] - low[i]) <= SAME)
+                        group[o] = i + 1, todo[tail++] = o;
+                    if (group[o] == i + 1 && fabsf(low[o] - low[i]) <= 16)
+                        low[o] = low[i];                 /* one floor: no hairline between cells that differ by half a unit */
+                }
+        }
+        if (tail >= VILLAGE && beside)
+            while (tail > 0)
+                is[todo[--tail]] |= FLAT;
+    }
+    for (i = 0, k = 0; i < n; i++)
+        if (is[i] & FLAT)
+            todo[k++] = i;
+    for (i = 0; i < k; i++)                              /* roads between and beside its houses */
+        for (z = -1; z <= 1; z++)
+            for (x = -1; x <= 1; x++) {
+                int o = todo[i] + z * w + x;
+                if (!(is[o] & (EMPTY | FLAT)) && fabsf(low[o] - low[todo[i]]) <= SAME) {
+                    is[o] |= FLAT;
+                    if (fabsf(low[o] - low[todo[i]]) <= 16)
+                        low[o] = low[todo[i]];
+                }
+            }
+    for (i = 0; i < t->ncell; i++) {                     /* what stands in one cell and reaches into an empty one */
+        const cell *c = &t->c[i];
+        int g = (c->cz - t->gz0) * w + c->cx - t->gx0;
+        if (!(is[g] & FLAT))
+            continue;
+        for (j = 0; j < (int)rd16(c->mesh); j++) {
+            const uint8_t *v = c->mesh + 24 + 12 * (size_t)j;
+            int cx = (int)floorf((rdf(v) + CELL / 2) / CELL), cz = (int)floorf((rdf(v + 8) + CELL / 2) / CELL), o;
+            if (rdf(v + 4) > low[g] + 64 || abs(cx) > 2 || abs(cz) > 2)
+                continue;
+            o = g + cz * w + cx;
+            if (is[o] == EMPTY)
+                is[o] = EMPTY | FLAT, low[o] = low[g];
+        }
+    }
+    if ((nleaf = leaves(t, &l)) < 0)
+        goto done;
+    for (i = 0; i < nleaf; i = j) {                      /* trees */
+        float y = (float)l[i].y * 16;
+        int g, near_road = 0;
+        for (j = i + 1; j < nleaf && !by_trunk(&l[i], &l[j]); j++)
+            ;
+        if (y < 200 || !is_tree(l + i, j - i))
+            continue;
+        g = ((int)floorf(((float)l[i].z * 16 + CELL / 2) / CELL) - t->gz0) * w + (int)floorf(((float)l[i].x * 16 + CELL / 2) / CELL) - t->gx0;
+        for (z = -1; z <= 1; z++)
+            for (x = -1; x <= 1; x++)
+                near_road |= y > rlo[g + z * w + x] - SAME && y < rhi[g + z * w + x] + SAME;
+        if (!near_road || (is[g] & FLAT && !(is[g] & TREE)))
+            continue;
+        y = is[g] & PAVED ? fminf(y, rlo[g]) : y;        /* never over the road */
+        low[g] = is[g] & TREE ? fminf(low[g], y) : y, is[g] |= FLAT | TREE;
+    }
+    for (i = 0; i < n; i++)                              /* between them, and between them and the road */
+        for (k = 0; k < 4 && is[i] & TREE; k++) {
+            int o = i + side4[k][1] * w + side4[k][0], m, with = 0;
+            if (is[o] & (FLAT | PAVED) || (!(is[o] & EMPTY) && low[o] >= 200))
+                continue;
+            for (m = 0; m < 4; m++) {
+                int q = o + side4[m][1] * w + side4[m][0];
+                with += is[q] & FLAT && !(is[q] & MORE) ? fabsf(low[q] - low[i]) <= SAME : low[i] > rlo[q] - SAME && low[i] < rhi[q] + SAME;
+            }
+            if (with >= 2)
+                low[o] = low[i], is[o] |= FLAT | MORE;
+        }
+    for (i = 0; i < n; i++)                              /* and below the road beside them, or a gap stays along its wall */
+        for (k = 0; k < 4 && is[i] & (TREE | MORE); k++) {
+            int o = i + side4[k][1] * w + side4[k][0];
+            if (is[o] & PAVED && !(is[o] & FLAT) && rlo[o] >= 200 && rhi[o] - rlo[o] < 700 && low[i] > rlo[o] - SAME && low[i] < rhi[o] + SAME)
+                low[o] = rlo[o], is[o] |= FLAT;
+        }
+    for (z = 0; z <= h; z++)                             /* corners of the slopes: up where they touch the flat only */
+        for (x = 0; x <= w; x++) {
+            float y = 1e9f;
+            for (k = 0; k < 4; k++) {
+                int a = x - at[k][0], b = z - at[k][1], g = b * w + a;
+                if (a < 0 || b < 0 || a >= w || b >= h)
+                    continue;
+                if (is[g] & FLAT)
+                    y = fminf(y, low[g] - 12);
+                else if (!(is[g] & EMPTY) && low[g] < 200)
+                    y = GROUND_Y;
+            }
+            top[z * (w + 1) + x] = y > 1e8f ? GROUND_Y : y;
+        }
+    if ((t->up = malloc(sizeof *t->up * 5 * (size_t)n)) == NULL)
+        goto done;
+    for (z = 0; z < h; z++)
+        for (x = 0; x < w; x++) {
+            int g = z * w + x, flat = is[g] & FLAT, raised = 0;
+            if (!flat && !(is[g] & EMPTY))
+                continue;
+            for (k = 0; k < 4; k++) {
+                int a = x + at[k][0], b = z + at[k][1];
+                p[k][0] = ((float)(t->gx0 + a) - 0.5f) * CELL, p[k][2] = ((float)(t->gz0 + b) - 0.5f) * CELL;
+                p[k][1] = flat ? low[g] - 12 : top[b * (w + 1) + a], raised |= p[k][1] > GROUND_Y + 1;
+            }
+            if (!raised)
+                continue;
+            put_quad(t, p);
+            if (!flat)
+                continue;
+            for (k = 0; k < 4; k++) {                    /* walls down to what is beside it */
+                int o = g + side4[k][1] * w + side4[k][0], m = (k + 1) & 3, c0 = (z + at[k][1]) * (w + 1) + x + at[k][0], c1 = (z + at[m][1]) * (w + 1) + x + at[m][0];
+                float q[4][3], y0 = is[o] & FLAT ? low[o] - 12 : is[o] & EMPTY ? top[c0] : GROUND_Y, y1 = is[o] & FLAT ? low[o] - 12 : is[o] & EMPTY ? top[c1] : GROUND_Y;
+                if (y0 >= p[k][1] - 1 && y1 >= p[k][1] - 1)
+                    continue;
+                memcpy(q[0], p[k], 12), memcpy(q[1], p[k], 12), memcpy(q[2], p[m], 12), memcpy(q[3], p[m], 12);
+                q[1][1] = fminf(y0, p[k][1]), q[2][1] = fminf(y1, p[k][1]);
+                put_quad(t, (const float (*)[3])q);
+            }
+        }
+    ok = 1;
+done:
+    free(is), free(group), free(todo), free(low), free(top), free(rlo), free(rhi), free(l);
+    return ok;
+}
+
 static float side(float px, float pz, float qx, float qz, float x, float z) { return (qx - px) * (z - pz) - (qz - pz) * (x - px); }
 
 /* A see-through face (colour-keyed, not road) that hangs across the road at the height of the cars: the lower part of an
@@ -293,7 +593,7 @@ static int face_point(const source *t, const cell *c, const uint8_t *f)  /* its 
     return d2 < (float)REACH * REACH && !curtain(t, c, f, a) ? a : -1;
 }
 
-static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->tunnel), free(t->paved), free(t->idl), memset(t, 0, sizeof *t); }
+static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->up), free(t->tunnel), free(t->paved), free(t->idl), memset(t, 0, sizeof *t); }
 
 static int read_track(int s, int second, source *t)      /* 0 = not there or broken */
 {
@@ -356,6 +656,11 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
         t->gx0 -= MARGIN, t->gz0 -= MARGIN, t->gw = gx1 + MARGIN - t->gx0 + 1, t->gh = gz1 + MARGIN - t->gz0 + 1;
     }
     t->nv += (t->gw + 1) * (t->gh + 1), t->nf += t->gw * t->gh;
+    if (g_plateau) {
+        if (!highland(t))
+            goto bad;
+        t->nv += 4 * t->nup, t->nf += t->nup;
+    }
     if (t->nv > MAXV || t->nf > MAXV || (t->tile = malloc(sizeof *t->tile * (size_t)(t->gw * t->gh))) == NULL ||
         (t->order = malloc(sizeof *t->order * (size_t)(t->gw * t->gh))) == NULL)
         goto bad;
@@ -603,7 +908,7 @@ static uint8_t *level(int s, int second, int back, size_t *size)
     int nr = 0, i, j, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL, nnear = 0;
     near_face *nfc = NULL;
     float *xyz = NULL;
-    unsigned v0 = 0, grid;
+    unsigned v0 = 0, grid, plat;
     *size = 0;
     if (!read_track(s, second, &t))
         return NULL;
@@ -638,6 +943,14 @@ static uint8_t *level(int s, int second, int back, size_t *size)
             float *x = xyz + 3 * (size_t)v0;
             x[0] = ((float)(t.gx0 + i) * CELL - CELL / 2) * SCALE, x[1] = GROUND_Y * SCALE, x[2] = ((float)(t.gz0 + k) * CELL - CELL / 2) * SCALE;
             key[v0] = along(r, nr, nearest(&t, 0, t.nroad - 1, x[0] / SCALE, x[1] / SCALE, x[2] / SCALE, NULL), back, x, 2);
+        }
+    plat = v0;
+    for (i = 0; i < t.nup; i++)                          /* the plateaus' land */
+        for (k = 0; k < 4; k++, v0++) {
+            float *x = xyz + 3 * (size_t)v0;
+            for (j = 0; j < 3; j++)
+                x[j] = t.up[i].p[k][j] * SCALE;
+            key[v0] = along(r, nr, nearest(&t, 0, t.nroad - 1, t.up[i].p[k][0], t.up[i].p[k][1], t.up[i].p[k][2], NULL), back, x, 2);
         }
     /* The engine gives every vertex its road point by walking from the last vertex's (at most 128 points, 0x4169d0):
      * they are written in the order of their nearest point, so that the walk always arrives. */
@@ -675,6 +988,19 @@ static uint8_t *level(int s, int second, int back, size_t *size)
     for (k = 0; k < t.gw * t.gh; k++)
         if (t.tile[t.order[k]] < 0)
             o = land(o, &t, t.order[k], map, grid), nf++;
+    for (i = 0; i < t.nup; i++, nf++) {                  /* far as well: drawn always, no car stands on them */
+        const quad *q = &t.up[i];
+        const int wall = fabsf(q->n[1]) < 0.1f, along_x = fabsf(q->n[2]) > 0.5f;
+        unsigned v[4];
+        int u[4], w[4], fit = TILES;                     /* 16 bits hold eight repeats */
+        if (wall)
+            fit = (int)(TILES / ceilf(fmaxf(1, fmaxf(q->p[0][1] - q->p[1][1], q->p[3][1] - q->p[2][1]) / CELL)));
+        for (k = 0; k < 4; k++) {                        /* the land's picture goes on; on a wall by its height */
+            float a = (wall && !along_x ? q->p[k][2] - q->p[0][2] : q->p[k][0] - q->p[0][0]) / CELL, b = (wall ? q->p[k][1] - q->p[0][1] : q->p[k][2] - q->p[0][2]) / CELL;
+            v[k] = (unsigned)map[plat + 4 * (unsigned)i + (unsigned)k], u[k] = (int)(fabsf(a) * TILES * 4096) - 8, w[k] = (int)(fabsf(b) * (float)fit * 4096) - 8;
+        }
+        o = face(o, 0x20, GROUND_TEX, 0xffff, 204, q->n, 4, v, u, w);
+    }
     if (nf != t.nf)
         goto done;
     for (i = 0; i < nr; i++) {                           /* draw ranges: the groups of the N1 points around */
@@ -901,7 +1227,7 @@ uint8_t *n1_file(const char *path, size_t *size)
     int s = scenario_of(path, &rest), second, back;
     size_t n = strlen(g_scen[s < 0 ? 0 : s].dir);
     *size = 0;
-    if (!_strnicmp(path, "N1\\sounds\\", 10))          /* N1's sounds, for its weapons */
+    if (plain_file(path))
         return n1_load(path + 3, size);
     if (s < 0 || !n1_dir()[0])
         return NULL;
@@ -955,6 +1281,26 @@ uint8_t *n1_file(const char *path, size_t *size)
 }
 
 static int has_pack(void);
+
+int n1_title(const char *level, int night, char out[64])
+{
+    static const char *const day[SCENS] = {"EGYPT", "MAYA", "ARCTIC", "CHICAGO", "CACTUS", "CHINA", "greece", "future", "schott", "swiss", "moskau", "malta", "BONUS"};
+    int s;
+    out[0] = 0;
+    if ((*level | 32) != 'n' && (*level | 32) != 'r')
+        return 0;
+    for (s = 0; s < SCENS; s++) {
+        size_t n = strlen(g_scen[s].dir);
+        if (_strnicmp(level + 1, g_scen[s].dir + 1, n - 1) || (level[n] != '1' && level[n] != '2'))
+            continue;
+        if (!g_scen[s].rda[1])
+            snprintf(out, 64, "N1\\P\\%s%s.TGA", day[s], night ? "N" : "");
+        else
+            snprintf(out, 64, "N1\\P\\%.*s%c%s.TGA", night && s == 3 ? 6 : 8, day[s], level[n], night ? "N" : "");
+        return 1;
+    }
+    return 0;
+}
 
 int n1_picture(int i, char path[80], char src[80], int *text)
 {

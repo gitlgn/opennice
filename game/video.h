@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * opennice - plays the original's clips: AVI files with Cinepak pictures and plain PCM sound, one at a time. */
+ * opennice - plays the original's clips: AVI files with Cinepak pictures and plain PCM sound, one at a time; also the
+ * FLI animations of N.I.C.E. 1 and a still picture (.TGA), shown for some seconds. */
 #ifndef N2_VIDEO_H
 #define N2_VIDEO_H
 

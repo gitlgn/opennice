@@ -70,7 +70,8 @@ Controls
 Menus: arrow keys, Enter = go on, Esc = back; gamepad and mouse work as well.
 Keys and gamepad in the race: Settings > Controls (free to assign).
 Gamepad: Xbox controllers and others that work as one (XInput). Steering wheels, joysticks and
-PlayStation controllers are not supported directly.
+PlayStation controllers are not supported directly. With several connected the one used last
+drives; Settings > Controls can fix one.
 In the race as in the original: F1 camera, F2 map, F3 mirror, F4 names, F7 curve arrows,
 F8 displays, F12 set-up (training), Esc pause.
 F6 in the race puts a mark into the log when something looks odd to you.

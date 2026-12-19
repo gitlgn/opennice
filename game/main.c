@@ -42,6 +42,7 @@
 #include "keymap.h"
 #include "music.h"
 #include "n1track.h"
+#include "n1car.h"
 #include "version.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -2291,7 +2292,9 @@ static void leave_replay(void)
 
 static int show_track(const char *track, const char *level)
 {
-    if (g_level && !_stricmp(track, g_now_track) && !_stricmp(level, g_now_level))
+    int i;
+    static int land;                                     /* as it was loaded */
+    if (g_level && !_stricmp(track, g_now_track) && !_stricmp(level, g_now_level) && land == g_set.n1land)
         return 1;
     draw_mesh_free(g_ground), draw_mesh_free(g_things), draw_mesh_free(g_sky);
     g_ground = g_things = g_sky = NULL;
@@ -2299,8 +2302,11 @@ static int show_track(const char *track, const char *level)
     n2d_level_free(g_level);
     g_level = NULL;
     snprintf(g_now_track, sizeof g_now_track, "%s", track), snprintf(g_now_level, sizeof g_now_level, "%s", level);
-    if (load_track(track, level) && g_level->nroad > 0) {
-        int i, k, n = g_level->nroad;
+    n1_set_plateau(land = g_set.n1land);                 /* for the picture only: the race reads the track as it is (LAN) */
+    i = load_track(track, level);
+    n1_set_plateau(0);
+    if (i && g_level->nroad > 0) {
+        int k, n = g_level->nroad;
         double way = 0;
         for (i = 0; i < n; i++) {
             double d = 0;
@@ -3505,6 +3511,25 @@ static int clip_first(int what)                          /* 1 = wait */
     return g_films > 0;
 }
 
+/* N.I.C.E. 1's title picture: of the track, or of its car on another track; 1 = wait for it */
+static int title_first(int what)
+{
+    char path[64] = "";
+    int i;
+    if (g_now || !g_set.n1titles || g_lan.phase != LAN_OFF || !n1_dir()[0])
+        return 0;
+    if (!n1_title(g_levels[g_set.track].level, !g_set.random && (g_set.weather == NIGHT || g_set.weather == RAINY_NIGHT), path))
+        for (i = 0; i < n1_cars(); i++)
+            if (!_stricmp(n1_car(i), g_cars[g_set.car].dir))
+                snprintf(path, sizeof path, "N1\\Div\\LOADING%d.TGA", i + 1);
+    if (!path[0])
+        return 0;
+    film(path);
+    if (g_films)
+        g_then = what;
+    return g_films > 0;
+}
+
 static void act(int what)                                /* what a menu entry asks for */
 {
     if (what != MENU_NOTHING && what != MENU_TRACK && what != MENU_LOOK && what != MENU_PICTURE && what != MENU_SOUND && g_stale)
@@ -3546,8 +3571,14 @@ static void act(int what)                                /* what a menu entry as
             menu_scene();
         break;
     case MENU_RESUME: g_menu = 0; break;
-    case MENU_RACE: g_event = 0, start_race(); break;
-    case MENU_TRIAL: g_event = 1 + g_set.goal, start_race(); break;
+    case MENU_RACE:
+        if (!title_first(what))
+            g_event = 0, start_race();
+        break;
+    case MENU_TRIAL:
+        if (!title_first(what))
+            g_event = 1 + g_set.goal, start_race();
+        break;
     case MENU_START:
         if (g_lan.phase >= LAN_LOBBY)
             act(MENU_LEAVE);
@@ -3723,6 +3754,7 @@ static void key_menu(WPARAM k)
         }
 }
 
+int g_pads, g_pad_now = -1;
 static void shake(int on)                                /* the motors; off whenever nobody drives */
 {
     typedef DWORD (WINAPI *set_state)(DWORD, XINPUT_VIBRATION *);
@@ -3746,39 +3778,74 @@ static void shake(int on)                                /* the motors; off when
         (i ? &now.wRightMotorSpeed : &now.wLeftMotorSpeed)[0] = (WORD)(s * 64) * 1023;
     }
     if (set && (now.wLeftMotorSpeed != last.wLeftMotorSpeed || now.wRightMotorSpeed != last.wRightMotorSpeed))
-        set(0, &now), last = now;
+        set((DWORD)(g_pad_now < 0 ? 0 : g_pad_now), &now), last = now;
+}
+
+/* Which controller drives: the one chosen, or the one on which something was pressed last. Asking for one that is not
+ * there is slow, so the missing ones are asked in turn, one each half second. */
+typedef DWORD (WINAPI *pad_read)(DWORD, XINPUT_STATE *);
+static int pad_used(const XINPUT_GAMEPAD *a)
+{
+    return a->wButtons || a->bLeftTrigger > 100 || a->bRightTrigger > 100 || abs(a->sThumbLX) > 16000 || abs(a->sThumbLY) > 16000;
+}
+static int pad_pick(pad_read get, double dt, XINPUT_STATE *s)    /* 0 = none */
+{
+    static double wait;
+    static int turn, first = 1;
+    XINPUT_STATE all[4];
+    int i, look = -1, want = g_set.controller - 1, pads = g_pads, before = g_pad_now, now;
+    if ((wait -= dt) <= 0)
+        wait = 0.5, look = turn = (turn + 1) & 3;
+    for (i = 0; i < 4; i++)
+        if (pads >> i & 1 || i == look || first) {
+            int ok = get((DWORD)i, &all[i]) == ERROR_SUCCESS;
+            if (ok != (pads >> i & 1))
+                log_line("controller %d %s", i + 1, ok ? "found" : "gone");
+            g_pads = ok ? g_pads | 1 << i : g_pads & ~(1 << i);
+        }
+    first = 0;
+    now = g_pad_now >= 0 && g_pads >> g_pad_now & 1 ? g_pad_now : -1;
+    if (want >= 0)
+        now = g_pads >> want & 1 ? want : -1;
+    else if (now < 0 || !pad_used(&all[now].Gamepad))    /* held buttons keep it */
+        for (i = 3; i >= 0; i--)
+            if (g_pads >> i & 1 && (now < 0 || pad_used(&all[i].Gamepad)))
+                now = i;
+    if (now != g_pad_now) {
+        shake(0);                                        /* the one before must not go on shaking */
+        g_pad_now = now;
+        if (now >= 0)
+            log_line("controller %d drives", now + 1);
+    }
+    if (g_pads != pads || now != before)
+        menu_pads();
+    if (now >= 0)
+        *s = all[now];
+    return now >= 0;
 }
 
 static void gamepad(HWND h, double dt)                   /* cross or left stick, A, B, Start */
 {
-    typedef DWORD (WINAPI *get_state)(DWORD, XINPUT_STATE *);
-    static get_state get;
-    static int tried, there, held = -1, was;
-    static double wait, look_again;
+    static pad_read get;
+    static int tried, held = -1, was;
+    static double wait;
     XINPUT_STATE s;
     int now = -1, b, fresh;
     if (!tried++) {
         HMODULE m = LoadLibraryA("xinput1_4.dll");
-        get = m ? (get_state)(void *)GetProcAddress(m, "XInputGetState") : NULL;
+        get = m ? (pad_read)(void *)GetProcAddress(m, "XInputGetState") : NULL;
     }
     static XINPUT_GAMEPAD last;
     memset(&g_pad, 0, sizeof g_pad), g_pad_turn = 0;
     g_pulse -= dt;
-    if (!get || GetForegroundWindow() != h || (look_again -= dt) > 0) {
+    if (!get || GetForegroundWindow() != h) {
         shake(0);
         return;
     }
-    if (get(0, &s) != ERROR_SUCCESS) {
-        shake(0);
-        if (there)
-            log_line("gamepad gone");
-        there = 0;
-        look_again = 2, held = -1;                       /* asking for a missing pad is slow */
+    if (!pad_pick(get, dt, &s)) {
+        held = -1;
         return;
     }
-    if (!there)
-        log_line("gamepad found");
-    there = 1;
     shake(1);
     b = s.Gamepad.wButtons, fresh = b & ~was, was = b;
     if (g_menu && menu_catching() == 2) {                /* the first input pressed now and not before */
@@ -4310,6 +4377,15 @@ static void take_over(const char *ini)
     }
 }
 
+/* A program with a window brings no console. Started from one it writes there; a file or pipe the caller gives works by itself. */
+static void console(void)
+{
+    HANDLE o = GetStdHandle(STD_OUTPUT_HANDLE);
+    if ((o && o != INVALID_HANDLE_VALUE && GetFileType(o) != FILE_TYPE_UNKNOWN) || !AttachConsole(ATTACH_PARENT_PROCESS))
+        return;
+    freopen("CONOUT$", "w", stdout), freopen("CONOUT$", "w", stderr);
+}
+
 int main(int argc, char **argv)
 {
     struct _stat64 before;                               /* when the settings were written last */
@@ -4320,6 +4396,7 @@ int main(int argc, char **argv)
     int i, aa = 4, fixed = 0, bench = 0, lead = 0, paint = 0, first = 1, direct = 0, race = 0, arcade = 0;
     draw_view view;
     HWND h = NULL;
+    console();
     if (argc > 1 && !strcmp(argv[1], "--help")) {
         printf("usage: opennice [<game dir>] [--track T --level L [--car CODE --paint N] | --replay file.rpy] [--size WxH]\n"
                "       [--scale S] [--aa N] [--frame N] [--view 0..3] [--weather W] [--cam x,y,z,r0..r8,fov] [--shot f.tga]\n"

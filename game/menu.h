@@ -38,9 +38,14 @@ typedef struct {
     int paid_repair;                                     /* own: the repair after a race is paid, and only when the money is enough (0 = as the original, career.c after_race) */
     int vol;                                             /* own: light of the sun in the air as beams through openings (0 = as before) */
     int n1plain;                                         /* own: N.I.C.E. 1's tracks without the help over jumps and through loops (0 = with it) */
+    int n1land;                                          /* own: land up on the plateaus of N.I.C.E. 1's TRACK PACK (0 = as N1) */
+    int controller;                                      /* own: which controller drives: 0 the one used last, 1 to 4 that one only */
     int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
+    int n1titles;                                        /* own: N.I.C.E. 1's title picture before a race on its tracks or in its cars */
 } menu_settings;
 extern menu_settings g_set;
+void menu_pads(void);                                    /* they have changed: show it */
+extern int g_pads, g_pad_now;                            /* controllers that are there (a bit each), the one that drives (-1 = none); main.c */
 
 typedef struct { char dir[24], level[24], title[64]; } menu_level;
 typedef struct { char dir[32], title[48]; int paints, klass; char old_title[48]; int old_paints, demo; } menu_car;    /* old: in the demo; demo: only there */

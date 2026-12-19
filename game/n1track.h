@@ -4,6 +4,7 @@
  * nothing of them is stored or shipped. Formats: docs/formats.md, "N.I.C.E. 1". */
 #pragma once
 #include "data.h"
+void n1_set_plateau(int on);                             /* 1: land also up on the TRACK PACK's plateaus (own, a look; never for the engine) */
 void n1_set_dir(const char *dir);                        /* "" = look for the game of GOG.com */
 int n1_chosen(void);                                     /* the folder was set (settings file, menu, --set), not found */
 int n1_is_folder(const char *dir);                       /* a folder of N.I.C.E. 1 with its tracks */
@@ -12,6 +13,8 @@ int n1_is_track(const char *path);                       /* a path below one of 
 uint8_t *n1_file(const char *path, size_t *size);        /* NULL = not there */
 enum { N1_LEVELS = 25 };                                 /* 12 of the game, 13 of the TRACK PACK (German ALL IN ONE only) */
 int n1_level(int i, char dir[24], char level[24], char title[64]);       /* i = 0..N1_LEVELS-1, for the menus; 0 = not there */
+/* N1's title picture of a level (N1Egypt1, R1Egypt2 ...), by day or night, as a path for n2d_load; 0 = not a track of N1 */
+int n1_title(const char *level, int night, char out[64]);
 /* A flat object of N1 (Objects\<name>.TBO, its picture on TXPAGES\sprites.tga) as triangles: per corner x, y, z in N2
  * units, u, v of the page (0..1); count of triangles, 0 = none */
 int n1_object(const char *name, float *out, int max_tris);

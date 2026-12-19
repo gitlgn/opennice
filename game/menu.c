@@ -28,7 +28,7 @@
 #include "n1track.h"
 #include "n1car.h"
 
-menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1};
+menu_settings g_set = {0, 0, 0, 0, 3, 3, 80, 1, 0, 0, 4, 2, 1, 0, 50, 0, 0, 80, 100, 100, 0, 50, 1, 1, 1, 1, 1, 1, 1, 1, 1, 80, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 180, 100, 0, 15, 1, 0, 0, 3, 1, 1, 0, 0, 0, 0, 1, 0, 1, 1, 2, 1, 1, {0, 0}, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, {0}, 0, 1, 0, 1, 0, 0, 1};
 int g_event, g_hunt, g_death;
 char g_home[260];
 float g_lap_km;
@@ -62,7 +62,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
-    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
+    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"nice1ground", &g_set.n1land, 0, 1}, {"nice1titles", &g_set.n1titles, 0, 1}, {"controller", &g_set.controller, 0, 4}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
@@ -1785,11 +1785,12 @@ static int g_film_group;
 static void film_rows(void)                              /* all clips of the game, also those that nothing calls */
 {
     const film_info *f;
-    int i, n = film_list(&f), left = 0;
+    int i, n = film_list(&f), left = 0, most = n && f[n - 1].group >= FILM_GROUPS - 3 ? FILM_GROUPS - 1 : FILM_GROUPS - 4;       /* N.I.C.E. 1 there? */
+    g_film_group = g_film_group > most ? most : g_film_group;
     snprintf(value(T("Eddi speaks up", "Eddi meldet sich"), &g_set.eddi, 0, 2, 1, MENU_LIST, T("Clips that come by themselves; any key ends them", "Filme, die von selbst kommen; jede Taste beendet sie"))->shown, 64, "%s",
              g_set.eddi > 1 ? T("everywhere", "\xfc" "berall") : g_set.eddi ? T("in the career", "in der Karriere") : T("never", "nie"));
     go(T("A tip from Eddi", "Ein Tipp von Eddi"), DO_TIP, g_film_tip[0] ? g_film_tip : T("What one should know", "Was man wissen sollte"));
-    snprintf(value(T("Clips", "Filme"), &g_film_group, 0, FILM_GROUPS - 1, 1, MENU_LIST, "")->shown, 64, "%s", film_group(g_film_group));
+    snprintf(value(T("Clips", "Filme"), &g_film_group, 0, most, 1, MENU_LIST, "")->shown, 64, "%s", film_group(g_film_group));
     for (i = 0; i < n; i++)
         if (f[i].group == g_film_group && left < 200)
             go(f[i].title, DO_FILM, strlen(f[i].text) > 52 ? f[i].text : ""), g_row[g_nrow - 1].min = i, left++;
@@ -1801,6 +1802,7 @@ static void film_rows(void)                              /* all clips of the gam
 static int g_catch, g_catch_what;                        /* waiting for a key (1) or a gamepad input (2) for this action */
 static char g_catch_help[160];
 static void build(void);
+void menu_pads(void) { if (g_screen == SCREEN_KEYS) build(); }
 static void noise(const char *name);
 static void bind_rows(int pad)
 {
@@ -2037,6 +2039,8 @@ static void build(void)
         snprintf(value(T("N.I.C.E. 1 jumps and loops", "N.I.C.E. 1: Spr\xfcnge und Loopings"), &g_set.n1plain, 0, 1, 1, 0,
                        T("Help keeps the cars on course over gaps and through loops", "Hilfe h\xe4lt die Autos \xfc" "ber L\xfc" "cken und in Loopings auf Kurs"))->shown,
                  64, "%s", g_set.n1plain ? T("plain N.I.C.E. 2 physics", "reine N.I.C.E.-2-Physik") : T("with help", "mit Hilfe"));
+        onoff(T("N.I.C.E. 1 title pictures", "N.I.C.E. 1: Titelbilder"), &g_set.n1titles, 0, T("Before a race on its tracks or in its cars", "Vor einem Rennen auf seinen Strecken oder in seinen Autos"));
+        onoff(T("N.I.C.E. 1 raised ground", "N.I.C.E. 1: Boden in der H\xf6he"), &g_set.n1land, 0, T("Villages and trees of the Track Pack stand on ground instead of hanging in the air", "D\xf6rfer und B\xe4ume des Track Packs stehen auf Boden, statt in der Luft zu h\xe4ngen"));
         go(T("Set-up", "Abstimmung"), SCREEN_TUNE, T("Springs, gears and tyres of your car", "Fahrwerk, Getriebe und Reifen deines Autos"));
         go(T("Back", "Zur\xfc" "ck"), GO_BACK, "");
         break;
@@ -2173,6 +2177,15 @@ static void build(void)
         break;
     case SCREEN_KEYS:
         snprintf(value(T("Gears", "Schaltung"), &g_set.manual, 0, 1, 1, 0, T("From the next race on", "Ab dem n\xe4" "chsten Rennen"))->shown, 64, "%s", g_set.manual ? T("manual", "manuell") : T("automatic", "Automatik"));
+        {
+            row *r = value(T("Controller", "Controller"), &g_set.controller, 0, 4, 1, MENU_RUMBLE, T("Automatic: the one used last; the one chosen shakes briefly", "Automatisch: der zuletzt benutzte; der gew\xe4hlte vibriert kurz"));
+            if (g_set.controller)
+                snprintf(r->shown, 64, g_pads >> (g_set.controller - 1) & 1 ? "%d" : T("%d, not connected", "%d, nicht verbunden"), g_set.controller);
+            else if (g_pad_now >= 0)
+                snprintf(r->shown, 64, T("automatic (%d)", "automatisch (%d)"), g_pad_now + 1);
+            else
+                snprintf(r->shown, 64, "%s", T("automatic, none connected", "automatisch, keiner verbunden"));
+        }
         snprintf(value(T("Gamepad shakes", "Gamepad-Vibration"), &g_set.rumble, 0, 100, 10, MENU_RUMBLE, T("Blows, rough ground and sliding, as strong as they are", "St\xf6\xdf" "e, holpriger Boden und Rutschen, je st\xe4rker, desto mehr"))->shown,
                  64, g_set.rumble ? "%d %%" : T("off", "aus"), g_set.rumble);
         onoff(T("Reverse with the brake", "R\xfc" "ckw\xe4rts per Bremse"), &g_set.brakeback, 0, T("Off: the reverse gear is put in by hand; from the next race on", "Aus: Der R\xfc" "ckw\xe4rtsgang wird von Hand eingelegt; ab dem n\xe4" "chsten Rennen"));
@@ -3250,9 +3263,9 @@ int menu_init(const char *dir)
 void menu_film(int w, int h, int tex, float u, float v, int fw, int fh)       /* a clip over everything */
 {
     static const float full[4] = {1, 1, 1, 1};
-    float uv[4] = {0.5f / 512, 0.5f / 512, u - 0.5f / 512, v - 0.5f / 512}, size = fh >= 240 ? 2.6f : 2.9f, x, y;
+    float uv[4] = {0.5f / 512, 0.5f / 512, u - 0.5f / 512, v - 0.5f / 512}, size = fh >= 480 ? 660.0f / fh : fh >= 240 ? 2.6f : 2.9f, x, y;
     measure(w, h);
-    box(0, 0, g_wide, 720, -1, 0, 0, 0.02f, 0.82f);
+    box(0, 0, g_wide, 720, -1, 0, 0, 0.02f, fh >= 480 ? 1 : 0.82f);
     if (tex < 0)
         return;
     x = (g_wide - fw * size) / 2, y = (690 - fh * size) / 2;

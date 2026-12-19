@@ -15,7 +15,7 @@ void eddi_track(const char *level);                      /* about the country, o
 void eddi_idle(double seconds);                          /* nobody has touched anything in the menus for so long */
 void eddi_tip(void);
 /* the player of all clips */
-enum { FILM_GROUPS = 8 };
+enum { FILM_GROUPS = 11 /* the last three: N.I.C.E. 1 */ };
 typedef struct { char path[64], title[56], text[200]; int group; } film_info;
 int  film_list(const film_info **out);                   /* of all groups, sorted */
 const char *film_group(int group);

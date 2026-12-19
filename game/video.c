@@ -4,7 +4,8 @@
  * AVI: RIFF of chunks; "hdrl" describes the streams, "movi" holds the pictures (nndc) and the sound (nnwb) in order.
  * Cinepak: a picture is cut into strips, a strip has two code books (V1, V4) of 2 x 2 blocks (four brightnesses and two
  * colour values); each 4 x 4 block is one V1 entry at double size or four V4 entries. Changes since the last picture
- * are sent for the books and for the blocks. */
+ * are sent for the books and for the blocks.
+ * FLI (N.I.C.E. 1's shop): 256 colours; a picture is a list of pieces: colours, whole lines in runs, changed lines in runs. */
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,12 +26,14 @@ typedef struct {
     int *len, frames, shown, w, h, rate, channels, bits, video, audio;
     size_t npcm;
     double fps, time;
-    uint8_t *rgba;                                       /* SIZE x SIZE */
+    uint8_t *rgba;                                       /* SIZE x SIZE; a still picture: w x h */
+    uint8_t *index, colour[768];                         /* FLI: the picture in colour numbers */
+    int still;
     books *book;
 } clip;
 
 static clip g_clip;
-static int g_tex = -1;
+static int g_tex = -1, g_still = -1;
 
 static uint32_t u32(const uint8_t *b) { return b[0] | b[1] << 8 | b[2] << 16 | (uint32_t)b[3] << 24; }
 static int be16(const uint8_t *b) { return b[0] << 8 | b[1]; }
@@ -133,6 +136,107 @@ static int decode(clip *c, const uint8_t *p, int len)    /* 0 = damaged, what co
     return good;
 }
 
+/* ---- FLI ---- */
+static int fli_colours(clip *c, const uint8_t *p, const uint8_t *end)    /* 6 bits each */
+{
+    int n, at = 0, i;
+    if (end - p < 2)
+        return 0;
+    for (n = p[0] | p[1] << 8, p += 2; n > 0; n--) {
+        int count;
+        if (end - p < 2)
+            return 0;
+        at += p[0], count = p[1] ? p[1] : 256, p += 2;
+        if (end - p < 3 * count || at + count > 256)
+            return 0;
+        for (i = 0; i < 3 * count; i++)
+            c->colour[3 * at + i] = (uint8_t)((p[i] & 63) * 255 / 63);
+        at += count, p += 3 * count;
+    }
+    return 1;
+}
+
+static int fli_lines(clip *c, const uint8_t *p, const uint8_t *end, int whole)
+{
+    int y = 0, rows = c->h;
+    if (!whole) {
+        if (end - p < 4)
+            return 0;
+        y = p[0] | p[1] << 8, rows = p[2] | p[3] << 8, p += 4;
+    }
+    for (; rows > 0; rows--, y++) {
+        int x = 0, n;
+        uint8_t *to = c->index + y * c->w;
+        if (end - p < 1 || y >= c->h)
+            return 0;
+        for (n = *p++; whole ? x < c->w : n > 0; n--) {
+            int k, run;
+            if (end - p < 2)
+                return 0;
+            if (!whole)
+                x += *p++;
+            k = (int8_t)*p++;
+            run = whole ? k > 0 : k < 0, k = k < 0 ? -k : k;
+            if (k == 0 && whole)
+                return 0;
+            if (x + k > c->w || end - p < (run ? (k > 0) : k))
+                return 0;
+            if (run)
+                memset(to + x, *p++, (size_t)k);
+            else
+                memcpy(to + x, p, (size_t)k), p += k;
+            x += k;
+        }
+    }
+    return 1;
+}
+
+static int fli_decode(clip *c, const uint8_t *p, int len)
+{
+    const uint8_t *end = p + len;
+    int i, x, y, good = 1;
+    while (end - p >= 6) {
+        uint32_t n = u32(p);
+        const uint8_t *to = n < 6 || n > (size_t)(end - p) ? end : p + n;
+        int kind = p[4] | p[5] << 8;
+        if (n < 6)
+            return 0;
+        if (kind == 11)
+            good &= fli_colours(c, p + 6, to);
+        else if (kind == 12 || kind == 15)
+            good &= fli_lines(c, p + 6, to, kind == 15);
+        else
+            good = 0;                                    /* N1's files have no other */
+        p = to;
+    }
+    for (y = 0; y < c->h; y++)
+        for (x = 0; x < c->w; x++)
+            for (i = 0; i < 3; i++)
+                c->rgba[4 * (y * SIZE + x) + i] = c->colour[3 * c->index[y * c->w + x] + i];
+    return good;
+}
+
+static int fli_walk(clip *c, const uint8_t *b, size_t size, int fill)
+{
+    size_t o = 128;
+    int n = 0, all = b[6] | b[7] << 8;                   /* one more follows: the way back to the first */
+    c->w = b[8] | b[9] << 8, c->h = b[10] | b[11] << 8, c->fps = 15;
+    while (n < all && o + 16 <= size) {
+        uint32_t len = u32(b + o);
+        if (len < 16 || len > size - o)
+            break;
+        if (b[o + 4] == 0xfa && b[o + 5] == 0xf1) {
+            if (fill)
+                c->at[n] = b + o + 16, c->len[n] = (int)len - 16;
+            n++;
+        }
+        o += len;
+    }
+    return n;
+}
+
+static int show(clip *c, int i) { return c->index ? fli_decode(c, c->at[i], c->len[i]) : decode(c, c->at[i], c->len[i]); }
+
 /* ---- AVI ---- */
 static int walk(clip *c, const uint8_t *p, const uint8_t *end, int fill)
 {
@@ -182,7 +286,7 @@ static int walk(clip *c, const uint8_t *p, const uint8_t *end, int fill)
 
 static void drop(clip *c)
 {
-    free(c->file), free(c->pcm), free((void *)c->at), free(c->len), free(c->rgba), free(c->book);
+    free(c->file), free(c->pcm), free((void *)c->at), free(c->len), free(c->rgba), free(c->index), free(c->book);
     memset(c, 0, sizeof *c);
 }
 
@@ -194,13 +298,34 @@ static int load(clip *c, const char *path)
     c->video = c->audio = c->shown = -1;
     if ((c->file = n2d_load(path, &size)) == NULL)
         return 0;
+    if (strlen(path) > 4 && !_stricmp(path + strlen(path) - 4, ".TGA")) {
+        n2d_image im;
+        if (!n2d_tga(c->file, size, &im)) {
+            drop(c);
+            return 0;
+        }
+        c->rgba = im.rgba, c->w = im.w, c->h = im.h, c->frames = c->still = 1, c->fps = 1 / 3.0;
+        for (i = 0; i < c->w * c->h; i++)
+            c->rgba[4 * i + 3] = 255;
+        return 1;
+    }
     if (size > 12 && !memcmp(c->file, "RIFF", 4))
         c->frames = walk(c, c->file, c->file + size, 0);
+    else if (size > 128 && c->file[4] == 0x11 && c->file[5] == 0xaf) {
+        c->frames = fli_walk(c, c->file, size, 0);
+        if (c->w > 0 && c->h > 0 && c->w <= SIZE && c->h <= SIZE)
+            c->index = calloc((size_t)c->w * (size_t)c->h, 1);
+        if (!c->index)
+            c->frames = 0;
+    }
     if (c->frames > 0 && c->w > 0 && c->h > 0 && c->w <= SIZE && c->h <= SIZE) {
         c->at = malloc(sizeof *c->at * (size_t)c->frames), c->len = malloc(sizeof *c->len * (size_t)c->frames);
         c->pcm = malloc(c->npcm + 1), c->rgba = calloc(SIZE * SIZE, 4), c->book = calloc(STRIPS, sizeof *c->book);
         if (c->at && c->len && c->pcm && c->rgba && c->book) {
-            walk(c, c->file, c->file + size, 1);
+            if (c->index)
+                fli_walk(c, c->file, size, 1);
+            else
+                walk(c, c->file, c->file + size, 1);
             for (i = 0; i < SIZE * SIZE; i++)
                 c->rgba[4 * i + 3] = 255;
             return 1;
@@ -233,10 +358,15 @@ int video_step(double dt)
     int due, fresh = 0;
     if (!c->frames)
         return 0;
+    if (c->still) {
+        if (c->shown < 0)                                /* sizes differ: a texture of its own each time; they are few */
+            g_still = draw_texture(c->rgba, c->w, c->h, 1), c->shown = 0;
+        return (c->time += dt) * c->fps < 1;
+    }
     due = (int)(c->time * c->fps);
     c->time += dt;
     while (c->shown < due && c->shown + 1 < c->frames)
-        c->shown++, decode(c, c->at[c->shown], c->len[c->shown]), fresh = 1;
+        c->shown++, show(c, c->shown), fresh = 1;
     if (fresh)
         g_tex = draw_texture_again(g_tex, c->rgba, SIZE, SIZE);
     return due < c->frames;
@@ -246,6 +376,10 @@ int video_picture(float *w, float *h)
 {
     if (!g_clip.frames || g_clip.shown < 0)
         return -1;
+    if (g_clip.still) {
+        *w = *h = 1;
+        return g_still;
+    }
     *w = (float)g_clip.w / SIZE, *h = (float)g_clip.h / SIZE;
     return g_tex;
 }
@@ -260,7 +394,7 @@ int video_check(const char *path, int *frames, int *bad)
         return 0;
     *frames = c.frames, *bad = 0;
     for (i = 0; i < c.frames; i++)
-        *bad += !decode(&c, c.at[i], c.len[i]);
+        *bad += !c.still && !show(&c, i);
     drop(&c);
     return 1;
 }

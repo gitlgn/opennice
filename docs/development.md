@@ -1,0 +1,61 @@
+# The parts of the project
+
+* `game/`: the program itself ([docs/renderer.md](renderer.md)).
+* `engine/`: physics, computer drivers, race rules and items in C.
+* `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; runs unattended test races, logs every physics step and
+  can replace original routines with those of `engine/`, or run both and log differences ([docs/hook.md](hook.md)).
+* `viewer/` and `tools/`: the earlier browser viewer and the Python tools the knowledge was gained with.
+
+## The tools
+
+* `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
+  (including the `!SSM` LZSS compression).
+* `tools/oif.py`: parses object and car meshes (`.OIF`).
+* `tools/lvl.py`: parses track geometry (`.LVL`), texture lists (`.TXI`)
+  and object lists (`.OBI`).
+* `tools/track_export.py`: exports a track as a textured OBJ, a top-down PNG
+  and a road/object JSON.
+* `tools/rpy.py` and `tools/replay_export.py`: parse replays (`.rpy`) and export
+  the car paths plus the cars they use (body, wheels, paints).
+* `tools/snd.py`: parses track ambience sounds (`.SND`).
+* `tools/car.py`: parses the car physics files (`Autos\<car>\<car>.txt`).
+* `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
+  camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
+
+* `tools/physics.py`: the car physics step (0x431a80) reimplemented: drag, engine,
+  clutch, automatic gearbox, drive force, grip, contacts with road, objects and
+  other cars, suspension, damage, skid marks, dust, stuck reset, track items.
+  Bit-identical to the original on recorded races and on fuzzed inputs, checked
+  against the original code run in an emulator (`tools/x86emu.py`,
+  `tools/physics_check.py`, `tools/step_check.py`).
+* `tools/world.py` + `tools/sim.py`: the physics step standalone, without the game
+  or the emulator. `world.py` builds the engine memory the step reads from the game
+  files (track tables, per-lane face lists, surface table, textures, object and car
+  meshes, car types), `cars.py` builds a car's start record (car set-up and start
+  grid, byte-equal to the original routine run in the emulator), `sim.py` runs it
+  frame by frame. A recorded 1500-step race replays bit-identically from its start
+  state ([docs/hook.md](hook.md#standalone)).
+* `tools/race.py`: the race logic and driver AI between two physics steps (road
+  progress, laps, ranking, pit stops, speed plan, traffic, overtaking, steering,
+  pedals), the start countdown and the session start (grid, clocks). `sim.py drive`
+  runs a recorded race in a closed loop, `sim.py from-start` from before the start with
+  everything built from the files: 1500/1500 steps bit-identical to the original.
+  `race.race_setup` ports the menu's race set-up (0x423080), so `sim.py start` runs a
+  whole AI race (one or more cars) from the game files alone, to the finish. A 4-car
+  recording replays bit-identically for all cars (2999/2999 frames), and a whole recorded
+  4-car race (21,082 steps, to the finish) replays from the files plus the game's clock.
+
+Format notes: [docs/formats.md](formats.md).
+
+## Python tools and viewer
+
+```
+python -m venv .venv
+.venv\Scripts\pip install numpy pillow
+.venv\Scripts\python tools\synunpack.py tree "<game folder>" <unpacked>
+.venv\Scripts\python tools\track_export.py <unpacked> Austria austria1 <export>\austria1
+.venv\Scripts\python tools\replay_export.py <unpacked> <export> <unpacked>\FahrKauf\CarRepla\mark5.rpy
+.venv\Scripts\python tools\serve.py <export>
+```
+
+Then open http://127.0.0.1:5190/.

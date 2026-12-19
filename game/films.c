@@ -10,6 +10,7 @@
 #include "career.h"
 #include "films.h"
 #include "menu.h"
+#include "n1track.h"
 #include "tables.h"
 
 #define T(en, de) (g_set.german ? (de) : (en))
@@ -117,6 +118,7 @@ void eddi_tip(void)
 }
 
 /* ---- the list ---- */
+enum { MOST = 400 };
 static const char *const folder[4] = {"EddiAVIs", "DivAVIs", "Tune_upS\\TuneAVIs", "Sponsor\\SponAVIs"};
 static const struct { const char *start; int group, text; const char *en, *de; } kind[] = {     /* text: number of what the first one says, 0 = unsure */
     {"spstar", 0, 386, "", ""}, {"anfang", 0, 391, "", ""}, {"auffor", 0, 738, "", ""}, {"beend_", 0, 689, "", ""}, {"tipdtg", 0, 746, "", ""},
@@ -140,8 +142,8 @@ static const struct { const char *start; int group, text; const char *en, *de; }
 
 const char *film_group(int g)
 {
-    static const char *const en[] = {"Eddi: menus and tips", "Eddi: remarks", "After the race", "Championship", "Tracks and drivers", "Openings and companies", "Tuning and weapons", "Sponsors"};
-    static const char *const de[] = {"Eddi: Men\xfcs und Tipps", "Eddi: Spr\xfc" "che", "Nach dem Rennen", "Meisterschaft", "Strecken und Fahrer", "Vorsp\xe4nne und Firmen", "Tuning und Waffen", "Sponsoren"};
+    static const char *const en[] = {"Eddi: menus and tips", "Eddi: remarks", "After the race", "Championship", "Tracks and drivers", "Openings and companies", "Tuning and weapons", "Sponsors", "N.I.C.E. 1: films", "N.I.C.E. 1: the Hellcat pilot", "N.I.C.E. 1: shop"};
+    static const char *const de[] = {"Eddi: Men\xfcs und Tipps", "Eddi: Spr\xfc" "che", "Nach dem Rennen", "Meisterschaft", "Strecken und Fahrer", "Vorsp\xe4nne und Firmen", "Tuning und Waffen", "Sponsoren", "N.I.C.E. 1: Filme", "N.I.C.E. 1: der Hellcat-Pilot", "N.I.C.E. 1: Laden"};
     return T(en, de)[g];
 }
 
@@ -211,18 +213,63 @@ static void describe(film_info *f, int where, const char *file)
         snprintf(f->title, sizeof f->title, "%s", name);
 }
 
+/* the clips of N.I.C.E. 1, when the player has it; its credits (synetic.avi) are left out: names of people */
+static const struct { const char *file, *en, *de; } n1_clip[] = {
+    {"INTRO.AVI", "Intro N.I.C.E. 1", "Vorspann N.I.C.E. 1"}, {"TPINTRO.AVI", "Intro Track Pack", "Vorspann Track Pack"}, {"EXTRO.AVI", "End of the game", "Abspann-Film"},
+    {"IMPALA.AVI", "Impala", "Impala"}, {"HELLCAT.AVI", "Hellcat", "Hellcat"}, {"DANCE.AVI", "The pilot dances", "Der Pilot tanzt"},
+    {"DRUNKEN.AVI", "The pilot staggers", "Der Pilot torkelt"}, {"MBYTE.AVI", "The publisher", "Der Verlag"},
+    {"MOTOR.FLI", "Engine", "Motor"}, {"BREMSE.FLI", "Brakes", "Bremsen"}, {"FAHRWERK.FLI", "Suspension", "Fahrwerk"}, {"REIFEN.FLI", "Tyres", "Reifen"},
+    {"VERST.FLI", "Roll cage", "\xdc" "berrollk\xe4" "fig"}, {"KOMPLSET.FLI", "Complete set", "Komplettset"}, {"NITRO.FLI", "Nitro", "Nitro"},
+    {"LEITPLF.FLI", "Crash barrier deflector", "Leitplankenabweiser"}, {"SUCCER.FLI", "Suction device", "Saugvorrichtung"}, {"KUGELW.FLI", "Ball bearings", "Kugellager"},
+    {"NAGELW.FLI", "Nails", "N\xe4gel"}, {"OELWERF.FLI", "Oil", "\xd6l"}, {"MINE.FLI", "Mine", "Mine"}, {"MGUN.FLI", "Machine gun", "Maschinengewehr"},
+    {"EMP.FLI", "EMP", "EMP"}, {"RAKWERF.FLI", "Rockets", "Raketen"}, {"REPAIR.FLI", "Overhaul", "\xdc" "berholung"}, {"FIRSTAID.FLI", "First aid", "Erste Hilfe"},
+    {"WHEEL.FLI", "Wheel", "Rad"}, {"AUSVERK.FLI", "Sold out", "Ausverkauft"}, {"BLEIFUSS.FLI", "Lead foot", "Bleifu\xdf"}, {"FUCHSS.FLI", "Fox tail", "Fuchsschwanz"},
+    {"PEZ.FLI", "Sweet dispenser", "Bonbonspender"}, {"SCHAEDEL.FLI", "Skull gear knob", "Totenkopf-Schaltknauf"}, {"SKOPF.FLI", "Shrunken head", "Schrumpfkopf"},
+    {"TOILETTE.FLI", "Toilet roll cover", "Klorollenh\xfctchen"}, {"WUERFEL.FLI", "Dice for the mirror", "W\xfcrfel f\xfcr den Spiegel"}, {"ZIGARRE.FLI", "Cigar", "Zigarre"}};
+
+static int n1_clips(film_info *list, int n, int max)
+{
+    static const char *const dir[3] = {"VIDEOS", "VIDEOS\\HELLPILOT", "A"};
+    int k, i;
+    for (k = 0; k < 3 && n1_dir()[0]; k++) {
+        char pat[400];
+        struct _finddata_t f;
+        intptr_t h;
+        snprintf(pat, sizeof pat, "%s\\%s\\*.%s", n1_dir(), dir[k], k == 2 ? "fli" : "avi");
+        if ((h = _findfirst(pat, &f)) == -1)
+            continue;
+        do {
+            film_info *c = &list[n];
+            if (n >= max || strlen(f.name) >= 32 || !_stricmp(f.name, "synetic.avi"))
+                continue;
+            c->group = 8 + k, c->text[0] = 0;
+            snprintf(c->path, sizeof c->path, "N1\\%s\\%s", dir[k], f.name);
+            snprintf(c->title, sizeof c->title, "%.*s", (int)strcspn(f.name, "."), f.name);
+            if (k == 1)
+                snprintf(c->title, sizeof c->title, "%s (%d)", T("Remark", "Spruch"), atoi(f.name + strcspn(f.name, "0123456789")));
+            for (i = 0; i < (int)(sizeof n1_clip / sizeof *n1_clip); i++)
+                if (!_stricmp(f.name, n1_clip[i].file))
+                    snprintf(c->title, sizeof c->title, "%s", T(n1_clip[i].en, n1_clip[i].de));
+            n++;
+        } while (_findnext(h, &f) == 0);
+        _findclose(h);
+    }
+    return n;
+}
+
 int film_list(const film_info **out)
 {
     static film_info *list;
     static int n, lang = -1;
+    static char n1[260];
     int k;
     *out = list;
-    if (lang == g_set.german)
+    if (lang == g_set.german && !strcmp(n1, n1_dir()))
         return n;
-    lang = g_set.german, n = 0;
-    if (!list && (list = calloc(256, sizeof *list)) == NULL)
+    lang = g_set.german, n = 0, snprintf(n1, sizeof n1, "%s", n1_dir());
+    if (!list && (list = calloc(MOST, sizeof *list)) == NULL)
         return 0;
-    memset(list, 0, 256 * sizeof *list);
+    memset(list, 0, MOST * sizeof *list);
     for (k = 0; k < 4; k++) {
         char pat[400];
         struct _finddata_t f;
@@ -231,11 +278,12 @@ int film_list(const film_info **out)
         if ((h = _findfirst(pat, &f)) == -1)
             continue;
         do {
-            if (n < 256 && strlen(f.name) < 32)
+            if (n < MOST && strlen(f.name) < 32)
                 snprintf(list[n].path, sizeof list[n].path, "%s\\%s", folder[k], f.name), describe(&list[n], k, f.name), n++;
         } while (_findnext(h, &f) == 0);
         _findclose(h);
     }
+    n = n1_clips(list, n, MOST);
     qsort(list, (size_t)n, sizeof *list, order);
     *out = list;
     return n;

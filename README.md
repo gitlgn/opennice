@@ -11,36 +11,38 @@ the original game data.
 
 ## Pictures
 
-The same moment of the same replay, with the modern graphics off and on (each effect is a switch in the settings):
+The same moment of the same replay, with the modern graphics off and on. Every effect has its own switch in the settings.
 
 | Off | On |
 |---|---|
 | ![Rain, modern graphics off](docs/pictures/rain-before.jpg) | ![Rain, modern graphics on](docs/pictures/rain-after.jpg) |
-| ![Alps, modern graphics off](docs/pictures/alps-before.jpg) | ![Alps, modern graphics on](docs/pictures/alps-after.jpg) |
+| | *The wet road mirrors, spray behind the cars, relief on the walls, HD textures* |
+| ![Village, modern graphics off](docs/pictures/village-before.jpg) | ![Village, modern graphics on](docs/pictures/village-after.jpg) |
+| | *Shadows of the houses, light beyond white, relief of stone and cobbles, HD textures* |
 
-| Canada on a misty morning | Rainy night, the road mirrors | Hawaii in the evening |
+| Morning | Rainy night | Evening |
 |---|---|---|
-| ![Canada on a misty morning](docs/pictures/canada-morning.jpg) | ![Rainy night, the road mirrors](docs/pictures/rainy-night.jpg) | ![Hawaii in the evening](docs/pictures/hawaii-evening.jpg) |
+| ![Canada on a misty morning](docs/pictures/canada-morning.jpg) | ![Rainy night](docs/pictures/rainy-night.jpg) | ![Italy in the evening](docs/pictures/italy-evening.jpg) |
+| *Sunbeams, haze* | *Headlights, wet road, grass* | *Low sun, long shadows, relief* |
 
-**Special tracks** (the tracks of N.I.C.E. 1 need your own copy of it)
+**Special tracks**
 
 | Alpine Grand Prix IV, hidden and unfinished in the original | Moscow, Track Pack of N.I.C.E. 1 | Sci-Fi, Track Pack of N.I.C.E. 1 |
 |---|---|---|
-| ![Alpine Grand Prix IV, hidden and unfinished in the original](docs/pictures/hidden-alpine.jpg) | ![Moscow, Track Pack of N.I.C.E. 1](docs/pictures/n1-moscow.jpg) | ![Sci-Fi, Track Pack of N.I.C.E. 1](docs/pictures/n1-scifi.jpg) |
+| ![Alpine Grand Prix IV](docs/pictures/hidden-alpine.jpg) | ![Moscow](docs/pictures/n1-moscow.jpg) | ![Sci-Fi](docs/pictures/n1-scifi.jpg) |
 
-**Special cars**
+**Special cars:** one that N.I.C.E. 2 hides behind a cheat, two that only its demo had, three of N.I.C.E. 1
 
-| The Funny Car, 4100 hp, once only by cheat | The Impala of N.I.C.E. 1 | Monster trucks |
+| Hidden: the Funny Car, 4100 hp | Demo of 1998: the beetle | Demo of 1998: the pick-up |
 |---|---|---|
-| ![The Funny Car, 4100 hp, once only by cheat](docs/pictures/funny-car.jpg) | ![The Impala of N.I.C.E. 1](docs/pictures/n1-impala.jpg) | ![Monster trucks](docs/pictures/monster-trucks.jpg) |
+| ![The Funny Car](docs/pictures/funny-car.jpg) | ![The beetle](docs/pictures/demo-beetle.jpg) | ![The pick-up](docs/pictures/demo-pickup.jpg) |
 
-**Hidden cars of the 1998 demo** (from your own copy of the [free demo](#external-files))
-
-| The beetle, missing in the finished game | The pick-up, missing in the finished game | One of 19 cars with its demo look |
+| N.I.C.E. 1: Impala | N.I.C.E. 1: Mustang (right) | N.I.C.E. 1: Hellcat (right) |
 |---|---|---|
-| ![The beetle of the demo](docs/pictures/demo-beetle.jpg) | ![The pick-up of the demo](docs/pictures/demo-pickup.jpg) | ![A car with its demo look](docs/pictures/demo-look.jpg) |
+| ![The Impala](docs/pictures/n1-impala.jpg) | ![The Mustang](docs/pictures/n1-mustang.jpg) | ![The Hellcat](docs/pictures/n1-hellcat.jpg) |
 
-Taken in opennice with the HD add-on. The game content shown belongs to its owners and is not part of this project.
+Content of N.I.C.E. 1 and of the demo needs your own copy of them ([External files](#external-files)). Taken in opennice with the
+HD add-on. The game content shown belongs to its owners and is not part of this project.
 
 ## What it offers
 
@@ -48,10 +50,27 @@ Taken in opennice with the HD add-on. The game content shown belongs to its owne
 * **LAN games** on up to eight computers, with the track and cars shown in the lobby
 * **Modern picture** in any resolution up to ultrawide, every effect a switch; optional HD textures made on your computer
 * **More weather:** fog, morning, evening and rainy night beside day, night, rain and snow; every track also mirrored
-* **N.I.C.E. 1 built in**, if you own it: up to 25 tracks and three cars
+* **N.I.C.E. 1 built in**, if you own it: up to 25 tracks, three cars, its films and title pictures
+* **Two cars of the 1998 demo** that the finished game lacks, if you add the free demo
+* **Faults of the originals fixed:** see [below](#fixed-faults)
 * **All 12 cheats** found in the original, five for races and seven for the career: [list and explanation](docs/cheats.md)
 * **Keyboard and gamepad**, freely assignable: see [Controls](#controls)
 * German and English
+
+## Fixed faults
+
+The most important ones; [the full list](docs/fixes.md) also has those of opennice's own development.
+
+* **Ground and walls that vanish** at high detail in N.I.C.E. 2
+* **Other cars that appear too late**, also in the mirror
+* **Stretched picture and tiny displays** on modern screens
+* **Black spectators**, lit from one side only
+* **Mirrored tracks** with sounds and sky in the wrong places
+* **Possible crashes** by a division by zero in the race
+* **Music only from the CD** and settings that need administrator rights
+* **Houses hanging in the air** on the Track Pack's tracks of N.I.C.E. 1
+* **An unfinished fourth track of Austria** in the game's files, now complete
+* **Two faults of the career** are kept on purpose (repairs you can afford are free; one trip costs nothing); a switch corrects the repairs
 
 ## Download and play
 
@@ -71,7 +90,7 @@ Keyboard and gamepad work at the same time; there is nothing to switch. All 14 a
 | Device | Supported? |
 |---|---|
 | **Keyboard** | yes |
-| **Xbox controllers** (360, One, Series) and others that work as an Xbox controller (XInput) | yes, the first one connected, with analogue steering, throttle and brake, and vibration (strength adjustable); also in the menus |
+| **Xbox controllers** (360, One, Series) and others that work as an Xbox controller (XInput) | yes, with analogue steering, throttle and brake, and vibration (strength adjustable); also in the menus. Up to four may be connected: the one used last drives, or choose one in Settings > "Controls" |
 | **PlayStation, Switch and older controllers** | not directly; only through a program that presents them as an Xbox controller, such as Steam Input or DS4Windows (not tested) |
 | **Steering wheels, pedals, joysticks** | not directly, and no force feedback |
 | **Mouse** | menus only |
@@ -138,6 +157,7 @@ needs the chosen track and cars; the lobby says who lacks what.
 
 * **N.I.C.E. 1.** Its tracks and cars are read out of your own installation while you play; nothing is converted or
   copied to disk. Its tracks are in the track list of the quick race and the LAN game, its three cars in every car choice.
+  Its films and shop animations are in Settings > "Eddi and the clips"; its title pictures come before a race (can be switched off).
 * **Cars of the 1998 demo.** The demo of April 1998 has two cars the final game lacks and the original names and paints
   of 19 others. It is kept by the Internet Archive: **[archive.org/details/nice-2-demo](https://archive.org/details/nice-2-demo)**
   ([the ISO](https://archive.org/download/nice-2-demo/NICE2%20Demo.iso), 24 MB). Settings > "Add demo cars of 1998"
@@ -161,52 +181,10 @@ needs the chosen track and cars; the lobby says who lacks what.
 only from WAV files then: the Steam soundtracks bring WAV, MP3 of your own need the
 *Media Feature Pack* (Settings > Apps > Optional features > Add a feature > "Media Feature Pack").
 
-## What is in here
+## For developers
 
-* `game/`: the program itself ([docs/renderer.md](docs/renderer.md)).
-* `engine/`: physics, computer drivers, race rules and items in C.
-* `hook/`: `open2h.dll`, loaded into a copy of `n2_arc.exe`; runs unattended test races, logs every physics step and
-  can replace original routines with those of `engine/`, or run both and log differences ([docs/hook.md](docs/hook.md)).
-* `viewer/` and `tools/`: the earlier browser viewer and the Python tools the knowledge was gained with:
-
-* `tools/synunpack.py`: lists and unpacks Synetic `.SYN` containers
-  (including the `!SSM` LZSS compression).
-* `tools/oif.py`: parses object and car meshes (`.OIF`).
-* `tools/lvl.py`: parses track geometry (`.LVL`), texture lists (`.TXI`)
-  and object lists (`.OBI`).
-* `tools/track_export.py`: exports a track as a textured OBJ, a top-down PNG
-  and a road/object JSON.
-* `tools/rpy.py` and `tools/replay_export.py`: parse replays (`.rpy`) and export
-  the car paths plus the cars they use (body, wheels, paints).
-* `tools/snd.py`: parses track ambience sounds (`.SND`).
-* `tools/car.py`: parses the car physics files (`Autos\<car>\<car>.txt`).
-* `viewer/`: a small three.js viewer for exported tracks (terrain + placed objects), with a fly-along-road
-  camera and replay playback (chase cam, the game's TV camera shots, skid marks, seek bar) (`tools/serve.py` serves it locally).
-
-* `tools/physics.py`: the car physics step (0x431a80) reimplemented: drag, engine,
-  clutch, automatic gearbox, drive force, grip, contacts with road, objects and
-  other cars, suspension, damage, skid marks, dust, stuck reset, track items.
-  Bit-identical to the original on recorded races and on fuzzed inputs, checked
-  against the original code run in an emulator (`tools/x86emu.py`,
-  `tools/physics_check.py`, `tools/step_check.py`).
-* `tools/world.py` + `tools/sim.py`: the physics step standalone, without the game
-  or the emulator. `world.py` builds the engine memory the step reads from the game
-  files (track tables, per-lane face lists, surface table, textures, object and car
-  meshes, car types), `cars.py` builds a car's start record (car set-up and start
-  grid, byte-equal to the original routine run in the emulator), `sim.py` runs it
-  frame by frame. A recorded 1500-step race replays bit-identically from its start
-  state ([docs/hook.md](docs/hook.md#standalone)).
-* `tools/race.py`: the race logic and driver AI between two physics steps (road
-  progress, laps, ranking, pit stops, speed plan, traffic, overtaking, steering,
-  pedals), the start countdown and the session start (grid, clocks). `sim.py drive`
-  runs a recorded race in a closed loop, `sim.py from-start` from before the start with
-  everything built from the files: 1500/1500 steps bit-identical to the original.
-  `race.race_setup` ports the menu's race set-up (0x423080), so `sim.py start` runs a
-  whole AI race (one or more cars) from the game files alone, to the finish. A 4-car
-  recording replays bit-identically for all cars (2999/2999 frames), and a whole recorded
-  4-car race (21,082 steps, to the finish) replays from the files plus the game's clock.
-
-Format notes: [docs/formats.md](docs/formats.md).
+The program is in `game/`, the original's physics, computer drivers and race rules in `engine/`, both plain C. The rest are the
+tools and documents the knowledge was gained with: [docs/development.md](docs/development.md).
 
 ## No game data here
 
@@ -225,19 +203,6 @@ game\build\opennice.exe
 
 The program only reads the game's folder; settings and saved games lie beside the program. `tools\release.ps1` builds both
 release ZIPs into `local\release`.
-
-## Python tools and viewer
-
-```
-python -m venv .venv
-.venv\Scripts\pip install numpy pillow
-.venv\Scripts\python tools\synunpack.py tree "<game folder>" <unpacked>
-.venv\Scripts\python tools\track_export.py <unpacked> Austria austria1 <export>\austria1
-.venv\Scripts\python tools\replay_export.py <unpacked> <export> <unpacked>\FahrKauf\CarRepla\mark5.rpy
-.venv\Scripts\python tools\serve.py <export>
-```
-
-Then open http://127.0.0.1:5190/.
 
 ## License
 
