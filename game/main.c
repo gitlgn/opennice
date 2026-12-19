@@ -1639,33 +1639,105 @@ static void road_at(double t, float *out)
         out[k] = g_level->road[a].pos[k] + (g_level->road[b].pos[k] - g_level->road[a].pos[k]) * w;
 }
 
+static int g_kept;                                       /* the face that held the eye last, -1 = none */
+
+static float through(const float *from, const float *d, const float *a, const float *b, const float *c)     /* 0..1 along d, 2 = past the triangle */
+{
+    float e[3], f[3], p[3], q[3], s[3], det, u, w, t;
+    int k;
+    for (k = 0; k < 3; k++)
+        e[k] = b[k] - a[k], f[k] = c[k] - a[k], s[k] = from[k] - a[k];
+    cross(d, f, p), cross(s, e, q);
+    det = e[0] * p[0] + e[1] * p[1] + e[2] * p[2];
+    if (fabsf(det) < 1e-6f)
+        return 2;
+    u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det, w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+    t = (f[0] * q[0] + f[1] * q[1] + f[2] * q[2]) / det;
+    return u >= 0 && w >= 0 && u + w <= 1 && t > 0 && t < 1 ? t : 2;
+}
+
+/* N.I.C.E. 1 leaves rock standing across the road where a tunnel ends, unseen from inside; its cars drive through. Does the
+ * way the car has come along the road lead through this triangle? */
+static int in_the_way(const float *at, const float *a, const float *b, const float *c)
+{
+    int i, k, m, high, near_by = 0, n = g_level->nroad;
+    float least = 1e30f, side = 0, up = 0;
+    for (i = 0; i < n; i++) {
+        const float *r = g_level->road[i].pos;
+        float l = (r[0] - at[0]) * (r[0] - at[0]) + (r[1] - at[1]) * (r[1] - at[1]) + (r[2] - at[2]) * (r[2] - at[2]);
+        if (l < least)
+            least = l, near_by = i;
+    }
+    for (k = 0; k < 3; k++)
+        side += (at[k] - g_level->road[near_by].pos[k]) * g_level->road[near_by].mat[k], up += (at[k] - g_level->road[near_by].pos[k]) * g_level->road[near_by].mat[3 + k];
+    if (fabsf(side) > 90 || up < -10 || up > 60)         /* beside the road, or in the air */
+        return 0;
+    for (high = 12; high <= 28; high += 16) {
+        float from[3], d[3];
+        for (k = 0; k < 3; k++)
+            from[k] = at[k] + (k == 1 ? high : 0);
+        for (m = 0; m < 5; m++) {                        /* points are about 30 units apart */
+            const n2d_road *r = &g_level->road[((near_by - m) % n + n) % n];
+            for (k = 0; k < 3; k++)
+                d[k] = r->pos[k] + r->mat[k] * side + r->mat[3 + k] * (up + high) - from[k];
+            if (through(from, d, a, b, c) <= 1)
+                return 1;
+            for (k = 0; k < 3; k++)
+                from[k] += d[k];
+        }
+    }
+    return 0;
+}
+
 /* the eye stays on this side of hills and rocks: shortens the way from the car to the eye */
 static void keep_in(float *eye, const float *at)
 {
-    float from[3] = {at[0], at[1] + 12, at[2]}, d[3], best = 1;
-    int i, k, n;
+    float from[3] = {at[0], at[1] + 12, at[2]}, d[3], best = 1, t;
+    int i, k, n, of_n1 = !strncmp(g_now_track, "N1", 2);
+    g_kept = -1;
     for (k = 0; k < 3; k++)
         d[k] = eye[k] - from[k];
     for (i = n = 0; i < g_level->nfaces; n + 3 < g_level->face[i].n ? n++ : (i++, n = 0)) {
         const n2d_corner *v = g_level->face[i].c;            /* triangle n of the face */
         const float *a = g_level->vert[v[0].vert].pos, *b = g_level->vert[v[n + 1].vert].pos, *c = g_level->vert[v[n + 2].vert].pos;
-        float e[3], f[3], p[3], q[3], s[3], det, u, w, t;
         if (fabsf(a[0] - from[0]) > 400 || fabsf(a[2] - from[2]) > 400)
             continue;
-        for (k = 0; k < 3; k++)
-            e[k] = b[k] - a[k], f[k] = c[k] - a[k], s[k] = from[k] - a[k];
-        cross(d, f, p), cross(s, e, q);
-        det = e[0] * p[0] + e[1] * p[1] + e[2] * p[2];
-        if (fabsf(det) < 1e-6f)
-            continue;
-        u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) / det, w = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
-        t = (f[0] * q[0] + f[1] * q[1] + f[2] * q[2]) / det;
-        if (u >= 0 && w >= 0 && u + w <= 1 && t > 0 && t < best)
-            best = t;
+        if ((t = through(from, d, a, b, c)) < best && !(of_n1 && in_the_way(at, a, b, c)))
+            best = t, g_kept = i;
     }
     if (best < 1)
         for (k = 0; k < 3; k++)
             eye[k] = from[k] + d[k] * fmaxf(best - 0.08f, 0.1f);
+}
+
+static int check_camera(const char *track, const char *level)          /* where does a car on the road lose the view from behind? */
+{
+    int i, k, side, n = 0, last = -1;
+    snprintf(g_now_track, sizeof g_now_track, "%s", track);
+    if ((g_level = n2d_level_load(track, level)) == NULL)
+        return printf("%s: cannot load\n", level), 1;
+    for (i = 0; i < g_level->nroad; i++)
+        for (side = -2; side <= 2; side++) {
+            const n2d_road *r = &g_level->road[i];
+            float at[3], eye[3], dir[3];                 /* as in camera() */
+            for (k = 0; k < 3; k++)
+                dir[k] = g_level->road[(i + 1) % g_level->nroad].pos[k] - r->pos[k];
+            unit(dir), dir[1] *= 0.5f, unit(dir);
+            for (k = 0; k < 3; k++)
+                at[k] = r->pos[k] + r->mat[k] * side * 35 + r->mat[3 + k] * 4, eye[k] = at[k] - dir[k] * 65 + (k == 1 ? 24 : 0);
+            keep_in(eye, at);
+            if (g_kept < 0)
+                continue;
+            n++;
+            if (g_kept != last) {
+                const n2d_poly *f = &g_level->face[last = g_kept];
+                const float *a = g_level->vert[f->c[0].vert].pos, *b = g_level->vert[f->c[1].vert].pos, *c = g_level->vert[f->c[2].vert].pos;
+                printf("  point %d side %d at %.0f %.0f %.0f: face %d  %.0f %.0f %.0f  %.0f %.0f %.0f  %.0f %.0f %.0f\n", i, side, at[0], at[1], at[2], g_kept,
+                       a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+            }
+        }
+    printf("%s: %d of %d places\n", level, n, 5 * g_level->nroad);
+    return n != 0;
 }
 
 static void camera(draw_view *v, double frame)
@@ -4424,6 +4496,10 @@ int main(int argc, char **argv)
                 printf("%s: %d of %d pictures damaged\n", argv[i], bad, frames), wrong++;
         printf("%d clips, %d pictures, %d clips with faults\n", argc - 3, all, wrong);
         return wrong != 0;
+    }
+    if (argc > 4 && !strcmp(argv[2], "--check-camera")) {          /* track level */
+        n2d_set_root(argv[1]);
+        return check_camera(argv[3], argv[4]);
     }
     if (argc > 7 && !strcmp(argv[2], "--check-race")) {  /* track level cars steps file */
         n2d_set_root(argv[1]);
