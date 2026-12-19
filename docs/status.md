@@ -53,9 +53,11 @@ Wishes and ideas; none is begun, each waits for a decision.
   * files: saved replays (0x43c0a0, 0x441910, 0x441cb0), pictures of the screen (0x4501c0), rendered pictures (0x454ee0, 0x455030)
   * texts in the race (0x44b860, 0x44c1c0, 0x44c4e0, 0x44c970)
   * `n2_std.exe` (1.4 MB, mostly MFC and menus) is not counted; open there: how opponents follow the player, the sponsors' factor for Bonsai, the day of the contract bonus, the statistics, the account list
-  * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`; dents of the cars (a routine or mesh for them was not found)
+  * files without a known use: `.LOC` of ten tracks, `RQST.N2U`, `RCDUPD.DBC`
 * Mirroring paint weaker on matte old cars (the Ente 2CV mirrors the red rocks of Arizona like rust); for now it stays as it is
-* Visible damage on the cars. Tried 2026-12-14 and not taken, the owner did not like the look: the sparks of a live race
+* Dents: built 2026-12-19 from the original's own routine (0x427b80, in `engine/` all along): hits above strength 11 push the corners of the body in and darken them,
+  at most about 3 units on a car of 45. Not built: the wheels knocked out of line by the same hits are driven but not drawn. Corners at one place stay together, the original tears them
+* More visible damage than the original's. Tried 2026-12-14 and not taken, the owner did not like the look: the sparks of a live race
   marked up to 8 places of hits per car in its own frame, the original's damage of the chassis (car + 0x514, part 4) gave
   the depth; the body was pushed in there (vertex shader), crumpled (normals bent by a noise), scratched and dull. The
   cars of 1998 have few corners, so the shape hardly changes; the look comes from crumples and scratches. Computer drivers

@@ -212,7 +212,11 @@ static void unit(float *a)
 }
 
 /* ---- scene ---- */
-typedef struct { draw_mesh *body, *wheel; n2d_car info; float wide, front, back; } car_model;
+typedef struct {
+    draw_mesh *body, *wheel; n2d_car info; float wide, front, back;
+    draw_mesh *bent; int bent_as, bent_at;               /* the body with the dents of this entry of the recording */
+    n2d_mesh *shape; int *near_to, paint; char dir[64], own[32];         /* to make it: the undented body, its corners in the engine's */
+} car_model;
 static n2d_level *g_level;
 static n2d_replay *g_rep;
 static draw_mesh *g_ground, *g_things, *g_sky;
@@ -476,6 +480,62 @@ static int load_track(const char *track, const char *level)
     return g_ground != NULL;
 }
 
+static void car_free(car_model *c)
+{
+    draw_mesh_free(c->body), draw_mesh_free(c->wheel), draw_mesh_free(c->bent);
+    if (c->shape)
+        n2d_mesh_free(c->shape);
+    free(c->near_to);
+    memset(c, 0, sizeof *c);
+}
+
+/* The original's dents (0x427b80) on the body that is drawn. This may be another mesh than the engine's (looks of the demo), so
+ * every corner goes with the engine's nearest one; corners at the same place stay together, where the original tears them. */
+static const draw_mesh *car_body(car_model *c, int car, double frame)
+{
+    const n2d_replay *r = g_rep;
+    const n2d_dent *first = NULL, *now = NULL;
+    n2d_mesh *m = c->shape;
+    tris t = {0};
+    float (*pos)[3], (*normal)[3], *light;
+    int i, j, k;
+    for (i = 0; g_set.dents && m && i < r->ndents && r->dent[i].frame <= frame; i++)
+        if (r->dent[i].car == car)
+            first = first ? first : &r->dent[i], now = &r->dent[i];
+    if (now == first)
+        return c->body;
+    if (c->bent && c->bent_as == now - r->dent && c->bent_at == now->frame)
+        return c->bent;
+    if (!c->near_to && (c->near_to = malloc(sizeof(int) * (size_t)(m->nverts + 1))) != NULL)
+        for (i = 0; i < m->nverts; i++) {
+            float best = 1e9f;
+            for (k = 0; k < first->n; k++) {
+                const float *a = r->corner[first->first + k];
+                float x = a[0] - m->pos[i][0], y = a[1] - m->pos[i][1], z = a[2] - m->pos[i][2], d = x * x + y * y + z * z;
+                if (d < best)
+                    best = d, c->near_to[i] = k;
+            }
+        }
+    pos = malloc(sizeof *pos * (size_t)(m->nverts + 1)), normal = malloc(sizeof *normal * (size_t)(m->nverts + 1));
+    light = malloc(sizeof *light * (size_t)(m->nverts + 1));
+    if (c->near_to && pos && normal && light) {
+        memcpy(pos, m->pos, sizeof *pos * (size_t)m->nverts), memcpy(normal, m->normal, sizeof *normal * (size_t)m->nverts);
+        for (i = 0; i < m->nverts; i++) {
+            const float *a = r->corner[first->first + c->near_to[i]], *b = r->corner[now->first + c->near_to[i]];
+            for (j = 0; j < 3; j++)
+                m->pos[i][j] += b[j] - a[j];
+            light[i] = b[3];
+        }
+        n2d_mesh_normals(m);
+        add_mesh(&t, m, c->dir, NULL, light, MESH_BODY, c->paint, c->own);
+        memcpy(m->pos, pos, sizeof *pos * (size_t)m->nverts), memcpy(m->normal, normal, sizeof *normal * (size_t)m->nverts);
+        draw_mesh_free(c->bent);
+        c->bent = tris_mesh(&t), c->bent_as = (int)(now - r->dent), c->bent_at = now->frame;
+    }
+    free(pos), free(normal), free(light);
+    return c->bent ? c->bent : c->body;
+}
+
 static draw_mesh *car_mesh(const char *dir, const char *name, int paint, const char *paint_name, car_model *size)
 {
     static const char *const lod[] = {"hidt", "norm"};
@@ -491,7 +551,11 @@ static draw_mesh *car_mesh(const char *dir, const char *name, int paint, const c
                 size->wide = fmaxf(size->wide, fabsf(m->pos[k][0]));
                 size->front = fmaxf(size->front, m->pos[k][2]), size->back = fminf(size->back, m->pos[k][2]);
             }
-            n2d_mesh_free(m);
+            if (size) {
+                snprintf(size->dir, sizeof size->dir, "%s", dir), snprintf(size->own, sizeof size->own, "%s", paint_name);
+                size->shape = m, size->paint = paint;
+            } else
+                n2d_mesh_free(m);
             return tris_mesh(&t);
         }
     }
@@ -702,7 +766,7 @@ static void draw_car_shadow(const car_model *c, const n2d_pose *p)
     draw_shadow(v, nv, g_shadow_tex);
 }
 
-static void draw_car(const car_model *c, const n2d_pose *at)
+static void draw_car(const car_model *c, const draw_mesh *body, const n2d_pose *at)
 {
     n2d_pose p = *at;
     const float *r = p.rot;
@@ -712,7 +776,7 @@ static void draw_car(const car_model *c, const n2d_pose *at)
         p.pos[j] += c->info.radius * r[3 + j];
     memcpy(w, r, 36);
     memcpy(w + 9, p.pos, 12);
-    draw_mesh_draw(c->body, w);
+    draw_mesh_draw(body, w);
     for (q = 0; q < 4; q++) {    /* assumed: front left, front right, rear left, rear right */
         float side = q & 1 ? 1.0f : -1.0f, s = sinf(p.wheel[q][0]), k = cosf(p.wheel[q][0]);
         float x = side * (q < 2 ? c->info.track_front : c->info.track_rear), z = q < 2 ? c->info.z_front : c->info.z_rear;
@@ -749,10 +813,10 @@ static void draw_ghost(double frame)                     /* after the sky, so th
     if (!ghost_pose(frame, &p))
         return;
     if (g_set.clearghost)                                /* its depth first: then nothing of its inside shows */
-        draw_fade(0), draw_car(&g_ghost_car, &p), draw_fade(0.4f);
+        draw_fade(0), draw_car(&g_ghost_car, g_ghost_car.body, &p), draw_fade(0.4f);
     else
         draw_fade(1);
-    draw_car(&g_ghost_car, &p);
+    draw_car(&g_ghost_car, g_ghost_car.body, &p);
     draw_fade(1);
 }
 
@@ -819,7 +883,7 @@ static void draw_cars(const draw_view *v, double frame)
     if (g_rep && g_set.grime)
         gather_mud(frame);
     for (i = 0; g_rep && i < g_rep->ncars; i++) {
-        const car_model *c = &g_car[i];
+        car_model *c = &g_car[i];
         int inside = !g_cast && (g_view == VIEW_HOOD || g_mirror) && i == g_follow;
         n2d_pose p = pose_at(i, frame);
         float ahead = 0;
@@ -831,7 +895,7 @@ static void draw_cars(const draw_view *v, double frame)
             draw_car_shadow(c, &p);
         if (!inside) {
             draw_grime(g_set.grime && i < 64 ? g_mud[i] : 0, wet, c->info.radius, g_mud_col[i < 64 ? i : 0]);
-            draw_car(c, &p);
+            draw_car(c, car_body(c, i, frame), &p);
         }
     }
     draw_grime(0, 0, 1, NULL);
@@ -2359,8 +2423,7 @@ static void leave_replay(void)
     int i;
     g_stage = 0;                                         /* its sounds stay: a race has started its engines already */
     for (i = 0; i < 16; i++)
-        draw_mesh_free(g_car[i].body), draw_mesh_free(g_car[i].wheel);
-    memset(g_car, 0, sizeof g_car);
+        car_free(&g_car[i]);
     n2d_replay_free(g_rep);
     g_rep = NULL, g_follow = 0, g_frame = 0, g_live = g_raced = 0;
     memset(g_behind, 0, sizeof g_behind);
@@ -2497,8 +2560,7 @@ static n2d_replay *g_new_ghost;                          /* the last best lap, r
 static void drop_ghost(void)
 {
     n2d_replay_free(g_ghost), n2d_replay_free(g_new_ghost);
-    draw_mesh_free(g_ghost_car.body), draw_mesh_free(g_ghost_car.wheel);
-    memset(&g_ghost_car, 0, sizeof g_ghost_car);
+    car_free(&g_ghost_car);
     g_ghost = g_new_ghost = NULL, g_ghost_from = -1, g_lap_from = -1, g_clock = 0, g_against = 0;
 }
 
@@ -2509,8 +2571,7 @@ static void use_ghost(n2d_replay *g)
         return;
     }
     if (!g_ghost || _stricmp(g_ghost->driver[0].car, g->driver[0].car) || g_ghost->driver[0].paint != g->driver[0].paint || !g_ghost_car.body) {
-        draw_mesh_free(g_ghost_car.body), draw_mesh_free(g_ghost_car.wheel);
-        memset(&g_ghost_car, 0, sizeof g_ghost_car);
+        car_free(&g_ghost_car);
         load_car(&g->driver[0], &g_ghost_car);
     }
     n2d_replay_free(g_ghost);

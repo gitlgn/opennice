@@ -29,7 +29,7 @@ Status: **yes**, **part**, **no**. "Engine" = the rules are ported, but nothing 
 | Automatic or manual gears | | yes |
 | Horn | | yes |
 | Pit stop: tyres, fuel, repair | F12 | the engine does it while the car stands; as in the original (since 1.0.2) the player can only open the set-up there |
-| Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents are not drawn |
+| Damage slows the car, bursts a tyre, ends the race | | yes, with the damage display; dents (0x427b80) since they were found, also in replays, a switch under the picture settings |
 | Weapons and other items | fire, next, last | yes: menu entry, display, sight, everything they leave in the world; bought one by one in the career; in a quick race and over LAN off, all, or eight chosen (own) |
 | Force feedback | | gamepads shake (strength in the menu); no wheels, no pull on the steering |
 

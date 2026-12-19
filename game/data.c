@@ -258,6 +258,25 @@ static void norm3(float *n)
         n[0] /= l, n[1] /= l, n[2] /= l;
 }
 
+void n2d_mesh_normals(n2d_mesh *m)
+{
+    int i, k;
+    memset(m->normal, 0, sizeof *m->normal * (size_t)m->nverts);
+    for (i = 0; i < m->npolys; i++) {
+        const n2d_poly *p = &m->poly[i];
+        float n[3];
+        if (p->n < 3)
+            continue;
+        cross3(m->pos[p->c[0].vert], m->pos[p->c[1].vert], m->pos[p->c[2].vert], n);
+        for (k = 0; k < p->n; k++) {
+            float *d = m->normal[p->c[k].vert];
+            d[0] += n[0], d[1] += n[1], d[2] += n[2];
+        }
+    }
+    for (i = 0; i < m->nverts; i++)
+        norm3(m->normal[i]);
+}
+
 n2d_mesh *n2d_mesh_load(const char *path)
 {
     size_t n, v0, p0, t0;
@@ -301,15 +320,10 @@ n2d_mesh *n2d_mesh_load(const char *path)
         }
         if (p->n >= 3) {
             cross3(m->pos[p->c[0].vert], m->pos[p->c[1].vert], m->pos[p->c[2].vert], p->normal);
-            for (k = 0; k < p->n; k++) {
-                float *d = m->normal[p->c[k].vert];
-                d[0] += p->normal[0], d[1] += p->normal[1], d[2] += p->normal[2];
-            }
             norm3(p->normal);
         }
     }
-    for (i = 0; i < m->nverts; i++)
-        norm3(m->normal[i]);
+    n2d_mesh_normals(m);
     goto done;
 bad:
     n2d_mesh_free(m);
@@ -632,7 +646,7 @@ typedef struct {
     int32_t sky, ncars, nframes, rate, nskids, nclouds, nsparks, nnoises, nshots;
     struct { char car[16], name[20]; int32_t paint; } driver[16];
 } own_head;
-enum { OWN_VERSION = 1, OWN_BLOCKS = 9 };
+enum { OWN_VERSION = 1, OWN_BLOCKS = 9, DENT_MARK = 0x544e4544 /* DENT */, MOST_CORNERS = 4000000 };
 typedef struct { void **at; size_t size; } own_block;
 
 static void own_blocks(n2d_replay *r, own_block *b)
@@ -665,10 +679,40 @@ int n2d_replay_save(const char *file, const n2d_replay *from)
     own_blocks(&r, b);
     for (i = 0; i < OWN_BLOCKS; i++)
         ok &= !b[i].size || fwrite(*b[i].at, 1, b[i].size, f) == b[i].size;
+    if (r.ndents > r.ncars) {                            /* behind the blocks: older versions do not look there */
+        int32_t d[3] = {DENT_MARK, r.ndents, r.ncorners};
+        ok &= fwrite(d, sizeof d, 1, f) == 1 && fwrite(r.dent, sizeof *r.dent, (size_t)r.ndents, f) == (size_t)r.ndents
+              && fwrite(r.corner, sizeof *r.corner, (size_t)r.ncorners, f) == (size_t)r.ncorners;
+    }
     ok &= !fclose(f);
     if (!ok)
         remove(file);
     return ok;
+}
+
+static void own_dents(n2d_replay *r, const uint8_t *b, size_t n)     /* wrong ones are left out */
+{
+    int32_t d[3];
+    int i, j, ok;
+    if (n < sizeof d || (memcpy(d, b, sizeof d), d[0] != DENT_MARK) || d[1] <= 0 || d[1] > 1 << 20 || d[2] <= 0 || d[2] > MOST_CORNERS
+        || n - sizeof d < (size_t)d[1] * sizeof *r->dent + (size_t)d[2] * sizeof *r->corner)
+        return;
+    r->dent = malloc((size_t)d[1] * sizeof *r->dent), r->corner = malloc((size_t)d[2] * sizeof *r->corner);
+    if ((ok = r->dent && r->corner) != 0) {
+        memcpy(r->dent, b + sizeof d, (size_t)d[1] * sizeof *r->dent);
+        memcpy(r->corner, b + sizeof d + (size_t)d[1] * sizeof *r->dent, (size_t)d[2] * sizeof *r->corner);
+    }
+    for (i = 0; ok && i < d[1]; i++) {
+        const n2d_dent *e = &r->dent[i];
+        ok = e->car >= 0 && e->car < r->ncars && e->n > 0 && e->n <= d[2] && e->first >= 0 && e->first <= d[2] - e->n && (!i || e->frame >= e[-1].frame);
+    }
+    for (i = 0; ok && i < d[2]; i++)
+        for (j = 0; j < 4; j++)
+            ok &= r->corner[i][j] > -1000 && r->corner[i][j] < 1000;
+    if (ok)
+        r->ndents = d[1], r->ncorners = d[2];
+    else
+        free(r->dent), free(r->corner), r->dent = NULL, r->corner = NULL;
 }
 
 static int own_sound(const own_head *h)
@@ -724,6 +768,7 @@ static n2d_replay *own_load(const uint8_t *b, size_t n)  /* may come from somebo
     for (i = 0; i < r->nshots; i++)
         if (r->shot[i].kind < 0 || r->shot[i].kind >= SHOTS || !(r->shot[i].size > -100 && r->shot[i].size < 1000))
             goto bad;
+    own_dents(r, b + at, n - at);
     return r;
 bad:
     n2d_replay_free(r);
@@ -804,5 +849,5 @@ n2d_replay *n2d_replay_load(const uint8_t *b, size_t n)
 void n2d_replay_free(n2d_replay *r)
 {
     if (r)
-        free(r->tick), free(r->pose), free(r->noise), free(r->skid), free(r->cloud), free(r->cut), free(r->spark), free(r->spark_at), free(r->shot), free(r->shot_at), free(r);
+        free(r->tick), free(r->pose), free(r->noise), free(r->skid), free(r->cloud), free(r->cut), free(r->spark), free(r->spark_at), free(r->shot), free(r->shot_at), free(r->dent), free(r->corner), free(r);
 }

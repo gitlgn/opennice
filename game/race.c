@@ -567,6 +567,38 @@ static void record_shots(n2d_replay *r)
     }
 }
 
+static int g_dent_room, g_corner_room;
+
+static void record_dents(n2d_replay *r)                  /* the engine pushes the corners of a hard hit car in; a new entry whenever something has moved */
+{
+    int c, i, j;
+    for (c = 0; c < r->ncars; c++) {
+        uint32_t e = N2_MESHES + 28u * (uint32_t)n2_i16(car(c) + 0x5e), v = n2_u32(e + 0x10) + 4;
+        int n = n2_i32(e), same = 0;
+        const n2d_dent *was = NULL;
+        n2d_dent *d;
+        float (*to)[4];
+        for (i = r->ndents - 1; i >= 0 && !was; i--)
+            was = r->dent[i].car == c ? &r->dent[i] : NULL;
+        if (n <= 0 || n > 20000 || r->ncorners + n > 4000000 || (was && was->n != n))
+            continue;
+        for (i = 0, same = was != NULL; same && i < n; i++)
+            for (j = 0; j < 4; j++)
+                same &= r->corner[was->first + i][j] == (float)n2_f32(v + 36u * (uint32_t)i + (j < 3 ? 4u * (uint32_t)j : 0x1c));
+        if (same || (d = grow(r->dent, &g_dent_room, r->ndents + 1, sizeof *d)) == NULL)
+            continue;
+        r->dent = d;
+        if ((to = grow(r->corner, &g_corner_room, r->ncorners + n, sizeof *to)) == NULL)
+            continue;
+        r->corner = to, to += r->ncorners;
+        for (i = 0; i < n; i++)
+            for (j = 0; j < 4; j++)
+                to[i][j] = (float)n2_f32(v + 36u * (uint32_t)i + (j < 3 ? 4u * (uint32_t)j : 0x1c));
+        d += r->ndents++, d->frame = r->nframes, d->car = c, d->first = r->ncorners, d->n = n;
+        r->ncorners += n;
+    }
+}
+
 static int record(void)                                  /* one frame of the recording */
 {
     n2d_replay *r = g_rec;
@@ -597,6 +629,7 @@ static int record(void)                                  /* one frame of the rec
         r->spark_at[0] = r->shot_at[0] = 0;
     r->shot_at[r->nframes + 1] = r->shot_at[r->nframes];
     record_shots(r);
+    record_dents(r);
     r->nshots = r->shot_at[r->nframes + 1];
     for (i = 0; i < 256 && n2_i32(0x4a3a78); i++) {
         uint32_t s = N2_SPARKS + 0x34u * (uint32_t)i;
@@ -958,7 +991,7 @@ static struct { float vel[3], turn[3], pos[3], travel[4], blow, ground, slide; i
 static struct { uint32_t at, size; uint8_t *data; } g_floor[1024];
 static int g_nfloor, g_nlist;
 static uint32_t g_list[MOST];
-struct race_kept { int n, room, nframes, nskids, nclouds, nsparks, nnoises, nshots; uint8_t *page; };
+struct race_kept { int n, room, nframes, nskids, nclouds, nsparks, nnoises, nshots, ndents, ncorners; uint8_t *page; };
 
 static const uint8_t *floor_page(uint32_t a)
 {
@@ -1034,7 +1067,7 @@ race_kept *race_keep(race_kept *k)
     k->n = g_nlist;
     if (g_rec)
         k->nframes = g_rec->nframes, k->nskids = g_rec->nskids, k->nclouds = g_rec->nclouds, k->nsparks = g_rec->nsparks,
-        k->nnoises = g_rec->nnoises, k->nshots = g_rec->nshots;
+        k->nnoises = g_rec->nnoises, k->nshots = g_rec->nshots, k->ndents = g_rec->ndents, k->ncorners = g_rec->ncorners;
     return k;
 }
 
@@ -1046,7 +1079,7 @@ void race_back(const race_kept *k)
         memcpy(n2_base + g_list[i], i < k->n ? k->page + (size_t)i * PAGE : floor_page(g_list[i]), PAGE);
     if (g_rec)                                           /* the recording, too */
         g_rec->nframes = k->nframes, g_rec->nskids = k->nskids, g_rec->nclouds = k->nclouds, g_rec->nsparks = k->nsparks,
-        g_rec->nnoises = k->nnoises, g_rec->nshots = k->nshots;
+        g_rec->nnoises = k->nnoises, g_rec->nshots = k->nshots, g_rec->ndents = k->ndents, g_rec->ncorners = k->ncorners;
 }
 
 void race_forget(race_kept *k) { if (k) free(k->page), free(k); }
@@ -1147,7 +1180,7 @@ const char *race_start(const char *dir, const race_options *o, n2d_replay *rec)
     cheat_begin(o->people != 0);
     o = funny_car(o, &t);
     g_rec = NULL, g_error = NULL, g_into = NULL, g_nplayed = g_nended = g_newest = g_listening = g_last_heard = 0, g_seat = o->people ? o->seat : 0;
-    g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_before = 0;
+    g_room = g_skid_room = g_cloud_room = g_spark_room = g_noise_room = g_shot_room = g_dent_room = g_corner_room = g_before = 0;
     audio_silence();
     g_boost = -1, g_boost_loud = 0;
     g_sound = o->sound, g_nhandle = g_away = g_inside = 0, g_heard = -1;

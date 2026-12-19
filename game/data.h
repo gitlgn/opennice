@@ -33,6 +33,7 @@ typedef struct {
 } n2d_mesh;
 n2d_mesh *n2d_mesh_load(const char *path);
 void n2d_mesh_free(n2d_mesh *m);
+void n2d_mesh_normals(n2d_mesh *m);      /* after its corners have moved */
 
 /* ---- tracks ---- */
 typedef struct { float pos[3], light; } n2d_vert;
@@ -76,6 +77,8 @@ typedef struct { float t0, t1, p0[3], p1[3], r0[9], r1[9]; } n2d_cut;   /* TV ca
 typedef struct { char car[15]; int paint; char name[20]; } n2d_driver;
 /* channel -1: plays once at pos; else the car's channel starts to repeat the sound, or ends (sound -1) */
 typedef struct { float time, range, volume, pos[3]; int sound, channel, car; } n2d_noise;
+/* the original's dents (0x427b80): the corners of a car's body from this frame on; the first entry of a car is the whole car */
+typedef struct { int frame, car, first, n; } n2d_dent;
 typedef struct {
     char track[17], level[17];
     int sky;                             /* conditions + 1 of a race saved by this program, 0 = not known */
@@ -89,6 +92,7 @@ typedef struct {
     n2d_cloud *cloud;
     n2d_cut *cut;
     int nshots; n2d_shot *shot; int *shot_at;        /* as the sparks; NULL in recordings from files */
+    int ndents, ncorners; n2d_dent *dent; float (*corner)[4];        /* x, y, z, light */
     n2d_spark *spark; int *spark_at;     /* sparks of frame f: spark_at[f] .. spark_at[f + 1] - 1 */
 } n2d_replay;
 n2d_replay *n2d_replay_load(const uint8_t *b, size_t n);

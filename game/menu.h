@@ -43,6 +43,7 @@ typedef struct {
     int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
     int n1titles;                                        /* own: N.I.C.E. 1's title picture before a race on its tracks or in its cars */
     int warmup;                                          /* laps alone directly before a race (the original's option bit 0x1000000) */
+    int dents;                                           /* the original's dents on the cars */
 } menu_settings;
 extern menu_settings g_set;
 void menu_pads(void);                                    /* they have changed: show it */
