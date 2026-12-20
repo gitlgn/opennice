@@ -35,6 +35,8 @@ Found by the owner, causes not looked into yet:
 * N.I.C.E. 1, Hellcat: the rear lights float behind the car. Known: N1 keeps its lamps in the exe, ours are placed from the body's box (`LITS` in `n1car.c`)
 * N.I.C.E. 1, Moscow 1 (found 2026-12-20): the jump is too difficult, even with the Hellcat, the fastest of the three N.I.C.E. 1 cars. Known: the help over gaps (55 % gravity) is the same
   for every jump; the speed needed here and how the original behaves are still to be measured, the other cars and tracks, too
+* N.I.C.E. 1, Malta 1 (found 2026-12-20): after the jump is done, the car is put back too close to the beginning of the jump. To be found out: why it is put back at all after a jump that
+  worked, and how much run-up the place needs (the same question as at the loop of Swiss2)
 
 Idea: flames from the Hellcat's jet engine, as in one of the rendered clips of N.I.C.E. 1 (which one is to be found).
 
