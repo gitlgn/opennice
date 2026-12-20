@@ -246,6 +246,25 @@ enum { MESH_OBJECT, MESH_BILLBOARD, MESH_WHEEL, MESH_BODY };
 static float g_sway;                                     /* of the plant that is added */
 /* an OIF mesh, placed if pos is given, with one stored light per vertex.
  * Light values and shine follow the loader 0x42cfe0 (flag 0x800: lit at night), paint effects on */
+/* Street lamps (Australia 1): the original never lights them, though their bulb is stored brighter than the rest. Own: in the
+ * evening and at night the bulb glows and lights the ground. bulb: right, up, away, as the picture turned to the eye has it */
+static struct { float foot[3], bulb[3]; } g_street[64];
+static int g_nstreet;
+static void street_lamp(const n2d_mesh *m, const n2d_object *at)
+{
+    int i, j, k;
+    for (i = 0; i < m->npolys && g_nstreet < 64; i++) {
+        const n2d_poly *p = &m->poly[i];
+        if (p->b < 0.5f)
+            continue;
+        memcpy(g_street[g_nstreet].foot, at->pos, 12);
+        for (j = 0; j < 3; j++)
+            for (g_street[g_nstreet].bulb[j] = 0, k = 0; k < p->n; k++)
+                g_street[g_nstreet].bulb[j] += at->scale * m->pos[p->c[k].vert][j] / p->n;
+        g_nstreet++;
+    }
+}
+
 static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_object *at, const float *shadow,
                      int type, int paint, const char *paint_name)
 {
@@ -411,6 +430,7 @@ static int load_track(const char *track, const char *level)
     n2d_mesh **mesh, *sky;
     tris t = {0};
     int i, k, q, j, missing = 0, flipped = 0;
+    g_nstreet = 0;
     if (!l)
         return 0;
     g_level = l;
@@ -463,6 +483,8 @@ static int load_track(const char *track, const char *level)
         const n2d_object *o = &l->object[i];
         const n2d_mesh *m = o->obi < l->nobi ? mesh[o->obi] : NULL;
         g_sway = m && l->obi[o->obi].name[0] == '&' ? nature_sways(l->obi[o->obi].name) : 0;
+        if (m && strstr(l->obi[o->obi].name, "aterne"))
+            street_lamp(m, o);
         if (m)
             add_mesh(&t, m, track, o, o->shadow + m->nverts <= l->nshadow ? l->shadow + o->shadow : NULL,
                      l->obi[o->obi].name[0] == '&' ? MESH_BILLBOARD : MESH_OBJECT, -1, NULL);
@@ -1043,6 +1065,7 @@ static void lamps(draw_view *v, double frame)            /* headlights on the ro
 }
 
 /* what shines on all around for a moment: the strongest few for this eye */
+static float g_clear;                                   /* for flash: how much of it the air does not show */
 static void flash(draw_view *v, const float *at, float reach, float r, float g, float b, float k)
 {
     float score[DRAW_FLASHES + 1], mine, d = 0;
@@ -1060,7 +1083,7 @@ static void flash(draw_view *v, const float *at, float reach, float r, float g, 
     if (i == DRAW_FLASHES || (v->nflashes == DRAW_FLASHES && score[i] > mine))
         return;
     memcpy(v->flash[i].pos, at, 12), v->flash[i].reach = reach;
-    v->flash[i].color[0] = r * k, v->flash[i].color[1] = g * k, v->flash[i].color[2] = b * k;
+    v->flash[i].color[0] = r * k, v->flash[i].color[1] = g * k, v->flash[i].color[2] = b * k, v->flash[i].clear = g_clear;
 }
 
 static void flashes(draw_view *v, double frame)
@@ -1095,6 +1118,23 @@ static void flashes(draw_view *v, double frame)
             else
                 flash(v, at, 110, 0.5f, 0.6f, 1, 0.8f * max(min(min(2 * s->size, (10 - s->size) / 3), 1), 0));
         }
+    }
+}
+
+static void street_lamps(draw_view *v, int shine)        /* shine: the glow of the bulbs; else their light on all around */
+{
+    static const float warm[3] = {1, 0.80f, 0.42f};
+    const float k = v->night ? 1 : g_set.weather == EVENING ? 0.45f : 0;
+    int i;
+    for (i = 0; g_set.streetlamps && k > 0 && i < g_nstreet; i++) {
+        const float *f = g_street[i].foot, *b = g_street[i].bulb;
+        float x = f[0] - v->eye[0], z = f[2] - v->eye[2], d = sqrtf(x * x + z * z) + 0.001f, at[3];
+        x /= d, z /= d;
+        at[0] = f[0] + z * b[0] + x * b[2], at[1] = f[1] + b[1], at[2] = f[2] + z * b[2] - x * b[0];
+        if (shine && d < 6000)
+            glow(v, at, 6 + 6000 / (d + 150), warm, k * 0.7f, 0.985f);
+        else if (!shine)
+            at[1] -= 4, g_clear = 0.93f, flash(v, at, 210, warm[0], warm[1], warm[2], k * 0.75f), g_clear = 0;
     }
 }
 
@@ -2048,6 +2088,7 @@ static void draw_scene(draw_view *v, double frame)
     conditions(v);
     lamps(v, frame);
     flashes(v, frame);
+    street_lamps(v, 0);
     if (v->night && g_view == VIEW_RIDE && v->nlamps < DRAW_LAMPS) {        /* the camera has headlights of its own */
         memcpy(v->lamp[v->nlamps].pos, v->eye, 12), memcpy(v->lamp[v->nlamps].right, v->right, 12);
         memcpy(v->lamp[v->nlamps].up, v->up, 12), memcpy(v->lamp[v->nlamps++].fwd, v->fwd, 12);
@@ -2078,6 +2119,7 @@ static void draw_scene(draw_view *v, double frame)
         clouds_and_sparks(v, frame, now);
         car_glows(v, frame);
     }
+    street_lamps(v, 1);
     if (wet) {                                           /* the lamps first: the road shows them too */
         draw_glow(g_shine.v, g_shine.n, g_flare_tex);
         draw_wet(g_ground, 1, (float)fmod(g_rep ? now : frame / 8, 1000));

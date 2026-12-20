@@ -46,6 +46,8 @@ typedef struct {
     int warmup;                                          /* laps alone directly before a race (the original's option bit 0x1000000) */
     int dents;                                           /* the original's dents on the cars */
     int fine;                                            /* own: cars with rounder bodies and wheels (refine.c) */
+    int streetlamps;                                     /* own: they shine in the evening and at night (0 = dark as in 1998) */
+    /* new ones only here at the end: g_set in menu.c is filled by position */
 } menu_settings;
 extern menu_settings g_set;
 void menu_pads(void);                                    /* they have changed: show it */

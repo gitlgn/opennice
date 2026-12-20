@@ -425,7 +425,7 @@ static const char hlsl[] =
     "    if (air.y > 0) for (int j = 0; j < (int)tint.w; j++) { float3 d = p - lamp[4 * j].xyz; float f = dot(d, lamp[4 * j + 3].xyz) - 12;\n"
     "      if (f > 0 && f < 500) { float x = dot(d, lamp[4 * j + 1].xyz) / (9 + 0.34 * f), y = (dot(d, lamp[4 * j + 2].xyz) - 2) / (3 + 0.13 * f);\n"
     "        light += exp(-2.5 * (x * x + y * y)) * beampoint(p, j) * air.y * (1 - f / 500) / (1 + f / 70) * part / 60 * float3(1, 0.97, 0.88); } }\n"
-    "    for (int m = 0; m < (int)haze.w; m++) { float3 d = flash[2 * m].xyz - p; float f = saturate(1 - dot(d, d) * flash[2 * m].w * 1.7); light += flash[2 * m + 1].rgb * f * f * f * part / 900; } }\n"
+    "    for (int m = 0; m < (int)haze.w; m++) { float3 d = flash[2 * m].xyz - p; float f = saturate(1 - dot(d, d) * flash[2 * m].w * 1.7); light += flash[2 * m + 1].rgb * flash[2 * m + 1].w * f * f * f * part / 900; } }\n"
     "  if (air.x > 0 && vol.x > 0) light += room(way, far, z, cell);\n"
     "  float mist = z > 59000 ? 0 : 1 - exp(-max(far - 250, 0) * air.z);\n"
     "  return float4(light * (1 - mist) + haze.rgb * mist, mist); }\n"
@@ -1403,7 +1403,7 @@ void draw_begin(const draw_view *v)
     memcpy(cbv.haze, v->haze_color, 12), cbv.haze[3] = v->air ? (float)v->nflashes : 0;
     for (i = 0; i < v->nflashes; i++) {
         memcpy(cbv.flash[2 * i], v->flash[i].pos, 12), cbv.flash[2 * i][3] = 1 / (v->flash[i].reach * v->flash[i].reach);
-        memcpy(cbv.flash[2 * i + 1], v->flash[i].color, 12);
+        memcpy(cbv.flash[2 * i + 1], v->flash[i].color, 12), cbv.flash[2 * i + 1][3] = 1 - v->flash[i].clear;
     }
     cbv.look[0] = (float)want_hdr, cbv.look[1] = (float)around_ready, cbv.look[2] = around_size > 256 ? 9.0f : 8.0f;
     if (!roof_ready)

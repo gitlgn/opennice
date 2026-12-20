@@ -46,7 +46,7 @@ typedef struct {
     float shafts, cones, haze, haze_color[3];            /* light of the sun and of the lamps in it; haze: what a unit of way takes */
     float room[3];                                       /* light in the room (volumetric): how much more where the way is mostly in shade (0 = as before), seen from the side, density */
     int nflashes;
-    struct { float pos[3], reach, color[3]; } flash[DRAW_FLASHES];        /* explosions, weapons, brake lights: shine on all around */
+    struct { float pos[3], reach, color[3], clear /* 1 = not seen in the air */; } flash[DRAW_FLASHES];        /* explosions, weapons, brake lights: shine on all around */
     float eye_open;                                      /* light of the open air for the eye (adapting to the dark); 0 = none */
     float since;                                         /* seconds since the last picture (motion blur); 0 = a cut, nothing is carried over */
 } draw_view;

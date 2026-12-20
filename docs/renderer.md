@@ -360,6 +360,7 @@ Own additions, all under the setting `atmosphere` (0, 1).
 * Haze: by day and in the evening far things go over into the sky's own colour near the horizon (half of it, half grey blue), e-fold after 13000 units by day, 9000 in the
   evening. The other conditions have the original's fog. Not in the rear-view mirror.
 * Flashes: explosions (reach 200), rockets, tracers, lightning, the beam and at night the tail lights shine on everything around and in the air; the eight strongest for the eye.
+* Street lamps (Australia 1, setting `streetlamps`, own): in the evening (45 %) and at night the bulb glows and shines on the ground (reach 210) as one of the flashes; the air shows only 7 % of it.
 * Smoke and dust are lit as round puffs: sunny and shaded side, light through them against the sun, shadows, at night headlights and flashes (they were nearly black there).
 * Cost at 2560x1440: 0.2 to 0.3 ms.
 
