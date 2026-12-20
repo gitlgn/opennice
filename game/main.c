@@ -268,6 +268,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
         }
         if (p->flags & 0x800)
             shine = SHINE_LAMP;
+        t.tex = p->tex < 0 || glass ? -1 : painted ? paint : face_texture(texdir, m->tex[p->tex].name, p->flags);
         for (k = 0; k < p->n; k++) {
             const float *s = m->pos[p->c[k].vert], *n = m->normal[p->c[k].vert], *r = at->rot;
             draw_vertex *d = &c[k];
@@ -282,13 +283,12 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
             d->kind = (float)(figure ? DRAW_FIGURE : smooth ? DRAW_SMOOTH : DRAW_FLAT_OBJECT);
             if (type == MESH_BILLBOARD) {
                 d->kind = DRAW_BILLBOARD, d->a = 1, d->b = 0;
-                if (p->tex >= 0)                         /* its colour is not used: the wind */
+                if (t.tex >= 0)                          /* its colour is not used: the wind. Without a picture (Australia's lamps name one the game does not have) it is */
                     d->color[0] = g_sway, d->color[1] = fmodf(fabsf(at->pos[0] * 0.37f + at->pos[2] * 0.73f), 6.2832f), d->color[2] = 0;
                 for (j = 0; j < 3; j++)
                     d->pos[j] = at->pos[j], d->normal[j] = at->scale * s[j];
             }
         }
-        t.tex = p->tex < 0 || glass ? -1 : painted ? paint : face_texture(texdir, m->tex[p->tex].name, p->flags);
         for (q = 2; q < p->n; q++) {
             t.v[0] = c[0], t.v[1] = c[q - 1], t.v[2] = c[q];
             if (!smooth && type != MESH_BILLBOARD) {
