@@ -132,7 +132,9 @@ static int texture_as(const char *dir, const char *name, int solid)   /* <dir>\T
         }
         free(b);
     }
-    if (id < 0)
+    if (id < 0 && strlen(name) > 8)                      /* the original only knows the last 8 letters (0x455c20): kleinkram is LEINKRAM.TGA */
+        id = texture_as(dir, name + strlen(name) - 8, solid);
+    else if (id < 0)
         fprintf(stderr, "no texture %s\n", key);
     if ((t = realloc(g_tex, sizeof *t * (size_t)(g_ntex + 1))) != NULL) {
         g_tex = t;
@@ -283,7 +285,7 @@ static void add_mesh(tris *l, const n2d_mesh *m, const char *texdir, const n2d_o
             d->kind = (float)(figure ? DRAW_FIGURE : smooth ? DRAW_SMOOTH : DRAW_FLAT_OBJECT);
             if (type == MESH_BILLBOARD) {
                 d->kind = DRAW_BILLBOARD, d->a = 1, d->b = 0;
-                if (t.tex >= 0)                          /* its colour is not used: the wind. Without a picture (Australia's lamps name one the game does not have) it is */
+                if (t.tex >= 0)                          /* its colour is not used: the wind. Without a picture it is */
                     d->color[0] = g_sway, d->color[1] = fmodf(fabsf(at->pos[0] * 0.37f + at->pos[2] * 0.73f), 6.2832f), d->color[2] = 0;
                 for (j = 0; j < 3; j++)
                     d->pos[j] = at->pos[j], d->normal[j] = at->scale * s[j];

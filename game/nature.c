@@ -34,7 +34,7 @@ int nature_rock(const char *t)
     return 0;
 }
 
-float nature_sways(const char *p) { return has(p, "kaktus") || has(p, "rind") ? 0 : has(p, "palm") || has(p, "bush") ? 1.0f : has(p, "tanne") ? 0.45f : 0.7f; }
+float nature_sways(const char *p) { return has(p, "kaktus") || has(p, "rind") || has(p, "latern") ? 0 : has(p, "palm") || has(p, "bush") ? 1.0f : has(p, "tanne") ? 0.45f : 0.7f; }
 
 void nature_spice(n2d_level *l, const char *track)
 {

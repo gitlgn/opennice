@@ -499,7 +499,7 @@ Read from the disassembly, checked by eye only (no emulator run, no picture of t
 Career, multiplayer and key assignment in the menus. Items, dents, flames, dashboard, the English `n2_arc.exe`.
 
 Checked: all 61 levels load with the same triangle, road point and object counts as `tools/lvl.py`
-(12 of them name a texture `kleinkram` that the game does not have: flat colour, as in the original);
+(13 meshes name a texture `kleinkram`: the original only compares the last 8 letters of a name (0x455c20), so it is `LEINKRAM.TGA`);
 all 47 cars drawn. Menus: every screen as a picture, all tracks and cars flicked through, keys, mouse and
 settings file in a hidden window; races started, driven by keys, paused, restarted and left there, whole races
 of computer drivers to the result. Not tried yet: gamepad, menu sounds, a surround system, full screen, the folder question.

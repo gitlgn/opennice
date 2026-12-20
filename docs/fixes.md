@@ -44,4 +44,4 @@ Everything else that differs on purpose is listed in [status.md](status.md#diffe
 |---|---|
 | Black spots in the paint: doors of the Ente, roof of the Armageddon, sides of the bus | inner and outer faces share corners, their common normals cancelled each other out; every side has its own now (`game/refine.c`) |
 | With one controller chosen the others were dead in the menus, and the choice showed only a number | every controller works in the menus; the choice shows the names and remembers the device, not its number |
-| Australia's street lamps were bright green, yellow or orange | they name a picture the game does not have, and the numbers for the wind in trees were taken for their colour; now white, as their file says |
+| Barriers, beacons, barrels, straw bales and telegraph poles on four tracks were plain grey or blue, Australia's street lamps bright green | their picture `kleinkram` was not found: the original only looks at the last 8 letters of a name, and the file is called `LEINKRAM.TGA`. For the lamps the numbers for the wind in trees were then taken for a colour, too |
