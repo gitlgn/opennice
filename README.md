@@ -100,7 +100,7 @@ Keyboard and gamepad work at the same time; there is nothing to switch. All 14 a
 | Device | Supported? |
 |---|---|
 | **Keyboard** | yes |
-| **Xbox controllers** (360, One, Series) and others that work as an Xbox controller (XInput) | yes, with analogue steering, throttle and brake, and vibration (strength adjustable); also in the menus. Up to four may be connected: the one used last drives, or choose one in Settings > "Controls" |
+| **Xbox controllers** (360, One, Series) and others that work as an Xbox controller (XInput) | yes, with analogue steering, throttle and brake, and vibration (strength adjustable); also in the menus. Up to four may be connected: the one used last drives, or choose one by its name in Settings > "Controls"; all of them work in the menus |
 | **PlayStation, Switch and older controllers** | not directly; only through a program that presents them as an Xbox controller, such as Steam Input or DS4Windows (not tested) |
 | **Steering wheels, pedals, joysticks** | not directly, and no force feedback |
 | **Mouse** | menus only |

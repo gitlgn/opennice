@@ -41,6 +41,7 @@
 #include "films.h"
 #include "arcade.h"
 #include "keymap.h"
+#include "pads.h"
 #include "music.h"
 #include "n1track.h"
 #include "n1car.h"
@@ -3968,36 +3969,40 @@ static void shake(int on)                                /* the motors; off when
         set((DWORD)(g_pad_now < 0 ? 0 : g_pad_now), &now), last = now;
 }
 
-/* Which controller drives: the one chosen, or the one on which something was pressed last. Asking for one that is not
- * there is slow, so the missing ones are asked in turn, one each half second. */
+/* Two questions: which controller drives (the one chosen; without a choice, or when that one is not there, the one used last)
+ * and whose buttons count now (free: in the menus and after the race the one used last, whatever was chosen). Asking for one
+ * that is not there is slow, so the missing ones are asked in turn, one each half second. */
 typedef DWORD (WINAPI *pad_read)(DWORD, XINPUT_STATE *);
 static int pad_used(const XINPUT_GAMEPAD *a)
 {
     return a->wButtons || a->bLeftTrigger > 100 || a->bRightTrigger > 100 || abs(a->sThumbLX) > 16000 || abs(a->sThumbLY) > 16000;
 }
-static int pad_pick(pad_read get, double dt, XINPUT_STATE *s)    /* 0 = none */
+static int pad_pick(pad_read get, double dt, int free, XINPUT_STATE *s)    /* 0 = none */
 {
     static double wait;
-    static int turn, first = 1;
+    static int turn, first = 1, last = -1;
     XINPUT_STATE all[4];
-    int i, look = -1, want = g_set.controller - 1, pads = g_pads, before = g_pad_now, now;
+    int i, look = -1, pads = g_pads, before = g_pad_now, now, want;
     if ((wait -= dt) <= 0)
         wait = 0.5, look = turn = (turn + 1) & 3;
     for (i = 0; i < 4; i++)
         if (pads >> i & 1 || i == look || first) {
             int ok = get((DWORD)i, &all[i]) == ERROR_SUCCESS;
-            if (ok != (pads >> i & 1))
-                log_line("controller %d %s", i + 1, ok ? "found" : "gone");
             g_pads = ok ? g_pads | 1 << i : g_pads & ~(1 << i);
+            if (ok && !(pads >> i & 1))
+                pad_found(i);
+            else if (!ok && pads >> i & 1)
+                log_line("controller %d gone", i + 1);
         }
     first = 0;
-    now = g_pad_now >= 0 && g_pads >> g_pad_now & 1 ? g_pad_now : -1;
-    if (want >= 0)
-        now = g_pads >> want & 1 ? want : -1;
-    else if (now < 0 || !pad_used(&all[now].Gamepad))    /* held buttons keep it */
+    if (last >= 0 && !(g_pads >> last & 1))
+        last = -1;
+    if (last < 0 || !pad_used(&all[last].Gamepad))       /* held buttons keep it */
         for (i = 3; i >= 0; i--)
-            if (g_pads >> i & 1 && (now < 0 || pad_used(&all[i].Gamepad)))
-                now = i;
+            if (g_pads >> i & 1 && (last < 0 || pad_used(&all[i].Gamepad)))
+                last = i;
+    want = pad_chosen();
+    now = want >= 0 ? want : last;
     if (now != g_pad_now) {
         shake(0);                                        /* the one before must not go on shaking */
         g_pad_now = now;
@@ -4006,9 +4011,10 @@ static int pad_pick(pad_read get, double dt, XINPUT_STATE *s)    /* 0 = none */
     }
     if (g_pads != pads || now != before)
         menu_pads();
-    if (now >= 0)
-        *s = all[now];
-    return now >= 0;
+    i = free ? last : now;
+    if (i >= 0)
+        *s = all[i];
+    return i >= 0;
 }
 
 static void gamepad(HWND h, double dt)                   /* cross or left stick, A, B, Start */
@@ -4029,7 +4035,7 @@ static void gamepad(HWND h, double dt)                   /* cross or left stick,
         shake(0);
         return;
     }
-    if (!pad_pick(get, dt, &s)) {
+    if (!pad_pick(get, dt, g_menu || g_live != 1, &s)) {
         held = -1;
         return;
     }

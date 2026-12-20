@@ -37,6 +37,7 @@ Everything else that differs on purpose is listed in [status.md](status.md#diffe
 | Computer cars stood still on some N.I.C.E. 1 tracks | see-through arches stopped them; whoever does not get on for 15 s is put further now |
 | On tracks of N.I.C.E. 1 the view jumped onto the car at the end of a tunnel | unseen rock across the road counted as a wall for the camera; what the road leads through does not any more |
 | Only the first controller worked | the others were not asked; now the one used last drives, or the one chosen |
+| With one controller chosen the others were dead in the menus, and the choice showed only a number | every controller works in the menus; the choice shows the names and remembers the device, not its number |
 
 ## In opennice, since the first release
 

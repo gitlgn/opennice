@@ -21,6 +21,7 @@
 #include "arcade.h"
 #include "films.h"
 #include "keymap.h"
+#include "pads.h"
 #include "version.h"
 #include "tables.h"
 #include "music.h"
@@ -62,7 +63,7 @@ static const struct { const char *name; int *value, min, max; } setting[] = {
     {"shadows", &g_set.shadows, 0, 2}, {"corners", &g_set.corners, 0, 1}, {"glow", &g_set.glow, 0, 1}, {"rumble", &g_set.rumble, 0, 100}, {"wetroad", &g_set.wet, 0, 1}, {"lensflares", &g_set.flares, 0, 1},
     {"randomweather", &g_set.random, 0, 1}, {"reversed", &g_set.reverse, 0, 3}, {"field", &g_set.field, 0, 2}, {"adaptstrength", &g_set.adapt, 0, 1}, {"careeradapt", &g_set.career_adapt, 0, 1}, {"paidrepair", &g_set.paid_repair, 0, 1},
     {"opponentswait", &g_set.wait, 0, 1}, {"warmup", &g_set.warmup, 0, 1}, {"dents", &g_set.dents, 0, 1}, {"finecars", &g_set.fine, 0, 1}, {"nitro", &g_set.nitro, 0, 1}, {"solidtrees", &g_set.trees, 0, 1}, {"realisticpower", &g_set.realistic, 0, 1},
-    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"nice1ground", &g_set.n1land, 0, 1}, {"nice1titles", &g_set.n1titles, 0, 1}, {"controller", &g_set.controller, 0, 4}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
+    {"gravity", &g_set.gravity, 100, 300}, {"grip", &g_set.grip, 20, 100}, {"nice1plain", &g_set.n1plain, 0, 1}, {"nice1weaponsoff", &g_set.n1arms_off, 0, 1}, {"nice1ground", &g_set.n1land, 0, 1}, {"nice1titles", &g_set.n1titles, 0, 1}, {"controller", &g_set.controller, 0, 4}, {"controllerid", &g_set.controller_id, 0, 0x7fffffff}, {"distance", &g_set.bykm, 0, 1}, {"km", &g_set.km, 5, 100},
     {"brakereverse", &g_set.brakeback, 0, 1}, {"mph", &g_set.mph, 0, 1},
     {"trialgoal", &g_set.goal, 0, 1}, {"triallaps", &g_set.triallaps, 1, 24}, {"ghost", &g_set.ghost, 0, 2}, {"clearghost", &g_set.clearghost, 0, 1},
     {"springs", &g_set.spring, -2, 2}, {"gearing", &g_set.gears, -2, 2}, {"tyres", &g_set.tyres, 0, 2},
@@ -2195,11 +2196,13 @@ static void build(void)
     case SCREEN_KEYS:
         snprintf(value(T("Gears", "Schaltung"), &g_set.manual, 0, 1, 1, 0, T("From the next race on", "Ab dem n\xe4" "chsten Rennen"))->shown, 64, "%s", g_set.manual ? T("manual", "manuell") : T("automatic", "Automatik"));
         {
-            row *r = value(T("Controller", "Controller"), &g_set.controller, 0, 4, 1, MENU_RUMBLE, T("Automatic: the one used last; the one chosen shakes briefly", "Automatisch: der zuletzt benutzte; der gew\xe4hlte vibriert kurz"));
-            if (g_set.controller)
-                snprintf(r->shown, 64, g_pads >> (g_set.controller - 1) & 1 ? "%d" : T("%d, not connected", "%d, nicht verbunden"), g_set.controller);
+            row *r = value(T("Controller", "Controller"), &g_set.controller, 0, 4, 1, MENU_RUMBLE, T("Which one drives. Automatic: the one used last. In the menus all of them work", "Welcher f\xe4hrt. Automatisch: der zuletzt benutzte. In den Men\xfcs gehen alle"));
+            if (g_set.controller && pad_chosen() >= 0)
+                snprintf(r->shown, 64, "%.31s", pad_name(pad_chosen()));
+            else if (g_set.controller)
+                snprintf(r->shown, 64, "%s", T("the chosen one is not connected", "der gew\xe4hlte ist nicht verbunden"));
             else if (g_pad_now >= 0)
-                snprintf(r->shown, 64, T("automatic (%d)", "automatisch (%d)"), g_pad_now + 1);
+                snprintf(r->shown, 64, T("automatic (%.19s)", "automatisch (%.19s)"), pad_name(g_pad_now));
             else
                 snprintf(r->shown, 64, "%s", T("automatic, none connected", "automatisch, keiner verbunden"));
         }
@@ -2419,6 +2422,8 @@ static int goes_round(const row *r)                     /* lists go round; numbe
 static int can_go(const row *r, int dir)                 /* the arrow of this side is shown active */
 {
     int n = *r->value + dir * r->step;
+    if (r->value == &g_set.controller)
+        return pad_next(n - dir, dir) != n - dir;
     return goes_round(r) || (n >= r->min && n <= r->max);
 }
 static int change_by(int dir, int round)                 /* round: Enter or a click on the row turns a switch round */
@@ -2430,9 +2435,13 @@ static int change_by(int dir, int round)                 /* round: Enter or a cl
     n = *r->value + dir * r->step;
     if (n < r->min || n > r->max)
         n = goes_round(r) || (round && r->max - r->min == 1) ? (n < r->min ? r->max : r->min) : *r->value;
+    if (r->value == &g_set.controller)
+        n = pad_next(*r->value, dir);                    /* only those that are there */
     if (n == *r->value)
         return MENU_NOTHING;
     *r->value = n;
+    if (r->value == &g_set.controller)
+        pad_choose(n);
     noise("Menu");
     if (r->value == &g_pick_car && n < g_nwon)
         g_set.car = g_won[n];

@@ -39,7 +39,8 @@ typedef struct {
     int vol;                                             /* own: light of the sun in the air as beams through openings (0 = as before) */
     int n1plain;                                         /* own: N.I.C.E. 1's tracks without the help over jumps and through loops (0 = with it) */
     int n1land;                                          /* own: land up on the plateaus of N.I.C.E. 1's TRACK PACK (0 = as N1) */
-    int controller;                                      /* own: which controller drives: 0 the one used last, 1 to 4 that one only */
+    int controller;                                      /* own: which controller drives: 0 the one used last, 1 to 4 that one (pads.c) */
+    int controller_id;                                   /* own: the device chosen there, maker << 16 | product (0 = unknown) */
     int n1arms_off;                                      /* own: weapons "all" without N.I.C.E. 1's ball bearings and deflector (0 = with them) */
     int n1titles;                                        /* own: N.I.C.E. 1's title picture before a race on its tracks or in its cars */
     int warmup;                                          /* laps alone directly before a race (the original's option bit 0x1000000) */
