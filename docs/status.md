@@ -37,6 +37,8 @@ Found by the owner, causes not looked into yet:
   for every jump; the speed needed here and how the original behaves are still to be measured, the other cars and tracks, too
 * N.I.C.E. 1, Malta 1 (found 2026-12-20): after the jump is done, the car is put back too close to the beginning of the jump. To be found out: why it is put back at all after a jump that
   worked, and how much run-up the place needs (the same question as at the loop of Swiss2)
+* N.I.C.E. 1 cars (found 2026-12-20): the single race shows the values of N.I.C.E. 2's cars, but none for these three. Known: the card (`card()` in `menu.c`) reads the original's table
+  AutoDB, where they are not. Their brakes and grip are in `n1car.c`; power, top speed and 0 to 100 km/h are to be worked out or measured. The demo's cars are to be checked, too
 
 Idea: flames from the Hellcat's jet engine, as in one of the rendered clips of N.I.C.E. 1 (which one is to be found).
 
