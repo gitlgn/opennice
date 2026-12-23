@@ -1,4 +1,4 @@
-opennice 1.0.1
+opennice 1.0.2
 ==============
 
 opennice is an open reimplementation of the racing game N.I.C.E. 2 (Synetic 1998, English

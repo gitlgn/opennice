@@ -6,7 +6,7 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: version 1.0.1** for Windows 10 and 11. What is done and open, and the differences from the original:
+**Status: version 1.0.2** for Windows 10 and 11. What is done and open, and the differences from the original:
 **[docs/status.md](docs/status.md)**.
 
 ## Pictures
@@ -87,7 +87,7 @@ The most important ones; [the full list](docs/fixes.md) also has those of openni
 1. **Get the original game.** opennice contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English (the German *KingSize* edition, too, with its update 1.0.4a)
    (*BreakNeck*), as sold DRM-free by GOG: **[gog.com/en/game/nice_2](https://www.gog.com/en/game/nice_2)**.
    Install it as usual.
-2. **Download `opennice-1.0.1.zip`** from the [releases](../../releases), unpack it to a folder you can write to
+2. **Download `opennice-1.0.2.zip`** from the [releases](../../releases), unpack it to a folder you can write to
    (for example `Documents\opennice`, not `C:\Program Files`) and start `opennice.exe`. That is all: a GOG installation
    is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
    Windows may warn because the program is not signed: "More info" > "Run anyway".
@@ -131,7 +131,7 @@ None of these files is part of this repository or of the releases. Only the firs
 | **Soundtrack of N.I.C.E. 2** | optional | music in the race | [Steam](https://store.steampowered.com/app/1286440/), free, needs the game there | Steam installation by itself, or a folder `Music` in the game's folder |
 | **Soundtrack of N.I.C.E. 1** | optional | music in the race | [Steam](https://store.steampowered.com/app/1285980/), free, needs the game there | Steam installation by itself |
 | **Your own music** | optional | WAV, MP3, WMA, M4A or FLAC | your own files | Settings > Sound > "Titles and folder" |
-| **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.1.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
+| **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.2.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
 | **Media Feature Pack** | only on Windows N editions | music other than WAV | Windows settings, optional features | by itself |
 
 ## German or English version?
@@ -179,7 +179,7 @@ needs the chosen track and cars; the lobby says who lacks what.
   [*N.I.C.E. 2* Soundtrack](https://store.steampowered.com/app/1286440/NICE_2_Soundtrack/)
   (needs [the game](https://store.steampowered.com/app/853330/)). A folder `Music` in the game's folder counts as well,
   and any folder of your own music (Settings > Sound > Titles and folder).
-* **HD textures.** `opennice-HD-1.0.1.zip` beside it in the releases is the HD add-on: the upscaler
+* **HD textures.** `opennice-HD-1.0.2.zip` beside it in the releases is the HD add-on: the upscaler
   [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN) and the model [4x-HDCube](https://github.com/Venomalia/HDcube),
   both unchanged and with their own licences. Put its folder `hdtool` beside `opennice.exe` and choose
   Settings > Picture > "Make HD textures": the **first run makes all of about 850 pictures once on your computer**
