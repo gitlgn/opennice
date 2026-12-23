@@ -57,6 +57,8 @@ typedef struct {
     float lights[6];                     /* #LITS: tail lights x, y, z, headlights x, y, z (both sides) */
     int npaints; n2d_name paint[32];     /* N2's cars have 8 (the engine keeps 10), N.I.C.E. 1's up to 24 */
     int klass;                           /* the original races cars of one class against each other */
+    float hp, top, mass, brake, grip;    /* out of its own values, as AutoDB has them (docs/formats.md); top in km/h */
+    int gears;
 } n2d_car;
 int n2d_car_load(const char *code, n2d_car *out);
 /* many cars had other names and paints in the demo; a driver's paint from OLD_PAINT on means that look (only cars

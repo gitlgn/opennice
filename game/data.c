@@ -469,6 +469,7 @@ static int car_load(const char *code, n2d_car *c)
 {
     char path[128], *t, *line, *next, *f, *e;
     int key = 0, i;
+    float turns = 0, ratio = 0, torque[16] = {0};
     memset(c, 0, sizeof *c);
     snprintf(c->dir, sizeof c->dir, "%s", code);
     snprintf(path, sizeof path, "Autos\\%s\\%s.txt", code, code);
@@ -480,7 +481,8 @@ static int car_load(const char *code, n2d_car *c)
             *next++ = 0;
         line += *line == '"';                           /* some files quote everything */
         if (line[0] == '#') {
-            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : !_strnicmp(line, "#KLAS", 5) ? 4 : 0;
+            key = !_strnicmp(line, "#REIF", 5) ? 1 : !_strnicmp(line, "#TEXT", 5) ? 2 : !_strnicmp(line, "#LITS", 5) ? 3 : !_strnicmp(line, "#KLAS", 5) ? 4
+                : !_strnicmp(line, "#NMKU", 5) ? 5 : !_strnicmp(line, "#GETR", 5) ? 6 : !_strnicmp(line, "#GRIP", 5) ? 7 : !_strnicmp(line, "#BREM", 5) ? 8 : 0;
             continue;
         }
         if (*line == '!' && (f = strchr(line, ',')) != NULL) {      /* !code,name of the car */
@@ -499,6 +501,18 @@ static int car_load(const char *code, n2d_car *c)
                 snprintf(c->paint[c->npaints++].name, 33, "%s", f);
             if (key == 4 && !i)
                 c->klass = atoi(f);
+            if (key == 5 && i < 16)
+                torque[i] = (float)atof(f);
+            if (key == 6 && i == 0)
+                turns = (float)atof(f);
+            if (key == 6 && i == 1)
+                c->gears = atoi(f);
+            if (key == 6 && i == c->gears + 3)           /* behind reverse and neutral */
+                ratio = (float)atof(f);
+            if (key == 7 && (i == 0 || i == 5))
+                *(i ? &c->mass : &c->grip) = (float)atof(f);
+            if (key == 8 && i == 0)
+                c->brake = (float)atof(f);
             if (key == 3 && i < 6)
                 c->lights[i] = (float)atof(f);
             if (key == 1) {
@@ -513,6 +527,10 @@ static int car_load(const char *code, n2d_car *c)
         key = 0;
     }
     free(t);
+    for (i = 0; i < 16 && i * 1000 <= turns + 500; i++)  /* hp = Nm x rpm / 7022 */
+        c->hp = torque[i] * (float)i / 7.022f > c->hp ? torque[i] * (float)i / 7.022f : c->hp;
+    if (ratio > 0)
+        c->top = turns * 0.104720f * c->radius / ratio * 0.36f;
     return c->wheel_mesh[0] != 0;
 }
 

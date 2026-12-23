@@ -227,6 +227,31 @@ static int measure(const n1car *c, carfile *f, geometry *g)
     return 1;
 }
 
+static double end_of(const n1car *c, const geometry *g, double x, double y, int front)      /* z of the body's end at x, y */
+{
+    double best = 0;
+    int i, k, j, found = 0;
+    tbo t;
+    const uint8_t *e;
+    if (tbo_read(c, 1, &t))
+        for (e = t.face, i = 0; i < t.nf; i++, e += 20 + 8 * (size_t)rd16(e))
+            for (k = 2; k < (int)rd16(e); k++) {         /* the triangles of its fan */
+                double p[3][3], d, a, b, z;
+                for (j = 0; j < 3; j++)
+                    to_n2(c, g, t.vert + 12 * (size_t)rd16(e + 20 + 8 * (size_t)(j ? k - 2 + j : 0)), p[j]);
+                d = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+                if (fabs(d) < 1e-6)
+                    continue;
+                a = ((x - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (y - p[0][1])) / d;
+                b = ((p[1][0] - p[0][0]) * (y - p[0][1]) - (x - p[0][0]) * (p[1][1] - p[0][1])) / d;
+                z = p[0][2] + a * (p[1][2] - p[0][2]) + b * (p[2][2] - p[0][2]);
+                if (a >= 0 && b >= 0 && a + b <= 1 && (!found || (front ? z > best : z < best)))
+                    best = z, found = 1;
+            }
+    free(t.b);
+    return found ? best : front ? g->hi[2] : g->lo[2];
+}
+
 /* ---- the paints: all pictures of TXPAGES\<car> but the wheel sprites, in the order of their names ---- */
 static int by_name(const void *a, const void *b) { return _stricmp((const char *)a, (const char *)b); }
 
@@ -279,6 +304,7 @@ static uint8_t *car_text(const n1car *c, size_t *size)
     geometry g;
     section *s;
     int i, k, np, at;
+    double x, y;
     if (!template_of(c, &f) || !measure(c, &f, &g) || (np = paints(c, paint)) == 0)
         return NULL;
     s = find(&f, "REIF", 7);
@@ -299,9 +325,11 @@ static uint8_t *car_text(const n1car *c, size_t *size)
     put(s, 0, c->brake[0]), put(s, 1, c->brake[1]);
     s = find(&f, "KLAS", 1);
     snprintf(s->tok[0], sizeof s->tok[0], "%d", c->klass);
-    s = find(&f, "LITS", 6);                             /* N1 keeps its lamps in the exe: here from the body's box */
-    put(s, 0, 0.7 * g.hi[0]), put(s, 1, g.lo[1] + 0.45 * (g.hi[1] - g.lo[1])), put(s, 2, g.lo[2] - 0.1);
-    put(s, 3, 0.7 * g.hi[0]), put(s, 4, g.lo[1] + 0.35 * (g.hi[1] - g.lo[1])), put(s, 5, g.hi[2] - 0.2);
+    s = find(&f, "LITS", 6);                             /* N1 keeps its lamps in the exe: here on the body's ends */
+    x = 0.7 * g.hi[0], y = g.lo[1] + 0.45 * (g.hi[1] - g.lo[1]);
+    put(s, 0, x), put(s, 1, y), put(s, 2, end_of(c, &g, x, y, 0) - 0.1);
+    y = g.lo[1] + 0.35 * (g.hi[1] - g.lo[1]);
+    put(s, 3, x), put(s, 4, y), put(s, 5, end_of(c, &g, x, y, 1) - 0.2);
     at = snprintf(out, sizeof out, "!%s,%s\r\n", c->code, c->title);
     for (i = 0; i < f.n && at < (int)sizeof out - 400; i++) {
         at += snprintf(out + at, sizeof out - (size_t)at, "#%s\r\n", f.s[i].key);

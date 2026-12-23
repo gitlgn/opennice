@@ -660,7 +660,9 @@ static int guard(EXCEPTION_POINTERS *e)
 
 /* ---- N.I.C.E. 1's jumps and loops: N2's physics stays as it is, this helps after each of its steps (only on N1 tracks,
  * the same on every computer). In the gap of a jump the air carries a car (gravity there N1_LIFT of the race's); a car that
- * fell into it is put behind it. Through a loop a car drives as in N.I.C.E. 1 (loop_ride). Switched off with n1plain. */
+ * fell into it is put behind it. Through a loop a car drives as in N.I.C.E. 1 (loop_ride). Switched off with n1plain.
+ * Every car is to get round every track: gravity over a gap goes by the car's speed (gap_ride), a slow car is pushed
+ * through a loop, the road before a loop holds a car, and no car is put where the road leans (n1_place). */
 #define N1_LIFT 0.55f
 #define N1_AT(c) (N2_OWN + 0xe00 + 16 * (uint32_t)(c))   /* per car: farthest road point, time of the picture, last road point,
                                                             seconds without getting farther */
@@ -708,6 +710,36 @@ static void wf32(uint32_t a, float v) { n2_put_f32(a, v); }
 #define N1_FAR (16384.0f / 12)                 /* N1: more than 16384 of its units from the road point */
 #define N1_BELOW 150.0f                          /* fallen this far below the road (its lowest point of the next N1_AHEAD) */
 #define N1_AHEAD 12                                       /* N1: 16384 units from its road point, some 38 points here */
+#define N1_LOST 40.0f                                     /* a player on the gas, and a car put back to run up again: put past the place after so long */
+#define N1_AGAIN 400                                      /* so many road points back is a new try at the same place (two loops in a row) */
+#define N1_RUN 60                                         /* put back at least so many road points (some 200 m) before a jump */
+static int n1_place(int point)                           /* the last road point up to this one where a car stands and has a run-up */
+{
+    int k, to = (point % g_nzone + g_nzone) % g_nzone;
+    for (k = 0; k < g_nzone && g_zone[to]; k++)
+        to = (to - 1 + g_nzone) % g_nzone;
+    for (k = 1; k < N1_RUN && !g_zone[(to + k) % g_nzone]; k++)
+        ;
+    if (k < N1_RUN && g_zone[(to + k) % g_nzone] == N1_JUMP)
+        for (k = N1_RUN - k; k > 0 && !g_zone[(to - 1 + g_nzone) % g_nzone]; k--)
+            to = (to - 1 + g_nzone) % g_nzone;
+    return to;
+}
+
+static int n1_past(int point)                            /* the first road point from this one on where a car can start from rest: */
+{                                                        /* not in a gap or a loop nor just behind it (N1_ON), nor so near before a jump */
+    int i, k, j, to = (point % g_nzone + g_nzone) % g_nzone;
+    for (i = 0; i < g_nzone; i++, to = (to + 1) % g_nzone) {
+        for (k = 0; k < N1_RUN && g_zone[(to + k) % g_nzone] != N1_JUMP; k++)
+            ;
+        for (j = 0; j < N1_ON && !g_zone[(to - j + g_nzone) % g_nzone]; j++)
+            ;
+        if (j == N1_ON && k == N1_RUN)
+            return to;
+    }
+    return n1_place(point);
+}
+
 static void n1_back(uint32_t car, int point)
 {
     uint32_t c = (car - CARS) / CAR_SIZE;
@@ -725,6 +757,8 @@ static void n1_back(uint32_t car, int point)
 #define N1_LOOP_G (2560.0f / 256 / 256 * 120)           /* 4.69 in the engine's velocity (m/s) a second */
 #define N1_LOOP_FALL (5688.89f / 256)                   /* 80 km/h */
 #define N1_LOOP_AI (N1_LOOP_FALL * 1.3f)                /* a computer driver in a loop at least: 104 km/h */
+#define N1_LOOP_PUSH 40.0f                               /* m/s^2 for a player on the gas, up to N1_LOOP_CARRY; who lets go falls */
+#define N1_LOOP_CARRY (N1_LOOP_FALL * 1.5f)             /* 120 km/h */
 #define N1_LOOP_RUN 80                                   /* put back this many road points (36) before the loop, to run up */
 #define N1_LOOP_AWAY 200.0f                              /* farther from the road point it belongs to: fallen (the road is
                                                             some 210 wide, its points 36 apart) */
@@ -748,7 +782,7 @@ static void loop_ride(uint32_t car, int seg, float dt, float air_g)
     if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > N1_LOOP_AWAY * N1_LOOP_AWAY) {   /* fell off, far from its road point */
         while (g_zone[(start - 1 + g_nzone) % g_nzone] == N1_LOOP && start != (seg + 1) % g_nzone)
             start = (start - 1 + g_nzone) % g_nzone;
-        n1_back(car, (start - N1_LOOP_RUN + g_nzone) % g_nzone);
+        n1_back(car, n1_place(start - N1_LOOP_RUN));
         return;
     }
     if (computer && sqrtf(v) < N1_LOOP_AI && wheels) {   /* computer drivers keep the speed N1's give them in loops (its road
@@ -757,6 +791,15 @@ static void loop_ride(uint32_t car, int seg, float dt, float air_g)
         for (k = 0; k < 3; k++)
             wf32(car + 4 * (VEL + (unsigned)k), sqrtf(v) > 1 ? rf(car + 4 * (VEL + (unsigned)k)) * f : fw[k] * N1_LOOP_AI);
         v = N1_LOOP_AI * N1_LOOP_AI;
+    }
+    for (k = 0, len = 0; k < 3; k++)
+        len += rf(car + 4 * (VEL + (unsigned)k)) * fw[k];
+    if (!computer && fabsf(above) < 30 && len >= 0 && len < N1_LOOP_CARRY && rf(car + 0x228) > 0.3f) {   /* a player on the gas: */
+        float push = fminf(N1_LOOP_PUSH * dt, N1_LOOP_CARRY - len);      /* any car gets fast enough (it hops, so not only with a */
+        for (k = 0, v = 0; k < 3; k++) {                                 /* wheel on the road) */
+            float now = rf(car + 4 * (VEL + (unsigned)k)) + push * fw[k];
+            wf32(car + 4 * (VEL + (unsigned)k), now), v += now * now;
+        }
     }
     if (up[1] < 0 && sqrtf(v) < N1_LOOP_FALL)            /* upside down and slow: the road lets go */
         return;
@@ -769,6 +812,36 @@ static void loop_ride(uint32_t car, int seg, float dt, float air_g)
              + dt * ((k == 1 ? g : 0) - N1_LOOP_G * fw[1] * fw[k] - g * up[k]));
 }
 
+/* Over a gap: the gravity that sets a car down just behind it at the speed it has, never more than N1_LIFT of the race's, so
+ * a fast car flies as before and a slow one is carried; below N1_GAP_SLOW it falls. */
+#define N1_GAP_SLOW 15.0f                                /* 54 km/h */
+static float gap_ride(uint32_t car, int seg, float g)    /* the gravity (m/s^2, down) */
+{
+    uint32_t road = n2_u32(ROAD_BASE), p = road + ROAD_SIZE * (uint32_t)seg, q = road + ROAD_SIZE * (uint32_t)((g_land[seg] - 2 + g_nzone) % g_nzone);
+    float way = 0, v = 0, t, a;
+    int k;
+    for (k = 0; k < 3; k += 2) {
+        float fw = rf(p + 0xc + 4 * (3 * (unsigned)k + 2));
+        way += (rf(q + 4 * (unsigned)k) - rf(car + 4 * (POS + (unsigned)k))) * fw / 10, v += rf(car + 4 * (VEL + (unsigned)k)) * fw;
+    }
+    if (way < 2 || v < N1_GAP_SLOW)
+        return N1_LIFT * g;
+    t = way / v;
+    a = -2 * ((rf(q + 4) + 8 - rf(car + 4 * (POS + 1))) / 10 - rf(car + 4 * (VEL + 1)) * t) / (t * t);
+    return a > N1_LIFT * g ? N1_LIFT * g : a < -0.5f * g ? -0.5f * g : a;
+}
+
+#define N1_HOLD 60                                       /* road points before a loop where the road holds a car: a crest there */
+#define N1_HOLD_G 3.0f                                   /* (Swiss II) threw fast cars against the wall beside the loop */
+static int before_loop(int seg)
+{
+    int k;
+    for (k = 1; k <= N1_HOLD && g_zone[(seg + k) % g_nzone] != N1_JUMP; k++)
+        if (g_zone[(seg + k) % g_nzone] == N1_LOOP)
+            return 1;
+    return 0;
+}
+
 static void n1_help(float dt)
 {
     float g = 9.81f * n2_i16(0x4d3e58) / 100.0f;         /* the engine's gravity on a car in the air (phys_wheel.c), 0.1 units / s^2 */
@@ -777,7 +850,7 @@ static void n1_help(float dt)
         uint32_t car = CARS + CAR_SIZE * c, p;
         int seg = n2_i32(car + 4 * 0x3b), ground = (n2_u32(car + 4 * FLAGS) & 0xf) != 0, top = n2_i32(N1_AT(c)), last,
             computer = n2_u32(N2_TOGETHER) ? !(n2_u32(N2_PEOPLE) >> c & 1) : c || n2_u32(0x4d8338);
-        float still;
+        float still, patience;
         float left = (float)n2_f32(N1_AT(c) + 4);
         if (left > 0)
             n2_put_f32(N1_AT(c) + 4, left - dt > 0 ? left - dt : 0);
@@ -789,35 +862,43 @@ static void n1_help(float dt)
         if (top < 0 || top >= g_nzone || (seg - top + g_nzone) % g_nzone < g_nzone / 2)
             n2_put_u32(N1_AT(c), (uint32_t)seg), top = seg;     /* forward: the farthest point */
         else if ((top - seg + g_nzone) % g_nzone > N1_BACK) {   /* too far against the way: back where it was */
-            int to = (top - 1 + g_nzone) % g_nzone;
-            while (g_zone[to] && to != (top + 1) % g_nzone)            /* not in a jump's gap or a loop */
-                to = (to - 1 + g_nzone) % g_nzone;
-            n1_back(car, to);
+            n1_back(car, n1_place(top - 1));
             continue;
         }
         {                                                /* getting on: N1_ON points past the mark (a car put back
                                                             and falling again a little farther does not count) */
             int mark = n2_i32(N1_MARK(c)), on = (top - mark + g_nzone) % g_nzone;
             still = (float)n2_f32(N1_AT(c) + 12) + dt;
-            if (mark < 0 || mark >= g_nzone || (on >= N1_ON && on < g_nzone - 2 * N1_ON))      /* or put far back */
+            if (mark < 0 || mark >= g_nzone || (on >= N1_ON && on < g_nzone - N1_AGAIN))      /* or put far back */
                 n2_put_u32(N1_MARK(c), (uint32_t)top), still = 0;
+            patience = computer && (on < N1_ON || on >= g_nzone - 2 * N1_ON) ? N1_STUCK : N1_LOST;     /* longer for a new run-up */
         }
-        if (computer && !(n2_u32(car + 4 * FLAGS) & 0x21000) && still > N1_STUCK) {     /* not finished, not a wreck: */
-            int to = (top + N1_PAST) % g_nzone;          /* past the place (back there it stuck again, on a climb) */
-            while (g_zone[to] && to != top)              /* not in a jump's gap or a loop */
-                to = (to + 1) % g_nzone;
+        if (!(n2_u32(car + 4 * FLAGS) & 0x21000) && still > patience && (computer || rf(car + 0x228) > 0.3f)) {   /* not finished, not a wreck: */
+            int to = n1_past((patience < N1_LOST ? top : n2_i32(N1_MARK(c)) + N1_ON) + N1_PAST);          /* past the place (back there it stuck again, on a climb) */
             n1_back(car, to), n2_put_f32(N1_AT(c) + 12, 0), n2_put_u32(N1_MARK(c), (uint32_t)to);
             continue;
         }
         n2_put_f32(N1_AT(c) + 12, still);
         p = road + ROAD_SIZE * (uint32_t)seg;
-        if (!g_zone[seg]) {                              /* N1's putting back: far from its road point, or fallen below it */
+        if ((g_zone[seg] == N1_BANK || (!g_zone[seg] && rf(car + 4 * 0xaf) > 0)) && !left) {
+            float v = 0;                                 /* the engine puts a car back 2 s after it left the road (+0x2bc), and where */
+            int k;                                       /* the road leans it would slide off again and again: to a better place */
+            for (k = 0; k < 3; k++)
+                v += rf(car + 4 * (VEL + (unsigned)k)) * rf(car + 4 * (VEL + (unsigned)k));
+            if (rf(car + 4 * 0xaf) > 1.9f || (v < 1 && g_zone[seg] == N1_BANK && !(n2_u32(car + 4 * FLAGS) & 0x21000) && still > 1)) {
+                n1_back(car, n1_place(top));
+                continue;
+            }
+        }
+        if (g_zone[seg] != N1_JUMP && g_zone[seg] != N1_LOOP) {      /* N1's putting back: far from its road point, or fallen below it */
             float dx = rf(car + 4 * POS) - rf(p), dy = rf(car + 4 * (POS + 1)) - rf(p + 4), dz = rf(car + 4 * (POS + 2)) - rf(p + 8), low = rf(p + 4);
             int k;
             for (k = 1; k <= N1_AHEAD; k++)              /* a step down the way (a jump driven the other way round) is no fall */
                 low = fminf(low, rf(road + ROAD_SIZE * (uint32_t)((seg + k) % g_nzone) + 4));
             if (dx * dx + dy * dy + dz * dz > N1_FAR * N1_FAR || (rf(car + 4 * (POS + 1)) < low - N1_BELOW && !ground))
-                n1_back(car, seg);
+                n1_back(car, n1_place(seg));
+            else if (!ground && rf(car + 4 * (VEL + 1)) > -3 && rf(car + 4 * (POS + 1)) > rf(p + 4) - 10 && before_loop(seg))
+                wf32(car + 4 * (VEL + 1), rf(car + 4 * (VEL + 1)) - N1_HOLD_G * g * dt);
             continue;
         }
         if (g_zone[seg] == N1_LOOP)
@@ -825,7 +906,7 @@ static void n1_help(float dt)
         else if (rf(car + 4 * (POS + 1)) < rf(p + 4) - 40)      /* down in the gap: behind it */
             n1_back(car, g_land[seg]);
         else if (!ground)
-            wf32(car + 4 * (VEL + 1), rf(car + 4 * (VEL + 1)) + (1 - N1_LIFT) * g * dt);
+            wf32(car + 4 * (VEL + 1), rf(car + 4 * (VEL + 1)) + (g - gap_ride(car, seg, g)) * dt);
     }
 }
 
@@ -920,7 +1001,10 @@ static const char *set_up(const char *dir, const race_options *o)
             n2_put_u8(N2_DRIVERS + 372u * (uint32_t)c + 0x38 + (uint32_t)i, (uint8_t)(i < n ? o->name[c][i] : 0));
     }
     g_into = sums ? &g_files.track : NULL;
-    if (!n2_build_track(o->track, level))
+    n1_set_plateau(o->n1plain ? 0 : 2);                  /* the land up on N.I.C.E. 1's plateaus holds the cars, seen or not (LAN) */
+    c = n2_build_track(o->track, level) != 0;
+    n1_set_plateau(0);
+    if (!c)
         return "the track cannot be loaded for the race";
     n1_ready(o->track, level, o->ncars, o->n1plain);
     n2_world_reset();

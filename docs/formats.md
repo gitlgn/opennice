@@ -385,6 +385,9 @@ works on. That step runs the drivetrain in 10 sub-steps per frame.
 Derived at race start: torque = `#NMKU` × `#REFU` % × tuning factor; the limiter
 uses 1.5 × peak torque and an rpm response rate of 2 × 20160 / (peak + 50).
 Gear ratios are divided by (gearing setting × 0.125 + 1).
+The table `AutoDB` agrees with these values: power = highest torque x rpm / 7022 up to max rpm, `TopSpeed` = the top speed below x 0.36,
+`Haftung` = `#GRIP` 0, `BremsenGrip` = `#BREM` 0, weight = `#GRIP` 5 (47 cars; few differ, by the makers' hand). Its 0 to 100 km/h
+is near 1.92 x (kg / hp) ^ 0.75 s for cars of 1.4 to 8 kg a hp, above that 9.1 + 2 x (kg / hp - 8), which the score card takes for cars that are not in the table.
 Top speed at the rev limit: max rpm × 2π/60 × wheel radius / top-gear ratio
 (`Car.top_speed`); the fastest frames of the shipped replays reach 0.9–1.1× of it for
 cars that hit the limiter, slower cars stay below (drag-limited). Tuning factors come from
@@ -907,6 +910,20 @@ Package 3 (2026-12-15, the owner's choice): help in `game/` after every step of 
   car hits (`curtain` in `n1track.c`): the engine stops a car at the front of any face in its road point's lists, and the
   lower part of the arch's banner on test10 stopped every car on the reversed twin. All 25 tracks: only test10's two
   arches (points 23 and 350) have such faces.
+Every car on every track (2026-12-23; before, slow cars never got through a loop and fell into jumps):
+* over a gap the gravity is chosen so that the car lands just behind it at the speed it has (`gap_ride`), never more than 55 %,
+  from 54 km/h on; slower it falls and is put behind the gap;
+* in a loop a player on the gas is brought to 120 km/h at least (`N1_LOOP_CARRY`, 40 m/s²); who lets go of it falls as before;
+* within 60 points before a loop a car in the air is pulled down harder (`before_loop`): Swiss II's crest threw fast cars
+  against the wall beside its loop;
+* road that leans sideways more than some 17 degrees without a wall is zone 3 (`N1_BANK`): no car is put there (Malta I: put back
+  on a steep bank it slid off, again and again), nor less than 60 points before a jump (`n1_place`);
+* a player on the gas who gets no farther for 40 s is put past the place, as a computer driver after 15 s (after 40 s when it was
+  put back to run up again); never on the last points of a loop nor right before a jump (`n1_past`);
+* the added ground (`highland`) is in the race's level, too: its floors and slopes near the road go with the faces of their road
+  point (`n1_set_plateau(2)`), so that cars stand on it. Dropped on 1560 places of five tracks 1547 cars stayed on it, 530 without.
+Measured: 48 cars (45 of N2, 3 of N1) on 25 tracks both ways, as computer drivers and as a player: all 4800 get round.
+
 Two things of package 2 had to change for it: in a loop the right side is now carried along from point to point (before
 it was computed level from the direction, which turned sideways where a loop leans 0.1 to the side near the vertical);
 and faces and vertices now take the N1 point nearest in space, not on the map (on the map the road after a loop was
@@ -956,7 +973,8 @@ levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's work
 * **Text:** the template's `<car>.txt` out of the player's N2 data, changed as in the table above. `#GETR` ratios are also
   multiplied by r(N1) / r(template), so the limiter speeds are the table's. `#REIF` from the N1 mesh: axles and wheel radius
   measured on the painted wheels (below), half track = the body's side beside the wheel + 0.1 - half the wheel's width (0.4 r);
-  `#REIF` 6 = the template's x r / r(template). `#LITS` from the body's box (N1 keeps its lamps in the exe). `#GRIP` 1, 3, 4,
+  `#REIF` 6 = the template's x r / r(template). `#LITS` on the body's ends (`end_of`: where a line along the car
+  at 0.7 of the half width and 0.45 / 0.35 of the height meets the mesh; N1 keeps its lamps in the exe). `#GRIP` 1, 3, 4,
   `#REIF` 7..9, `#SOUN`, `#VCAM`, `#REFU` as the template's.
 * **Meshes:** `hidt` and `norm` = `<car>_dt1.TBO`, `ldt1` = dt2, `ldt2` = dt3; x 1/12, y moved so that the painted wheels'
   centre is at the body's origin (where an N2 wheel stands at rest: the ground is one wheel radius below). Faces of more than 10

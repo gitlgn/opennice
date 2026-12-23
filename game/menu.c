@@ -2799,33 +2799,41 @@ static void pick_panel(void)                             /* the eight chosen as 
 static void card(void)                                   /* the car's values of AutoDB as bars, right of the list */
 {
     const char *car = g_cars[g_set.car].dir;
+    static n2d_car own;                                  /* a car AutoDB does not know: N.I.C.E. 1's, the demo's: out of its file */
     int at = table_find("AutoDB", "InternerAutoname", car), i;
     float W = g_wide - 24 - (ROW_W + 20), x, y = 62, bar_x, bar_w;
     char t[64], made[48], year[16], drive[24], a[40];
     double v[5], full[5];
     const char *label[5];
     char shown[5][24];
-    if (at < 0 || W < 290 || table_number("AutoDB", at, "Leistung") <= 0)
+    if (W < 290)
+        return;
+    if (at >= 0 && table_number("AutoDB", at, "Leistung") <= 0)
+        at = -1;
+    if (at < 0 && ((_stricmp(own.dir, car) && !n2d_car_load(car, &own)) || own.hp <= 0))
         return;
     W = W > 400 ? 400 : W, x = g_wide - 24 - W, bar_x = x + 138, bar_w = W - 138 - 92;
-    v[0] = table_number("AutoDB", at, "Leistung"), full[0] = 1000, label[0] = T("Power", "Leistung");
+    v[0] = at < 0 ? own.hp : table_number("AutoDB", at, "Leistung"), full[0] = 1000, label[0] = T("Power", "Leistung");
     snprintf(shown[0], 24, T("%.0f hp", "%.0f PS"), v[0]);
-    v[1] = table_number("AutoDB", at, "TopSpeed"), full[1] = 400, label[1] = T("Top speed", "Spitze");
+    v[1] = at < 0 ? own.top : table_number("AutoDB", at, "TopSpeed"), full[1] = 400, label[1] = T("Top speed", "Spitze");
     snprintf(shown[1], 24, g_set.mph ? "%.0f mph" : "%.0f km/h", v[1] * (g_set.mph ? 0.6214 : 1));
-    v[2] = table_number("AutoDB", at, "Beschleunigungvon0-100"), label[2] = g_set.mph ? "0 - 62 mph" : "0 - 100 km/h";
+    v[2] = at < 0 ? own.mass / own.hp < 8 ? 1.92 * pow(own.mass / own.hp, 0.75) : 9.1 + 2 * (own.mass / own.hp - 8)     /* fitted to AutoDB's cars */
+         : table_number("AutoDB", at, "Beschleunigungvon0-100"), label[2] = g_set.mph ? "0 - 62 mph" : "0 - 100 km/h";
     snprintf(shown[2], 24, v[2] < 10 ? "%.1f s" : "%.0f s", v[2]);
     if (g_set.german && strchr(shown[2], '.'))
         *strchr(shown[2], '.') = ',';
     v[2] = v[2] > 0 ? 2 / v[2] : 0, full[2] = 1;          /* the shorter the time, the longer the bar */
-    v[3] = table_number("AutoDB", at, "BremsenGrip(m/s)"), full[3] = 40, label[3] = T("Brakes", "Bremsen");
+    v[3] = at < 0 ? own.brake : table_number("AutoDB", at, "BremsenGrip(m/s)"), full[3] = 40, label[3] = T("Brakes", "Bremsen");
     snprintf(shown[3], 24, "%.0f", v[3]);                   /* the font has no square sign */
-    v[4] = table_number("AutoDB", at, "Haftung"), full[4] = 70, label[4] = T("Grip", "Haftung");
+    v[4] = at < 0 ? own.grip : table_number("AutoDB", at, "Haftung"), full[4] = 70, label[4] = T("Grip", "Haftung");
     snprintf(shown[4], 24, "%.0f", v[4]);
     box(x, y, W, 290, -1, 0.03f, 0.05f, 0.1f, 0.82f);
     box(x, y, W, 5, -1, cyan[0], cyan[1], cyan[2], 0.9f);
     snprintf(t, sizeof t, "%s", g_set.old && old_ok(g_set.car) ? g_cars[g_set.car].old_title : g_cars[g_set.car].title);
     text_at(&g_text, x + 12, y + 12, text_width(&g_text, t, 27) > W - 24 ? 27 * (W - 24) / text_width(&g_text, t, 27) : 27, t, white, 1);
-    table_text("AutoDB", at, "Hersteller", made, sizeof made), table_text("AutoDB", at, "Baujahr", year, sizeof year);
+    made[0] = year[0] = drive[0] = 0;
+    if (at >= 0)
+        table_text("AutoDB", at, "Hersteller", made, sizeof made), table_text("AutoDB", at, "Baujahr", year, sizeof year);
     snprintf(t, sizeof t, made[0] && year[0] ? "%s, %s" : "%s%s", made, year);
     text_at(&g_text, x + 12, y + 44, text_width(&g_text, t, 19) > W - 24 ? 19 * (W - 24) / text_width(&g_text, t, 19) : 19, t, grey, 1);
     for (i = 0; i < 5; i++) {
@@ -2836,10 +2844,11 @@ static void card(void)                                   /* the car's values of 
         box(bar_x, r + 3, bar_w * f, 16, -1, orange[0], orange[1], orange[2], 0.9f);
         text_at(&g_text, x + W - 12 - text_width(&g_text, shown[i], 20), r, 20, shown[i], white, 1);
     }
-    table_text("AutoDB", at, "Antriebsart", drive, sizeof drive);
+    if (at >= 0)
+        table_text("AutoDB", at, "Antriebsart", drive, sizeof drive);
     snprintf(a, sizeof a, "%s", !_stricmp(drive, "Allrad") ? T("all-wheel drive", "Allradantrieb") : !_stricmp(drive, "Front") ? T("front drive", "Frontantrieb")
              : !_stricmp(drive, "Heck") ? T("rear drive", "Heckantrieb") : "");
-    snprintf(t, sizeof t, T("%d kg    %s    %d gears", "%d kg    %s    %d G\xe4nge"), career_fact(car, "AutoGewicht"), a, career_fact(car, "AnzahlGaenge"));
+    snprintf(t, sizeof t, T("%d kg    %s    %d gears", "%d kg    %s    %d G\xe4nge"), at < 0 ? (int)own.mass : career_fact(car, "AutoGewicht"), a, at < 0 ? own.gears : career_fact(car, "AnzahlGaenge"));
     text_at(&g_text, x + 12, y + 254, text_width(&g_text, t, 19) > W - 24 ? 19 * (W - 24) / text_width(&g_text, t, 19) : 19, t, grey, 1);
 }
 

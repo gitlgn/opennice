@@ -47,7 +47,7 @@ static const float g_bright[32] = {.48f, .48f, .49f, .51f, .52f, .54f, .55f, .57
 static char g_dir[260];
 static int g_looked, g_chosen, g_plateau;
 
-void n1_set_plateau(int on) { g_plateau = on != 0; }
+void n1_set_plateau(int on) { g_plateau = on; }
 void n1_set_dir(const char *dir) { snprintf(g_dir, sizeof g_dir, "%s", dir ? dir : ""), g_looked = 0, g_chosen = g_dir[0] != 0; }
 int n1_chosen(void) { return g_chosen; }
 
@@ -187,6 +187,7 @@ typedef struct {                                         /* an N1 track as read 
     quad *up;
     cell *c;
     char *tunnel;                                        /* per N1 point: its road has the tunnel's page */
+    char *banked;                                        /* per N1 point: its road leans to the side */
     char *paved;                                         /* per N1 point: road faces nearest to it (none over a TRACK PACK gap) */
     float *idl;
 } source;
@@ -249,6 +250,13 @@ static int nearest(const source *t, int from, int to, float x, float y, float z,
     if (d2)
         *d2 = d;
     return ((best % t->nroad) + t->nroad) % t->nroad;
+}
+
+static int leans(const source *t, int a, const uint8_t *f)  /* a road face near N1 point a: more than some 17 degrees to the side, no wall */
+{
+    float n[3] = {rdf(f + 8), rdf(f + 12), rdf(f + 16)}, dx = n1c(t, a + 1, 0) - n1c(t, a - 1, 0), dz = n1c(t, a + 1, 2) - n1c(t, a - 1, 2);
+    float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) * sqrtf(dx * dx + dz * dz), side = fabsf(n[0] * dz - n[2] * dx);
+    return l > 0 && side > 0.3f * l && fabsf(n[1]) * sqrtf(dx * dx + dz * dz) > 0.4f * l;
 }
 
 static void middle(const source *t, const cell *c, const uint8_t *f, float *x, float *y, float *z)  /* of a face, in N1 units */
@@ -593,7 +601,7 @@ static int face_point(const source *t, const cell *c, const uint8_t *f)  /* its 
     return d2 < (float)REACH * REACH && !curtain(t, c, f, a) ? a : -1;
 }
 
-static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->up), free(t->tunnel), free(t->paved), free(t->idl), memset(t, 0, sizeof *t); }
+static void forget(source *t) { free(t->raw), free(t->c), free(t->tile), free(t->order), free(t->up), free(t->tunnel), free(t->paved), free(t->banked), free(t->idl), memset(t, 0, sizeof *t); }
 
 static int read_track(int s, int second, source *t)      /* 0 = not there or broken */
 {
@@ -611,7 +619,7 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
         goto bad;
     t->nroad = (int)rd32(t->raw), p = 8 + 16 * rd32(t->raw) + rd32(t->raw + 4);
     if (t->nroad < 8 || t->nroad * SUB > MAXROAD || (size_t)p + 2048 + 8 > t->n || (t->c = calloc(4096, sizeof *t->c)) == NULL ||
-        (t->tunnel = calloc((size_t)t->nroad, 1)) == NULL || (t->paved = calloc((size_t)t->nroad, 1)) == NULL || (t->idl = calloc((size_t)t->nroad, sizeof *t->idl)) == NULL)
+        (t->tunnel = calloc((size_t)t->nroad, 1)) == NULL || (t->paved = calloc((size_t)t->nroad, 1)) == NULL || (t->banked = calloc((size_t)t->nroad, 1)) == NULL || (t->idl = calloc((size_t)t->nroad, sizeof *t->idl)) == NULL)
         goto bad;
     base = p + 4 * rd32(t->raw + p);
     for (h = 0; h < 256; h++) {                          /* the hash table of the cells (0x40d18c) */
@@ -649,6 +657,8 @@ static int read_track(int s, int second, source *t)      /* 0 = not there or bro
                     middle(t, &t->c[i], e, &x, &y, &z);
                     at = nearest(t, 0, t->nroad - 1, x, y, z, NULL);
                     t->paved[at] = 1;
+                    if (leans(t, at, e))
+                        t->banked[at] = 1;
                     if ((rd32(e + 4) >> 16 & 0xff) == 4)
                         t->tunnel[at] = 1;
                 }
@@ -785,6 +795,8 @@ static point *road(const source *t, int back, int *count)
         right[0] = fw[2], right[1] = 0, right[2] = -fw[0];          /* (0,1,0) x forward */
         l = sqrtf(right[0] * right[0] + right[2] * right[2]);
         f[i].zone = (char)zone_of(t, a);
+        if (!f[i].zone && (t->banked[a] || t->banked[(a + 1) % t->nroad]))
+            f[i].zone = N1_BANK;
         if (i && (f[i].zone == N1_LOOP || l < 0.05f)) {  /* in a loop the side is carried along: upside down at the top */
             float d = 0;
             for (k = 0; k < 3; k++)
@@ -900,12 +912,26 @@ static int along(const point *r, int nr, int n1, int back, const float *x, int s
 /* The LVL. Faces in groups by N1 point, as the original's are sorted along the road: first those a car can reach (with the
  * land there), then all far ones, outside every draw range (the native renderer draws all faces; the engine's lists of the
  * road's lanes stay short). */
+static uint8_t *up_face(uint8_t *o, const quad *q, const int *map, unsigned v0)       /* a piece of the plateaus' land */
+{
+    const int wall = fabsf(q->n[1]) < 0.1f, along_x = fabsf(q->n[2]) > 0.5f;
+    unsigned v[4];
+    int k, u[4], w[4], fit = TILES;                      /* 16 bits hold eight repeats */
+    if (wall)
+        fit = (int)(TILES / ceilf(fmaxf(1, fmaxf(q->p[0][1] - q->p[1][1], q->p[3][1] - q->p[2][1]) / CELL)));
+    for (k = 0; k < 4; k++) {                            /* the land's picture goes on; on a wall by its height */
+        float a = (wall && !along_x ? q->p[k][2] - q->p[0][2] : q->p[k][0] - q->p[0][0]) / CELL, b = (wall ? q->p[k][1] - q->p[0][1] : q->p[k][2] - q->p[0][2]) / CELL;
+        v[k] = (unsigned)map[v0 + (unsigned)k], u[k] = (int)(fabsf(a) * TILES * 4096) - 8, w[k] = (int)(fabsf(b) * (float)fit * 4096) - 8;
+    }
+    return face(o, 0x20, GROUND_TEX, 0xffff, 204, q->n, 4, v, u, w);
+}
+
 static uint8_t *level(int s, int second, int back, size_t *size)
 {
     source t;
     point *r = NULL;
     uint8_t *out = NULL, *o, *vo;
-    int nr = 0, i, j, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL, nnear = 0;
+    int nr = 0, i, j, k, g, pw[PAGES], ph[PAGES], nf = 0, *ff = NULL, *lf = NULL, *key = NULL, *sorted = NULL, *map = NULL, *upat = NULL, nnear = 0;
     near_face *nfc = NULL;
     float *xyz = NULL;
     unsigned v0 = 0, grid, plat;
@@ -919,6 +945,15 @@ static uint8_t *level(int s, int second, int back, size_t *size)
     for (i = 0; i < t.ncell; i++)
         nnear += (int)rd16(t.c[i].mesh + 2);
     nfc = malloc(sizeof *nfc * (size_t)(nnear + 1)), nnear = 0;
+    if ((upat = malloc(sizeof *upat * (size_t)(t.nup + 1))) == NULL)
+        goto done;
+    for (i = 0; i < t.nup; i++) {                        /* the engine: floors and slopes that cars reach, by N1 point; else far */
+        const quad *q = &t.up[i];
+        float d2;
+        upat[i] = nearest(&t, 0, t.nroad - 1, (q->p[0][0] + q->p[2][0]) / 2, (q->p[0][1] + q->p[2][1]) / 2, (q->p[0][2] + q->p[2][2]) / 2, &d2);
+        if (g_plateau != 2 || q->n[1] < 0.1f || d2 > (float)(REACH + CELL) * (REACH + CELL))
+            upat[i] = -1;
+    }
     if (!nfc || !ff || !lf || !key || !sorted || !map || !xyz || (r = road(&t, back, &nr)) == NULL || (out = calloc(1, 12 + 16 * (size_t)t.nv + 48 * (size_t)t.nf + 76 * (size_t)nr + 56)) == NULL)
         goto done;
     o = out;
@@ -980,6 +1015,9 @@ static uint8_t *level(int s, int second, int back, size_t *size)
             ;
         for (; k < t.gw * t.gh && t.tile[t.order[k]] == g; k++)
             o = land(o, &t, t.order[k], map, grid), nf++;
+        for (i = 0; i < t.nup; i++)
+            if (upat[i] == g)
+                o = up_face(o, &t.up[i], map, plat + 4 * (unsigned)i), nf++;
         if (nf > before)
             ff[g] = before, lf[g] = nf - 1;
     }
@@ -988,19 +1026,9 @@ static uint8_t *level(int s, int second, int back, size_t *size)
     for (k = 0; k < t.gw * t.gh; k++)
         if (t.tile[t.order[k]] < 0)
             o = land(o, &t, t.order[k], map, grid), nf++;
-    for (i = 0; i < t.nup; i++, nf++) {                  /* far as well: drawn always, no car stands on them */
-        const quad *q = &t.up[i];
-        const int wall = fabsf(q->n[1]) < 0.1f, along_x = fabsf(q->n[2]) > 0.5f;
-        unsigned v[4];
-        int u[4], w[4], fit = TILES;                     /* 16 bits hold eight repeats */
-        if (wall)
-            fit = (int)(TILES / ceilf(fmaxf(1, fmaxf(q->p[0][1] - q->p[1][1], q->p[3][1] - q->p[2][1]) / CELL)));
-        for (k = 0; k < 4; k++) {                        /* the land's picture goes on; on a wall by its height */
-            float a = (wall && !along_x ? q->p[k][2] - q->p[0][2] : q->p[k][0] - q->p[0][0]) / CELL, b = (wall ? q->p[k][1] - q->p[0][1] : q->p[k][2] - q->p[0][2]) / CELL;
-            v[k] = (unsigned)map[plat + 4 * (unsigned)i + (unsigned)k], u[k] = (int)(fabsf(a) * TILES * 4096) - 8, w[k] = (int)(fabsf(b) * (float)fit * 4096) - 8;
-        }
-        o = face(o, 0x20, GROUND_TEX, 0xffff, 204, q->n, 4, v, u, w);
-    }
+    for (i = 0; i < t.nup; i++)                          /* far as well: drawn always, no car stands on them */
+        if (upat[i] < 0)
+            o = up_face(o, &t.up[i], map, plat + 4 * (unsigned)i), nf++;
     if (nf != t.nf)
         goto done;
     for (i = 0; i < nr; i++) {                           /* draw ranges: the groups of the N1 points around */
@@ -1026,7 +1054,7 @@ static uint8_t *level(int s, int second, int back, size_t *size)
 done:
     if (out && !*size)
         free(out), out = NULL;
-    free(r), free(ff), free(lf), free(key), free(sorted), free(map), free(xyz), free(nfc);
+    free(r), free(ff), free(lf), free(key), free(sorted), free(map), free(xyz), free(nfc), free(upat);
     forget(&t);
     return out;
 }

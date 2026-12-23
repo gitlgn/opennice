@@ -45,3 +45,7 @@ Everything else that differs on purpose is listed in [status.md](status.md#diffe
 | Black spots in the paint: doors of the Ente, roof of the Armageddon, sides of the bus | inner and outer faces share corners, their common normals cancelled each other out; every side has its own now (`game/refine.c`) |
 | With one controller chosen the others were dead in the menus, and the choice showed only a number | every controller works in the menus; the choice shows the names and remembers the device, not its number |
 | Barriers, beacons, barrels, straw bales and telegraph poles on four tracks were plain grey or blue, Australia's street lamps bright green | their picture `kleinkram` was not found: the original only looks at the last 8 letters of a name, and the file is called `LEINKRAM.TGA`. For the lamps the numbers for the wind in trees were then taken for a colour, too |
+| N.I.C.E. 1 tracks: slow cars never got through a loop, jumps were too hard (Moscow I), a car was put back right before the jump or on a steep bank (Malta I) | gravity over a gap goes by the car's speed, a push in the loop, places with a run-up to put a car back to; all 48 cars get round all 25 tracks both ways |
+| Swiss II: cars fell through the added ground | it was only in the picture; now the race has it, too |
+| The Hellcat's rear lights floated behind the car | placed on the body instead of on its box |
+| No values for the N.I.C.E. 1 cars beside the car choice | worked out from the car's own file, as the original's table has them |
