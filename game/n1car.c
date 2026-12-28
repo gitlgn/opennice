@@ -188,12 +188,35 @@ static int template_of(const n1car *c, carfile *f)
 static void put(section *s, int i, double v) { snprintf(s->tok[i], sizeof s->tok[i], "%.6g", v); }
 
 /* ---- measures in N2 units: the body's box, the wheels ---- */
-typedef struct { double rT, r, wy, hw, track[2], lo[3], hi[3]; } geometry;
+typedef struct { double rT, r, wy, hw, out /* how much further than the wheel the body beside it reaches */, track[2], lo[3], hi[3]; } geometry;
 
 static void to_n2(const n1car *c, const geometry *g, const uint8_t *v, double *p)
 {
     (void)g;                                             /* the painted wheels' centre at the body's origin: there N2's wheel stands at rest */
     p[0] = rdf(v) * SCALE, p[1] = (rdf(v + 4) - c->y) * SCALE, p[2] = rdf(v + 8) * SCALE;
+}
+
+/* the body's outer side at a place seen from beside it, N1 units; 0 = there is none */
+static double side_at(const tbo *t, double y, double z)
+{
+    const uint8_t *e = t->face;
+    double best = 0;
+    int i, j, k;
+    for (i = 0; i < t->nf; i++, e += 20 + 8 * (size_t)rd16(e))
+        for (k = 2; k < (int)rd16(e); k++) {             /* the triangles of its fan */
+            double p[3][3], d, a, b, x;
+            for (j = 0; j < 9; j++)
+                p[j / 3][j % 3] = rdf(t->vert + 12 * (size_t)rd16(e + 20 + 8 * (size_t)(j / 3 ? k - 2 + j / 3 : 0)) + 4 * (j % 3));
+            d = (p[1][1] - p[0][1]) * (p[2][2] - p[0][2]) - (p[2][1] - p[0][1]) * (p[1][2] - p[0][2]);
+            if (fabs(d) < 1e-6)
+                continue;
+            a = ((y - p[0][1]) * (p[2][2] - p[0][2]) - (p[2][1] - p[0][1]) * (z - p[0][2])) / d;
+            b = ((p[1][1] - p[0][1]) * (z - p[0][2]) - (y - p[0][1]) * (p[1][2] - p[0][2])) / d;
+            x = fabs(p[0][0] + a * (p[1][0] - p[0][0]) + b * (p[2][0] - p[0][0]));
+            if (a >= 0 && b >= 0 && a + b <= 1 && x > best)
+                best = x;
+        }
+    return best;
 }
 
 static int measure(const n1car *c, carfile *f, geometry *g)
@@ -222,6 +245,11 @@ static int measure(const n1car *c, carfile *f, geometry *g)
                 side = fabs(rdf(v));
         }
         g->track[a] = (side > 0 ? side * SCALE : g->hi[0]) + 0.1 - g->hw;
+        for (i = 0; side > 0 && i < 21 * 21; i++) {      /* not only its corners: the Impala's side bulges over its wheels */
+            double y = (i / 21 - 10) / 10.0, z1 = (i % 21 - 10) / 10.0, x = y * y + z1 * z1 <= 1 ? side_at(&t, c->y + y * c->r, z + z1 * c->r) * SCALE + 0.1 - (g->track[a] + g->hw) : 0;
+            if (x > g->out)
+                g->out = x;
+        }
     }
     free(t.b);
     return 1;
@@ -512,7 +540,7 @@ static uint8_t *wheel(const n1car *c, size_t *size)
         return NULL;
     for (q = 0; q < 2; q++)                              /* the outer ring (+x), then the inner */
         for (k = 0; k < SIDES; k++)
-            b32(&o, 0), bf(&o, q ? -g.hw : g.hw), bf(&o, g.r * cos(2 * pi * k / SIDES)), bf(&o, g.r * sin(2 * pi * k / SIDES));
+            b32(&o, 0), bf(&o, (q ? -1 : 1) * (g.hw + g.out)), bf(&o, g.r * cos(2 * pi * k / SIDES)), bf(&o, g.r * sin(2 * pi * k / SIDES));
     poly_head(&o, SIDES + 2);
     for (q = 0; q < 2; q++) {                            /* the sides with the picture, turned outwards */
         for (k = 0; k < SIDES; k++) {
@@ -550,11 +578,61 @@ static uint8_t *colli(const n1car *c, size_t *size)     /* the box around the bo
     return b;
 }
 
+/* The wheels painted on the sides of a car: dark, as the space behind a wheel is. N1 draws its turning wheels over them; ours stand
+ * in front, steer and go up and down, and the painted ones showed beside them. b: a TGA as it is in the N1 folder */
+static void no_wheels(const n1car *c, uint8_t *b, size_t size)
+{
+    const int w = size > 18 ? (int)rd16(b + 12) : 0, h = size > 18 ? (int)rd16(b + 14) : 0, by = size > 18 ? b[16] / 8 : 0;
+    const uint8_t *e;
+    tbo t;
+    int i, j, k, a, x, y;
+    if (by < 2 || by > 4 || b[2] != 2 || 18 + (size_t)b[0] + (size_t)w * h * by > size || !tbo_read(c, 1, &t))
+        return;
+    for (e = t.face, i = 0; i < t.nf; i++, e += 20 + 8 * (size_t)rd16(e))
+        for (k = 2; (rd32(e + 4) & 0x20) && k < (int)rd16(e); k++) {
+            double p[3][3], u[3], v[3], n[3], d;
+            int lo[2] = {w, h}, hi[2] = {0, 0};
+            for (j = 0; j < 3; j++) {
+                const uint8_t *q = e + 20 + 8 * (size_t)(j ? k - 2 + j : 0);
+                for (a = 0; a < 3; a++)
+                    p[j][a] = rdf(t.vert + 12 * (size_t)rd16(q) + 4 * a);
+                u[j] = rd16(q + 2) / 16.0, v[j] = rd16(q + 4) / 16.0;
+                lo[0] = u[j] - 1 < lo[0] ? (int)(u[j] - 1) : lo[0], hi[0] = u[j] + 1 > hi[0] ? (int)(u[j] + 1) : hi[0];
+                lo[1] = v[j] - 1 < lo[1] ? (int)(v[j] - 1) : lo[1], hi[1] = v[j] + 1 > hi[1] ? (int)(v[j] + 1) : hi[1];
+            }
+            for (j = 0; j < 3; j++)
+                n[j] = (p[1][(j + 1) % 3] - p[0][(j + 1) % 3]) * (p[2][(j + 2) % 3] - p[0][(j + 2) % 3]) - (p[1][(j + 2) % 3] - p[0][(j + 2) % 3]) * (p[2][(j + 1) % 3] - p[0][(j + 1) % 3]);
+            d = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+            if (fabs(d) < 1e-6 || fabs(n[0]) < 0.7 * sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]))      /* only the sides */
+                continue;
+            for (y = lo[1] < 0 ? 0 : lo[1]; y <= hi[1] && y < h; y++)
+                for (x = lo[0] < 0 ? 0 : lo[0]; x <= hi[0] && x < w; x++) {
+                    double s = ((x + 0.5 - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (y + 0.5 - v[0])) / d, r = ((u[1] - u[0]) * (y + 0.5 - v[0]) - (x + 0.5 - u[0]) * (v[1] - v[0])) / d;
+                    double yy = p[0][1] + s * (p[1][1] - p[0][1]) + r * (p[2][1] - p[0][1]) - c->y, z = p[0][2] + s * (p[1][2] - p[0][2]) + r * (p[2][2] - p[0][2]);
+                    double f = z - c->zf, g = z - c->zr, away = sqrt(yy * yy + (fabs(f) < fabs(g) ? f * f : g * g));
+                    uint8_t *q = b + 18 + b[0] + by * ((size_t)(b[17] & 0x20 ? y : h - 1 - y) * w + x);
+                    if (s < -0.05 || r < -0.05 || s + r > 1.05 || away > c->r * 1.25)
+                        continue;
+                    if (away > c->r + 1) {               /* the painted tyre is a little bigger: what is dark and brown or grey around it */
+                        int v16 = (int)rd16(q), re = by == 2 ? (v16 >> 10 & 31) * 8 : q[2], gr = by == 2 ? (v16 >> 5 & 31) * 8 : q[1], bl = by == 2 ? (v16 & 31) * 8 : q[0];
+                        if (re > 125 || bl > gr + 8 || gr > re + 8 || re - bl > 85 || re - gr > 45)
+                            continue;
+                    }
+                    if (by == 2 && (q[0] | (q[1] & 0x7f)))       /* pure black is N2's see-through */
+                        q[0] = 0x21, q[1] = (uint8_t)((q[1] & 0x80) | 4);
+                    else if (by > 2 && (q[0] | q[1] | q[2]))
+                        q[0] = 15, q[1] = 13, q[2] = 13;
+                }
+        }
+    free(t.b);
+}
+
 uint8_t *n1_car_file(const char *path, size_t *size)
 {
     static const char *const lod[4] = {"hidt", "norm", "ldt1", "ldt2"};
     char want[80], sub[160];
     const char *rest, *dot;
+    uint8_t *b;
     const n1car *c = car_of(path, &rest);
     int i;
     *size = 0;
@@ -584,7 +662,10 @@ uint8_t *n1_car_file(const char *path, size_t *size)
             return NULL;
         else
             snprintf(sub, sizeof sub, "TXPAGES\\%s\\%s", c->pages, rest + 9);
-        return n1_read(sub, size);
+        b = n1_read(sub, size);
+        if (b && _stricmp(rest + 9, want))
+            no_wheels(c, b, *size);
+        return b;
     }
     if ((dot = strrchr(rest, '.')) != NULL && !_stricmp(dot, ".wav") && !strchr(rest, '\\')) {
         snprintf(sub, sizeof sub, "Autos\\%s\\%s", c->tmpl, rest);   /* the template car's engine and horn */

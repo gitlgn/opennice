@@ -984,6 +984,8 @@ levels, engine about +8..10 % each, brakes +10 %) matches N2's own, so N2's work
 * **Wheels:** N1 has no wheel meshes. The wheels are painted on the body's sides, and the exe draws them as pictures out of
   `TXPAGES\<car>\reifen.tga` (6 x 4 pictures of a turning wheel, about 60 x 50 px; Mustang 6 x 2 of 71 x 73; the Hellcat
   has `REIFENV` (front, smaller) and `REIFENH` (rear) too). Measured on the paints (side faces map u, v linearly to z, y):
+  The Impala's sides bulge over its wheels, so the disc is drawn wider until it stands in front of the body (the track of the physics
+  stays); the painted wheels are made dark in the pictures while they are read, or they show when a wheel steers or moves up and down.
 
   | | radius | centre y | front axle z | rear axle z | (N1 units; the body reaches y = -80) |
   |---|---|---|---|---|---|
