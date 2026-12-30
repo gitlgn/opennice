@@ -1,6 +1,6 @@
 # Where the project stands
 
-Last updated 2026-12-23 for version 1.0.2. The comparison with the original, function by function, is in
+Last updated 2026-12-30 for version 1.0.3. The comparison with the original, function by function, is in
 [features.md](features.md), the faults found and fixed in [fixes.md](fixes.md), the parts of the project in
 [development.md](development.md).
 
@@ -88,13 +88,13 @@ Multiplayer: WLAN, weapons and N.I.C.E. 1 tracks between two real computers, tit
 
 ## The release
 
-* Version 1.0.2 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998, "N2O" (`game/opennice.ico`, `docs/logo.png`, drawn by `tools/logo.py`)
+* Version 1.0.3 (`game/version.h`: menu, log, the file's properties) and an own symbol in the style of 1998, "N2O" (`game/opennice.ico`, `docs/logo.png`, drawn by `tools/logo.py`)
 * `tools/release.ps1` builds and packs `local/release/opennice-<version>.zip`: exe, map, `LIESMICH.txt` / `README.txt` (from `release/`), licence
 * Beside it `opennice-HD-<version>.zip`, the HD add-on: folder `hdtool` with Real-ESRGAN-ncnn-vulkan 0.2.5.0 (with its model animevideov3 for lettering) and the model 4x-HDCube, all unchanged and downloaded by the script from their makers' pages, with their licences and `HD-LIESMICH.txt` / `HD-README.txt`
-* The README says where to get the game (GOG), the demo of 1998 (Internet Archive) and the soundtracks (Steam, free additions that need the games there), and what the N editions of Windows lack
+* The README says where to get the game (GOG or Steam), the demo of 1998 (Internet Archive) and the soundtracks (Steam, free additions that need the games there), and what the N editions of Windows lack
 * Page "Found content" in the main menu (`content_rows`): both games with folder, version and tracks, demo, music, HD add-on; Enter opens the folder or the page where to get it. The README has the same list
 * The project's name stands in `game/version.h` (`N2_NAME`, `N2_TITLE`, `N2_WEB`) for everything the player reads; the files are called `opennice.*`. Until 2026-12-19 the project was called opeNice2: on the first start `take_over` in `main.c` copies `opennice2.ini`, `.arc`, `.car` and `.rec`; the old name stays only in the key text of `seal.c`
-* First start: the GOG installation (`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\1238184378`, `path`) is taken without asking; otherwise the folder is asked for
+* First start: the GOG installation (`HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\1238184378`, `path`) is taken without asking, else that of Steam (`game/steam.c`: app 853330, in all of Steam's libraries, only with an `n2_arc.exe` of a known version); otherwise the folder is asked for. N.I.C.E. 1 likewise (GOG 1575106987, Steam 844940). Steam's search is checked with copied folders and manifests, not with a real purchase
 * Start check with a window instead of a silent end: game folder, `n2_arc.exe` of 1.0.4 (German, English or KingSize 1.0.4a), `d3dcompiler_47.dll`, a graphics card of Direct3D 11. Media Foundation is loaded only when there (missing on the N editions of Windows): then own music only as WAV
 
 

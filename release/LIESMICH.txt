@@ -1,4 +1,4 @@
-opennice 1.0.2
+opennice 1.0.3
 ==============
 
 opennice ist ein offener Nachbau des Rennspiels N.I.C.E. 2 (Synetic 1998, englisch BreakNeck)
@@ -6,8 +6,9 @@ fuer heutiges Windows. Physik und Computerfahrer sind die des Originals, Grafik,
 und LAN-Spiel sind neu.
 
 Das Spiel selbst ist NICHT enthalten. Du brauchst deine eigene Installation von N.I.C.E. 2
-oder BreakNeck, Version 1.0.4 (die Fassung von GOG.com, deutsch oder englisch):
+oder BreakNeck, Version 1.0.4, von GOG.com (deutsch oder englisch) oder Steam:
 https://www.gog.com/en/game/nice_2
+https://store.steampowered.com/app/853330/
 
 
 Voraussetzungen
@@ -30,9 +31,9 @@ Installation
    zum Beispiel "Dokumente\opennice". Nicht nach "C:\Programme": opennice legt
    Einstellungen, Spielstaende, Bestzeiten und Wiederholungen neben die Exe.
 2. opennice.exe starten.
-3. Die Installation von GOG findet opennice selbst. Sonst fragt es beim ersten Start nach
-   dem Ordner des Originals: den Ordner waehlen, in dem n2_arc.exe, Strecken.txt und der
-   Ordner Autos liegen.
+3. Die Installation von GOG oder Steam findet opennice selbst (GOG zuerst).
+   Sonst fragt es beim ersten Start nach dem Ordner des Originals: den Ordner waehlen,
+   in dem n2_arc.exe, Strecken.txt und der Ordner Autos liegen.
 
 Windows warnt beim ersten Start eventuell ("Der Computer wurde durch Windows geschuetzt"),
 weil die Exe nicht signiert ist. "Weitere Informationen" > "Trotzdem ausfuehren".
@@ -47,8 +48,8 @@ oeffnet die Seite, auf der du Fehlendes bekommst.
 
 * N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): bringt
   12 Strecken, drei Autos und die Kugellager. Die deutsche Fassung (All in One) hat dazu die
-  13 Strecken des Track Packs. Eine Installation von GOG wird selbst gefunden, jeder andere
-  Ordner: Einstellungen > "N.I.C.E.-1-Ordner".
+  13 Strecken des Track Packs. Installationen von GOG und Steam werden
+  selbst gefunden, jeder andere Ordner: Einstellungen > "N.I.C.E.-1-Ordner".
 * Deutsch oder Englisch: GOG gibt dir beides. Die deutschen Fassungen haben mehr (N.I.C.E. 2:
   sechs Strecken und vier Autos des Tune-Ups; N.I.C.E. 1: das Track Pack). Wie man sie in
   eine englische Installation kopiert, steht im README auf der Projektseite.

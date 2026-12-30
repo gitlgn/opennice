@@ -1,4 +1,4 @@
-opennice 1.0.2
+opennice 1.0.3
 ==============
 
 opennice is an open reimplementation of the racing game N.I.C.E. 2 (Synetic 1998, English
@@ -6,8 +6,9 @@ title BreakNeck) for today's Windows. Physics and computer drivers are the origi
 graphics, sound, menus and the LAN game are new.
 
 The game itself is NOT included. You need your own installation of N.I.C.E. 2 or
-BreakNeck, version 1.0.4 (the GOG.com version, German or English):
+BreakNeck, version 1.0.4, from GOG.com (German or English) or Steam:
 https://www.gog.com/en/game/nice_2
+https://store.steampowered.com/app/853330/
 
 
 Requirements
@@ -29,9 +30,9 @@ Installation
    "Documents\opennice". Not into "C:\Program Files": opennice keeps settings, career,
    best laps and replays beside the exe.
 2. Start opennice.exe.
-3. opennice finds the GOG installation by itself. Otherwise it asks on the first start for
-   the folder of the original: choose the folder that holds n2_arc.exe, Strecken.txt and
-   the folder Autos.
+3. opennice finds the installation of GOG or Steam by itself (GOG first). Otherwise it asks
+   on the first start for the folder of the original: choose the folder that holds
+   n2_arc.exe, Strecken.txt and the folder Autos.
 
 Windows may warn on the first start ("Windows protected your PC") because the exe is not
 signed: "More info" > "Run anyway".
@@ -46,7 +47,8 @@ the page where you get what is missing.
 
 * N.I.C.E. 1 ("Have a N.I.C.E. day!", https://www.gog.com/en/game/have_a_nice_day): brings
   12 tracks, three cars and the ball bearings. The German version (All in One) also has the
-  13 tracks of the Track Pack. A GOG installation is found by itself; any other folder:
+  13 tracks of the Track Pack. GOG and Steam installations are found by
+  themselves; any other folder:
   Settings > "N.I.C.E. 1 folder".
 * German or English: GOG gives you both. The German versions have more (N.I.C.E. 2: six tracks
   and four cars of the Tune-Up; N.I.C.E. 1: the Track Pack). Easiest: install the German

@@ -6,7 +6,7 @@ An open reimplementation of the racing game **N.I.C.E. 2** (Synetic 1998,
 English title *BreakNeck*), built step by step on top of your own copy of
 the original game data.
 
-**Status: version 1.0.2** for Windows 10 and 11. What is done and open, and the differences from the original:
+**Status: version 1.0.3** for Windows 10 and 11. What is done and open, and the differences from the original:
 **[docs/status.md](docs/status.md)**.
 
 ## Pictures
@@ -86,9 +86,10 @@ The most important ones; [the full list](docs/fixes.md) also has those of openni
 
 1. **Get the original game.** opennice contains nothing of it. You need *N.I.C.E. 2* 1.0.4, German or English (the German *KingSize* edition, too, with its update 1.0.4a)
    (*BreakNeck*), as sold DRM-free by GOG: **[gog.com/en/game/nice_2](https://www.gog.com/en/game/nice_2)**.
-   Install it as usual.
-2. **Download `opennice-1.0.2.zip`** from the [releases](../../releases), unpack it to a folder you can write to
-   (for example `Documents\opennice`, not `C:\Program Files`) and start `opennice.exe`. That is all: a GOG installation
+   Install it as usual. Do you own it on [Steam](https://store.steampowered.com/app/853330/)? That version works too, no need
+   to buy it again: see [GOG or Steam?](#gog-or-steam)
+2. **Download `opennice-1.0.3.zip`** from the [releases](../../releases), unpack it to a folder you can write to
+   (for example `Documents\opennice`, not `C:\Program Files`) and start `opennice.exe`. That is all: a GOG or Steam installation
    is found by itself; otherwise the program asks once for the game's folder. No DirectX setup, no runtimes.
    Windows may warn because the program is not signed: "More info" > "Run anyway".
 
@@ -125,18 +126,29 @@ None of these files is part of this repository or of the releases. Only the firs
 
 | What | Needed? | What it brings | Where to get it | How opennice finds it |
 |---|---|---|---|---|
-| **N.I.C.E. 2** 1.0.4, German or English (*BreakNeck*) | **yes** | the game itself: tracks, cars, sounds, career | [GOG.com](https://www.gog.com/en/game/nice_2) | GOG installation by itself, otherwise asked once |
-| **N.I.C.E. 1** (*Have a N.I.C.E. day!*) | optional | 12 tracks, 3 cars, the ball bearings; the German version (*All in One*) also the 13 tracks of the Track Pack | [GOG.com](https://www.gog.com/en/game/have_a_nice_day) | GOG installation by itself, or Settings > "N.I.C.E. 1 folder" |
+| **N.I.C.E. 2** 1.0.4, German or English (*BreakNeck*) | **yes** | the game itself: tracks, cars, sounds, career | [GOG.com](https://www.gog.com/en/game/nice_2) or [Steam](https://store.steampowered.com/app/853330/) | GOG or Steam installation by itself, otherwise asked once |
+| **N.I.C.E. 1** (*Have a N.I.C.E. day!*) | optional | 12 tracks, 3 cars, the ball bearings; the German version (*All in One*) also the 13 tracks of the Track Pack | [GOG.com](https://www.gog.com/en/game/have_a_nice_day) or [Steam](https://store.steampowered.com/app/844940/) | GOG or Steam installation by itself, or Settings > "N.I.C.E. 1 folder" |
 | **Demo of N.I.C.E. 2**, April 1998 | optional | 2 more cars, original names and paints of 19 others | [Internet Archive](https://archive.org/details/nice-2-demo), free, 24 MB | Settings > "Add demo cars of 1998": choose the ISO or ZIP |
 | **Soundtrack of N.I.C.E. 2** | optional | music in the race | [Steam](https://store.steampowered.com/app/1286440/), free, needs the game there | Steam installation by itself, or a folder `Music` in the game's folder |
 | **Soundtrack of N.I.C.E. 1** | optional | music in the race | [Steam](https://store.steampowered.com/app/1285980/), free, needs the game there | Steam installation by itself |
 | **Your own music** | optional | WAV, MP3, WMA, M4A or FLAC | your own files | Settings > Sound > "Titles and folder" |
-| **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.2.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
+| **HD add-on** | optional | sharper textures, made on your computer | `opennice-HD-1.0.3.zip` in the [releases](../../releases) | folder `hdtool` beside `opennice.exe` |
 | **Media Feature Pack** | only on Windows N editions | music other than WAV | Windows settings, optional features | by itself |
+
+## GOG or Steam?
+
+Both work, for N.I.C.E. 2 and for N.I.C.E. 1. opennice finds either by itself, in any Steam library folder; if both are
+installed, it takes GOG's.
+
+* A player compared them: the Steam versions are 1.0.4 as well and have the same content as the German GOG versions, including the
+  *Tune-Up*. (The author has only GOG's and tested the search with a copy laid out like Steam's.)
+* The soundtracks are only on Steam: free, but they need the game there.
+* **To use another folder** than the one found: for N.I.C.E. 2 the line `game=` in `opennice.ini`, for N.I.C.E. 1
+  Settings > "N.I.C.E. 1 folder". "Found content" shows which one is in use.
 
 ## German or English version?
 
-GOG gives you the installers of both languages with one purchase. **The German versions contain more:**
+This is about GOG, which gives you the installers of both languages with one purchase. **The German versions contain more:**
 
 | | English | German | Only in the German one |
 |---|---|---|---|
@@ -179,7 +191,7 @@ needs the chosen track and cars; the lobby says who lacks what.
   [*N.I.C.E. 2* Soundtrack](https://store.steampowered.com/app/1286440/NICE_2_Soundtrack/)
   (needs [the game](https://store.steampowered.com/app/853330/)). A folder `Music` in the game's folder counts as well,
   and any folder of your own music (Settings > Sound > Titles and folder).
-* **HD textures.** `opennice-HD-1.0.2.zip` beside it in the releases is the HD add-on: the upscaler
+* **HD textures.** `opennice-HD-1.0.3.zip` beside it in the releases is the HD add-on: the upscaler
   [Real-ESRGAN-ncnn-vulkan](https://github.com/xinntao/Real-ESRGAN) and the model [4x-HDCube](https://github.com/Venomalia/HDcube),
   both unchanged and with their own licences. Put its folder `hdtool` beside `opennice.exe` and choose
   Settings > Picture > "Make HD textures": the **first run makes all of about 850 pictures once on your computer**
@@ -204,7 +216,7 @@ tools and documents the knowledge was gained with: [docs/development.md](docs/de
 ## No game data here
 
 This repository contains only our own code and format documentation. You need
-a legal copy of N.I.C.E. 2 (for example from GOG). Never commit extracted
+a legal copy of N.I.C.E. 2 (for example from GOG or Steam). Never commit extracted
 assets or decompiled code.
 
 ## Build it yourself

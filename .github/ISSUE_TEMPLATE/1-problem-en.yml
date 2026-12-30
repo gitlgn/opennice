@@ -54,7 +54,7 @@ body:
     attributes:
       label: Version of opennice
       description: Shown at the top of the main menu
-      placeholder: 1.0.2
+      placeholder: 1.0.3
     validations:
       required: true
   - type: dropdown
@@ -64,6 +64,7 @@ body:
       options:
         - GOG, German
         - GOG, English
+        - Steam
         - CD or other
         - Not sure
   - type: checkboxes
