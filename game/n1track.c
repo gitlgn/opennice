@@ -9,6 +9,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include "n1track.h"
+#include "steam.h"
+#include "log.h"
 #include <windows.h>
 #include <math.h>
 #include <stdio.h>
@@ -62,12 +64,17 @@ int n1_is_folder(const char *dir) { return dir && dir[0] && has_tracks(dir); }
 
 const char *n1_dir(void)
 {
-    if (!g_dir[0] && !g_looked) {                        /* the game of GOG.com, "Have a N.I.C.E. day!" */
+    if (!g_dir[0] && !g_looked) {                        /* "Have a N.I.C.E. day!" of GOG.com, else of Steam */
         char d[260];
         DWORD len = sizeof d;
+        int i;
         g_looked = 1;
         if (RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1575106987", "path", RRF_RT_REG_SZ, NULL, d, &len) == ERROR_SUCCESS && has_tracks(d))
             snprintf(g_dir, sizeof g_dir, "%s", d);
+        for (i = 0; !g_dir[0] && steam_folder(STEAM_NICE1, "common", i, d, sizeof d); i++)
+            if (has_tracks(d))
+                snprintf(g_dir, sizeof g_dir, "%s", d);
+        log_line("N.I.C.E. 1: %s", g_dir[0] ? g_dir : "not found");
     }
     return g_dir;
 }

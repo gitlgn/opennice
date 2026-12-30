@@ -44,6 +44,7 @@
 #include "pads.h"
 #include "music.h"
 #include "n1track.h"
+#include "steam.h"
 #include "n1car.h"
 #include "version.h"
 #include <windows.h>
@@ -4410,11 +4411,19 @@ static int start_fails(const char *both)                 /* "English|Deutsch": a
 
 static int ask_game(char *dir)                           /* first start: where is the original game? */
 {
-    int first = !is_game(dir);
+    int first = !is_game(dir), i;
     DWORD len = MAX_PATH;
+    char d[MAX_PATH];
     if (first && RegGetValueA(HKEY_LOCAL_MACHINE, "SOFTWARE\\WOW6432Node\\GOG.com\\Games\\1238184378", "path", RRF_RT_REG_SZ, NULL, dir, &len) == ERROR_SUCCESS
         && is_game(dir))                                 /* own: the game of GOG.com is found without asking */
         log_line("start: the game of GOG.com in %s", dir);
+    for (i = 0; !is_game(dir) && steam_folder(STEAM_NICE2, "common", i, d, sizeof d); i++)
+        if (!is_game(d) || race_check_program(d))        /* not the version we know: better ask than fail at every start */
+            log_line("start: Steam's folder %s is not usable", d);
+        else {
+            snprintf(dir, MAX_PATH, "%s", d);            /* own: so is the game of Steam */
+            log_line("start: the game of Steam in %s", dir);
+        }
     while (!is_game(dir)) {
         BROWSEINFOA b = {0};
         LPITEMIDLIST id;

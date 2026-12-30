@@ -5,7 +5,7 @@
 #pragma once
 #include "data.h"
 void n1_set_plateau(int on);                             /* land also up on the TRACK PACK's plateaus (own): 1 for the picture, 2 for the engine (cars stand on it) */
-void n1_set_dir(const char *dir);                        /* "" = look for the game of GOG.com */
+void n1_set_dir(const char *dir);                        /* "" = look for the game of GOG.com, then of Steam */
 int n1_chosen(void);                                     /* the folder was set (settings file, menu, --set), not found */
 int n1_is_folder(const char *dir);                       /* a folder of N.I.C.E. 1 with its tracks */
 const char *n1_dir(void);                                /* "" = none found */

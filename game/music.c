@@ -6,6 +6,7 @@
 #include "menu.h"
 #include "audio.h"
 #include "log.h"
+#include "steam.h"
 #include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,56 +64,16 @@ static int add_folder(const char *dir, int source, int most)     /* how many wer
     return g_ntitle - first;
 }
 
-static int read_file(const char *path, char *out, size_t size)
-{
-    FILE *f = fopen(path, "rb");
-    size_t n;
-    if (!f)
-        return 0;
-    n = fread(out, 1, size - 1, f);
-    out[n] = 0;
-    fclose(f);
-    return 1;
-}
-
-static const char *quoted(const char *s, const char *key, char *out, size_t size)   /* "key"  "value" in a Steam file; NULL = no more */
-{
-    char want[40];
-    const char *a, *b;
-    size_t n = 0;
-    snprintf(want, sizeof want, "\"%s\"", key);
-    if ((s = strstr(s, want)) == NULL || (a = strchr(s + strlen(want), '"')) == NULL || (b = strchr(a + 1, '"')) == NULL)
-        return NULL;
-    for (a++; a < b && n + 1 < size; a++)                /* \\ stands for one \ */
-        if (!(a[0] == '\\' && a[1] == '\\'))
-            out[n++] = *a;
-    out[n] = 0;
-    return b + 1;
-}
-
 static int steam_music(int app, int source)              /* a soundtrack of Steam: its WAV folder, else MP3, else itself */
 {
-    static char vdf[65536];
-    char steam[260], lib[260], path[400], acf[4096], dir[120];
-    DWORD len = sizeof steam;
-    const char *at;
-    if (RegGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath", RRF_RT_REG_SZ, NULL, steam, &len) != ERROR_SUCCESS)
-        return 0;
-    snprintf(path, sizeof path, "%s\\steamapps\\libraryfolders.vdf", steam);
-    if (!read_file(path, vdf, sizeof vdf))
-        snprintf(vdf, sizeof vdf, "\"path\" \"%s\"", steam);
-    for (at = vdf; (at = quoted(at, "path", lib, sizeof lib)) != NULL;) {
-        snprintf(path, sizeof path, "%s\\steamapps\\appmanifest_%d.acf", lib, app);
-        if (!read_file(path, acf, sizeof acf) || !quoted(acf, "installdir", dir, sizeof dir))
-            continue;
-        snprintf(path, sizeof path, "%s\\steamapps\\music\\%s\\WAV", lib, dir);
+    char dir[260], path[300];
+    int n;
+    for (n = 0; steam_folder(app, "music", n, dir, sizeof dir); n++) {
+        snprintf(path, sizeof path, "%s\\WAV", dir);
         if (add_folder(path, source, 32))
             return 1;
-        snprintf(path, sizeof path, "%s\\steamapps\\music\\%s\\MP3", lib, dir);
-        if (add_folder(path, source, 32))
-            return 1;
-        snprintf(path, sizeof path, "%s\\steamapps\\music\\%s", lib, dir);
-        if (add_folder(path, source, 32))
+        snprintf(path, sizeof path, "%s\\MP3", dir);
+        if (add_folder(path, source, 32) || add_folder(dir, source, 32))
             return 1;
     }
     return 0;
@@ -126,8 +87,8 @@ int music_find(const char *game_dir)
     memset(g_where, 0, sizeof g_where);
     snprintf(path, sizeof path, "%s\\Music", game_dir);
     if (!add_folder(path, MUSIC_N2, 32))
-        steam_music(1286440, MUSIC_N2);                  /* "N.I.C.E. 2 Soundtrack" */
-    steam_music(1285980, MUSIC_N1);                      /* "Have a N.I.C.E day! Soundtrack" */
+        steam_music(STEAM_MUSIC2, MUSIC_N2);                  /* "N.I.C.E. 2 Soundtrack" */
+    steam_music(STEAM_MUSIC1, MUSIC_N1);                      /* "Have a N.I.C.E day! Soundtrack" */
     add_folder(g_music_dir, MUSIC_OWN, 64);
     for (i = 0; i < MUSIC_SOURCES; i++)
         log_line("music %d: %s", i, g_where[i][0] ? g_where[i] : "none");

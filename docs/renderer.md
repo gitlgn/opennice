@@ -30,6 +30,7 @@ camera (position, 3 axes, field of view value), `--bench N` times it,
 | `data.c` | readers for SYN / SSM, TGA, LVL + TXI + OBI, OIF, car text, RPY |
 | `draw.h`, `draw_d3d11.c` | drawing; the only file that knows the graphics API |
 | `menu.c` | menus, settings file |
+| `steam.c` | where Steam has installed the games and soundtracks |
 | `demo.c` | import of the 1998 demo's cars |
 | `record.c` | best laps |
 | `lan.c`, `seal.c` | finding games, lobby, messages in the network, their encryption |

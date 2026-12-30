@@ -840,7 +840,7 @@ Every track has one to three jumps; all but test9 (Arctic II) have one or two lo
 ### What N.I.C.E. 2's simulation would need
 
 Package 1 (2026-12-15) is `game/n1track.c`: folders `N1Egypt` ... `N1China`, levels `N1Egypt1` (first track) and
-`N1Egypt2` (second), read from the N1 folder (`--set nice1dir=<folder>`, else the GOG installation). It writes a `.LVL` in memory:
+`N1Egypt2` (second), read from the N1 folder (`--set nice1dir=<folder>`, else the GOG or Steam installation). It writes a `.LVL` in memory:
 the cells sorted by their nearest road point, scaled by 1/12, faces of more than four corners cut into fans of quads and
 triangles, light `a` = 204 x the step's brightness, uv from 1/16 pixel to N2's 1/4096 by the page's size; a flat grid of the
 land texture around the cells; one N2 road point per N1 point (2048 apart, 171 N2 units: about five times as far apart as

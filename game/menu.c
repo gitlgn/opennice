@@ -101,7 +101,7 @@ void settings_load(const char *file)
             snprintf(g_game_dir, sizeof g_game_dir, "%s", v);
         if (!strcmp(line, "musicdir"))
             snprintf(g_music_dir, sizeof g_music_dir, "%s", v);
-        if (!strcmp(line, "nice1dir"))                   /* chosen in the menu; else the GOG installation (n1track.c) */
+        if (!strcmp(line, "nice1dir"))                   /* chosen in the menu; else found by itself (n1track.c) */
             n1_set_dir(v);
         settings_put(line, atoi(v));
     }
@@ -318,7 +318,7 @@ static void add_n1_levels(void)                          /* the tracks of N.I.C.
     }
 }
 
-void menu_n1_folder(const char *dir)                     /* "" = the GOG installation; the lists of tracks and cars anew */
+void menu_n1_folder(const char *dir)                     /* "" = the one found by itself; the lists of tracks and cars anew */
 {
     char was[24] = "";
     int i;
@@ -1850,7 +1850,7 @@ static void n1_rows(void)                                /* the folder of N.I.C.
         snprintf(g_row[g_nrow - 1].shown, 64, "%s", n1_dir()[0] ? name : T("none", "keiner"));
     }
     if (n1_chosen())
-        go(T("N.I.C.E. 1 from GOG", "N.I.C.E. 1 von GOG"), GO_DO + MENU_N1GOG, T("Back to the installation of GOG.com (the one installed last)", "Zur\xfc" "ck zur Installation von GOG.com (die zuletzt installierte)"));
+        go(T("Find N.I.C.E. 1 by itself", "N.I.C.E. 1 selbst suchen"), GO_DO + MENU_N1GOG, T("Back to the installation of GOG.com (the one installed last), else of Steam", "Zur\xfc" "ck zur Installation von GOG.com (die zuletzt installierte), sonst von Steam"));
 }
 
 static int g_title_on[96];                               /* the switches of the music screen, written back in change() */
@@ -1938,7 +1938,8 @@ static void content_rows(void)
     for (i = 0; i < n; i++)
         count[t[i].source]++;
     snprintf(path, sizeof path, "%s\\BreakNeck.exe", g_game_dir);
-    snprintf(n2, sizeof n2, T("%s 1.0.4:  %d tracks, %d cars", "%s 1.0.4:  %d Strecken, %d Autos"), GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? T("English", "englisch") : T("German", "deutsch"), tracks, cars);
+    snprintf(n2, sizeof n2, T("%s 1.0.4:  %d tracks, %d cars", "%s 1.0.4:  %d Strecken, %d Autos"),
+             strstr(g_game_dir, "\\steamapps\\") ? "Steam" : GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES ? T("English", "englisch") : T("German", "deutsch"), tracks, cars);
     snprintf(help[0], sizeof help[0], T("Open the folder %s", "Ordner %s \xf6" "ffnen"), g_game_dir);
     snprintf(help[1], sizeof help[1], T("%s; choose another folder", "%s; anderen Ordner w\xe4hlen"), n1_dir());
     opens("N.I.C.E. 2", n2, g_game_dir, help[0]);
